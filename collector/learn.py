@@ -332,10 +332,84 @@ def _note_one_liner(note: dict) -> str:
 
 def _render_diagrams(fragment: str, env) -> str:
     """仅替换已清洗的固定图表标记；文章不能指定模板路径或注入 HTML。"""
-    marker = '<pre><code class="language-learn-diagram">inference-stack\n</code></pre>'
-    if marker in fragment:
-        fragment = fragment.replace(
-            marker, env.get_template("_learn_inference_stack.html").render())
+    diagrams = {
+        "inference-stack": ("_learn_inference_stack.html", {}),
+        "linear-matmul": ("_learn_linear_algebra.html", {"kind": "matmul"}),
+        "linear-attention": ("_learn_linear_algebra.html", {"kind": "attention"}),
+        "linear-sharding": ("_learn_linear_algebra.html", {"kind": "sharding"}),
+        "tensor-reshape-heads": ("_learn_tensor_layout.html", {"kind": "heads"}),
+        "tensor-storage-view": ("_learn_tensor_layout.html", {"kind": "storage"}),
+        "tensor-ops-storage": ("_learn_tensor_layout.html", {"kind": "ops"}),
+        "prob-sampling-lab": ("_learn_probability.html", {"kind": "sampling"}),
+        "prob-speculative-reject": ("_learn_probability.html", {"kind": "speculative"}),
+        "num-bit-layout": ("_learn_numeric_formats.html", {"kind": "bits"}),
+        "num-quant-mapping": ("_learn_numeric_formats.html", {"kind": "quant"}),
+        "num-quant-schemes": ("_learn_numeric_formats.html", {"kind": "schemes"}),
+        "hw-inference-pipeline": ("_learn_hardware_basics.html", {"kind": "pipeline"}),
+        "hw-chip-hierarchy": ("_learn_hardware_basics.html", {"kind": "hierarchy"}),
+        "stack-ecosystem-map": ("_learn_inference_stack_chapter.html", {"kind": "ecosystem"}),
+        "stack-gpu-simt": ("_learn_inference_stack_chapter.html", {"kind": "gpu"}),
+        "stack-exec-flow": ("_learn_inference_stack_chapter.html", {"kind": "exec"}),
+        "arch-transformer-flow": ("_learn_arch_intro.html", {"kind": "flow"}),
+        "arch-skeleton-compare": ("_learn_arch_intro.html", {"kind": "skeleton"}),
+        "arch-tok-template": ("_learn_arch_part1.html", {"kind": "tok_template"}),
+        "arch-tok-bpe": ("_learn_arch_part1.html", {"kind": "tok_bpe"}),
+        "arch-emb-engram": ("_learn_arch_part1.html", {"kind": "emb_engram"}),
+        "arch-emb-vocab-tp": ("_learn_arch_part1.html", {"kind": "emb_vocab_tp"}),
+        "arch-rope-rotation": ("_learn_arch_part1.html", {"kind": "rope_rot"}),
+        "arch-rope-extrap": ("_learn_arch_part1.html", {"kind": "rope_extrap"}),
+        "arch-attn-kv": ("_learn_arch_part2.html", {"kind": "attn_kv"}),
+        "arch-attn-mla-absorb": ("_learn_arch_part2.html", {"kind": "attn_mla"}),
+        "arch-ffn-act": ("_learn_arch_part2.html", {"kind": "ffn_act"}),
+        "arch-ffn-norm": ("_learn_arch_part2.html", {"kind": "ffn_norm"}),
+        "arch-moe-routing": ("_learn_arch_part2.html", {"kind": "moe_route"}),
+        "arch-moe-vs-engram": ("_learn_arch_part2.html", {"kind": "moe_engram"}),
+        "arch-lc-sparse": ("_learn_arch_part2.html", {"kind": "lc_sparse"}),
+        "arch-lc-cost": ("_learn_arch_part2.html", {"kind": "lc_cost"}),
+        "fam-overview-vendors": ("_learn_families.html", {"kind": "overview_vendors"}),
+        "fam-glm-5": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm5", "label": "GLM-5 (744B / 40B)", "title": "GLM-5 交互计算流架构图：78 层旗舰基座与 MLA(DSA) 前向流"}),
+        "fam-glm-53": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm53", "label": "GLM-5.3 (753B / 40B)", "title": "GLM-5.3 交互计算流架构图：DSA + IndexShare 1M 旗舰前向流"}),
+        "fam-glm-53-flash": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm53f", "label": "GLM-5.3-Flash (320B / 18B)", "title": "GLM-5.3-Flash 交互计算流架构图：Linear+Sparse、IndexPool 与 mHC 前向流"}),
+        "fam-ds-v4-pro": ("_learn_families.html", {"kind": "model", "fam": "deepseek", "model": "v4pro", "label": "DeepSeek-V4-Pro (1.6T / 49B)", "title": "DeepSeek-V4-Pro 交互计算流架构图：CSA + HCA 混合稀疏与 mHC 前向流"}),
+        "fam-ds-v4-flash": ("_learn_families.html", {"kind": "model", "fam": "deepseek", "model": "v4flash", "label": "DeepSeek-V4-Flash (284B / 13B)", "title": "DeepSeek-V4-Flash 交互计算流架构图：单机 8 卡高并发 CSA+HCA 前向流"}),
+        "fam-ds-v41-flash": ("_learn_families.html", {"kind": "model", "fam": "deepseek", "model": "v41flash", "label": "DeepSeek-V4.1-Flash (CED 8B/16B)", "title": "DeepSeek-V4.1-Flash 交互计算流架构图：CED 非对称激活、CSA2、FP4 KV 与 196B Engram"}),
+        "fam-qwen-35": ("_learn_families.html", {"kind": "model", "fam": "qwen", "model": "qwen35", "label": "Qwen3.5 (397B / 17B)", "title": "Qwen3.5 交互计算流架构图：3×Gated DeltaNet + Full Attention 混合基线"}),
+        "fam-qwen-38-next": ("_learn_families.html", {"kind": "model", "fam": "qwen", "model": "qwen38", "label": "Qwen3.8-Flash-Next (125B+51B / 6B)", "title": "Qwen3.8-Flash-Next 交互计算流架构图：GDN+QSA、4 路 GR 残差与 51B 外置 N-gram"}),
+        "fam-hy4-preview": ("_learn_families.html", {"kind": "model", "fam": "hunyuan", "model": "hy4p", "label": "HY4-Preview (770B / 49B)", "title": "HY4-Preview 交互计算流架构图：78 层 Gated DSA + IndexCache 与原生 MTP"}),
+        "fam-hy4-flash": ("_learn_families.html", {"kind": "model", "fam": "hunyuan", "model": "hy4f", "label": "HY4-Flash (156B+64B / 12B)", "title": "HY4-Flash 交互计算流架构图：MLA+SWA、4 路 iHC、分层 Engram 与 DFly2"}),
+        "fam-mm-m1": ("_learn_families.html", {"kind": "model", "fam": "minimax", "model": "m1", "label": "MiniMax-01 / M1 (456B / 45.9B)", "title": "MiniMax-01 / M1 交互计算流架构图：Lightning Attention 线性混合前向流"}),
+        "fam-mm-m25": ("_learn_families.html", {"kind": "model", "fam": "minimax", "model": "m25", "label": "MiniMax-M2.5 / M2.7 (229B / 10B)", "title": "MiniMax-M2.5 / M2.7 交互计算流架构图：极简 Full GQA + FP8 块量化 MoE 前向流"}),
+        "fam-mm-m3": ("_learn_families.html", {"kind": "model", "fam": "minimax", "model": "m3", "label": "MiniMax-M3 (428B / 22B)", "title": "MiniMax-M3 交互计算流架构图：原生多模态与自研 MSA 稀疏注意力前向流"}),
+        "theory-stages-svg": ("_learn_inference_theory.html", {"kind": "stages_svg"}),
+        "theory-roofline-lab": ("_learn_inference_theory.html", {"kind": "roofline_lab"}),
+        "theory-memory-lab": ("_learn_inference_theory.html", {"kind": "memory_lab"}),
+        "theory-sharding-svg": ("_learn_inference_theory.html", {"kind": "sharding_svg"}),
+        "sys-overview-map": ("_learn_systems_part1.html", {"kind": "overview_map"}),
+        "sys-vllm-arch": ("_learn_systems_part1.html", {"kind": "vllm_arch"}),
+        "sys-mrv2-compare": ("_learn_systems_part1.html", {"kind": "mrv2_compare"}),
+        "sys-batching-timeline": ("_learn_systems_part1.html", {"kind": "batching_timeline"}),
+        "sys-paged-kv": ("_learn_systems_part1.html", {"kind": "paged_kv"}),
+        "sys-parallel-tbo": ("_learn_systems_part2.html", {"kind": "parallel_tbo"}),
+        "sys-long-ctx": ("_learn_systems_part2.html", {"kind": "long_ctx"}),
+        "sys-quant-system": ("_learn_systems_part2.html", {"kind": "quant_system"}),
+        "sys-spec-decode": ("_learn_systems_part2.html", {"kind": "spec_decode"}),
+        "sys-graph-compile": ("_learn_systems_part2.html", {"kind": "graph_compile"}),
+        "op-dispatch-svg": ("_learn_operators_part1.html", {"kind": "dispatch_svg"}),
+        "op-elem-fuse-svg": ("_learn_operators_part1.html", {"kind": "elem_fuse_svg"}),
+        "op-gemm-quant-svg": ("_learn_operators_part1.html", {"kind": "gemm_quant_svg"}),
+        "op-paged-attn-svg": ("_learn_operators_part1.html", {"kind": "paged_attn_svg"}),
+        "op-modern-seq-svg": ("_learn_operators_part2.html", {"kind": "modern_seq_svg"}),
+        "op-moe-pipeline-svg": ("_learn_operators_part2.html", {"kind": "moe_pipeline_svg"}),
+        "op-comm-sample-svg": ("_learn_operators_part2.html", {"kind": "comm_sample_svg"}),
+        "eval-overview-svg": ("_learn_evaluation.html", {"kind": "overview_svg"}),
+        "eval-perf-svg": ("_learn_evaluation.html", {"kind": "perf_svg"}),
+        "eval-acc-svg": ("_learn_evaluation.html", {"kind": "acc_svg"}),
+        "eval-datasets-svg": ("_learn_evaluation.html", {"kind": "datasets_svg"}),
+    }
+    for name, (template, context) in diagrams.items():
+        marker = f'<pre><code class="language-learn-diagram">{name}\n</code></pre>'
+        if marker in fragment:
+            fragment = fragment.replace(marker, env.get_template(template).render(**context))
     return fragment
 
 

@@ -1,0 +1,111 @@
+{% if kind == 'ecosystem' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-stack-diagram="ecosystem" aria-label="推理软件栈双生态调用链对照：NVIDIA CUDA 与昇腾 CANN">
+  <figcaption>推理软件栈全景：切换生态并点击任意一层，查看组件职责与排障入口</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="选择软件栈生态">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-eco-env="cuda">NVIDIA 生态（vLLM + CUDA）</button>
+    <button type="button" role="tab" aria-selected="false" data-eco-env="ascend">昇腾生态（vLLM-Ascend + CANN）</button>
+  </div>
+  <div class="learn-stack-interactive">
+    <div class="learn-stack-col" data-eco-layers role="listbox" aria-label="软件栈层级列表">
+      <button type="button" class="learn-stack-row is-part-d" data-eco-layer="0"><b>1. 模型定义与资源</b><span>Safetensors 权重 · config.json · Tokenizer</span></button>
+      <button type="button" class="learn-stack-row is-part-a" data-eco-layer="1"><b>2. 推理框架与引擎</b><span>vLLM / SGLang · 连续批调度 · PagedAttention</span></button>
+      <button type="button" class="learn-stack-row is-part-a" data-eco-layer="2"><b>3. 模型执行与适配</b><span>PyTorch ATen · Dispatcher · torch.compile</span></button>
+      <button type="button" class="learn-stack-row is-part-b is-selected" data-eco-layer="3"><b>4. 硬件使能（四大件）</b><span>CUDA Runtime · cuBLAS/FlashAttn · Triton · NCCL</span></button>
+      <button type="button" class="learn-stack-row is-part-c" data-eco-layer="4"><b>5. 操作系统与驱动</b><span>Linux Kernel · nvidia.ko · libcuda.so</span></button>
+      <button type="button" class="learn-stack-row" data-eco-layer="5"><b>6. 计算硬件</b><span>NVIDIA GPU · Tensor/CUDA Core · HBM · NVLink</span></button>
+    </div>
+    <div class="learn-stack-inspector" data-eco-detail aria-live="polite">
+      <div class="learn-stack-inspector-head"><strong>4. 硬件使能（NVIDIA CUDA 四大件）</strong></div>
+      <div class="learn-stack-kv"><span>运行时 Runtime</span><code>CUDA Runtime (cudart)：显存分配、Stream 队列、Event 同步、CUDA Graph</code></div>
+      <div class="learn-stack-kv"><span>算子与通信库</span><code>cuBLAS / cuDNN / FlashAttention / FlashInfer · 集合通信 NCCL</code></div>
+      <div class="learn-stack-kv"><span>编译器与 DSL</span><code>NVCC / NVRTC / Triton（把计算描述编译成 PTX/SASS 机器码）</code></div>
+      <div class="learn-stack-kv"><span>典型故障信号</span><code>CUDA version mismatch、undefined symbol、illegal memory access、NCCL timeout</code></div>
+    </div>
+  </div>
+  <div class="learn-math-caption">同一行 Python 模型代码，在 Dispatcher 处按 device / dtype / stride / 量化方案分派到对应生态的底层算子。</div>
+</figure>
+{% elif kind == 'gpu' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-stack-diagram="gpu" aria-label="GPU 编程四级组织架构与 SIMT 对照 SIMD 交互图">
+  <figcaption>GPU 编程四级组织方式（Grid → Block → Warp → Thread）与 SIMT / SIMD 对照</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换编程层级或 SIMT/SIMD 视图">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-gpu-tab="hier">① GPU 编程层级与硬件映射</button>
+    <button type="button" role="tab" aria-selected="false" data-gpu-tab="simt">② SIMT vs SIMD 与分支发散</button>
+  </div>
+
+  <div class="learn-tensor-panel" data-gpu-panel="hier">
+    <div class="learn-scheme-flow" data-gpu-tiers role="group" aria-label="点击切换 GPU 编程层级">
+      <button type="button" class="learn-scheme-box learn-tier-btn is-part-d" data-tier="grid"><small>第 1 级</small><strong>Grid（网格）</strong><span>整次 Kernel Launch 的全部线程</span></button>
+      <button type="button" class="learn-scheme-box learn-tier-btn is-part-a is-selected" data-tier="block"><small>第 2 级</small><strong>Block / CTA（线程块）</strong><span>调度到单个 SM · 共享 SRAM</span></button>
+      <button type="button" class="learn-scheme-box learn-tier-btn is-part-b" data-tier="warp"><small>第 3 级</small><strong>Warp（32 线程束）</strong><span>硬件调度最小单位 · SIMT 锁步</span></button>
+      <button type="button" class="learn-scheme-box learn-tier-btn is-part-c" data-tier="thread"><small>第 4 级</small><strong>Thread（单线程）</strong><span>私有寄存器 · 独立逻辑坐标</span></button>
+    </div>
+    <div class="learn-tensor-meta" data-tier-meta>
+      <span class="learn-tensor-badge">对应硬件: <code>单个 SM（流多处理器）</code></span>
+      <span class="learn-tensor-badge">共享存储: <code>Shared Memory (片上 SRAM)</code></span>
+      <span class="learn-tensor-badge">同步机制: <code>__syncthreads() 块内屏障</code></span>
+      <span class="learn-tensor-badge">块间关系: <code>彼此独立（可任意并发调度）</code></span>
+    </div>
+    <div class="learn-math-calculation" data-tier-note aria-live="polite">Block（线程块）是分块算子的核心协作单位：例如 FlashAttention 中一个 Block 负责若干 query 行，把 K/V 分块搬进 Shared Memory 供块内所有 Warp 反复复用。</div>
+  </div>
+
+  <div class="learn-tensor-panel" data-gpu-panel="simt" hidden>
+    <div class="learn-math-control" role="group" aria-label="选择执行模型对照">
+      <button type="button" class="is-active" data-simt-mode="simd">SIMD（CPU AVX / NPU Vector）</button>
+      <button type="button" data-simt-mode="simt_ok">SIMT 无分支（Warp 满载）</button>
+      <button type="button" data-simt-mode="simt_div">SIMT 分支发散（串行两拍！）</button>
+    </div>
+    <div class="learn-simt-lanes" data-simt-lanes role="group" aria-label="8 通道并行执行示意">
+      {% for i in range(8) %}
+      <div class="learn-tensor-slot is-part-a"><small>Lane {{ i }}</small><b>v[{{ i }}]×2</b></div>
+      {% endfor %}
+    </div>
+    <div class="learn-tensor-meta" data-simt-meta>
+      <span class="learn-tensor-badge">编程视角: <code>显式向量指令（1 条指令打包 N 槽）</code></span>
+      <span class="learn-tensor-badge">控制流: <code>单一 PC · 显式向量掩码</code></span>
+      <span class="learn-tensor-badge">通道利用率: <code>100%（1 拍完成）</code></span>
+    </div>
+    <div class="learn-math-calculation" data-simt-note aria-live="polite">SIMD：单条宽向量指令同时对打包好的连续数组槽位做相同运算，向量宽度直接暴露给编译器/程序员。</div>
+  </div>
+</figure>
+{% elif kind == 'exec' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-stack-diagram="exec" aria-label="Eager、torch.compile 与 CUDA/Ascend ACL Graph 流程及时间轴对照">
+  <figcaption>三种执行模式对照：流程拆解、Host/Device 异步时间轴与真实收益</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换执行模式">
+    <button type="button" role="tab" aria-selected="false" data-exec-mode="eager">① Eager 逐算子</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-exec-mode="compile">② torch.compile 编译融合</button>
+    <button type="button" role="tab" aria-selected="false" data-exec-mode="graph">③ CUDA / Ascend ACL Graph</button>
+  </div>
+  <div class="learn-scheme-flow" data-exec-steps>
+    <div class="learn-scheme-box is-part-d"><small>步骤 1</small><strong>TorchDynamo 抓图</strong><span>拦截 Python 字节码提取 FX 计算图</span></div>
+    <div class="learn-scheme-box is-part-a"><small>步骤 2</small><strong>AOTAutograd 规整</strong><span>算子分解与标准化（推理仅保留前向）</span></div>
+    <div class="learn-scheme-box is-part-b"><small>步骤 3</small><strong>Inductor 算子融合</strong><span>把多个逐元素/Norm 合并为单次 HBM 读写</span></div>
+    <div class="learn-scheme-box is-part-c"><small>步骤 4</small><strong>生成融合 Kernel</strong><span>编译输出 Triton / C++ 机器码并缓存</span></div>
+  </div>
+  <div class="learn-timeline" data-exec-timeline role="group" aria-label="Host CPU 与 Device GPU/NPU 执行时间轴">
+    <div class="learn-tl-row">
+      <span class="learn-tl-label">Host CPU 发射</span>
+      <div class="learn-tl-track">
+        <span class="learn-tl-block is-part-a" style="width:26%">Launch Fused-1</span>
+        <span class="learn-tl-block is-part-b" style="width:22%">Launch GEMM</span>
+        <span class="learn-tl-block is-part-c" style="width:22%">Launch Fused-2</span>
+      </div>
+    </div>
+    <div class="learn-tl-row">
+      <span class="learn-tl-label">Device 执行</span>
+      <div class="learn-tl-track">
+        <span class="learn-tl-gap" style="width:6%"></span>
+        <span class="learn-tl-block is-part-a" style="width:24%">Fused(Norm+Res+Quant)</span>
+        <span class="learn-tl-block is-part-b" style="width:28%">GEMM</span>
+        <span class="learn-tl-block is-part-c" style="width:22%">Fused(SiLU+Mul)</span>
+      </div>
+    </div>
+  </div>
+  <div class="learn-tensor-meta" data-exec-meta>
+    <span class="learn-tensor-badge">核心收益: <code>算子融合 · 砍掉中间张量 HBM 读写</code></span>
+    <span class="learn-tensor-badge">Kernel 数量: <code>大幅减少</code></span>
+    <span class="learn-tensor-badge">主要代价: <code>首次编译耗时 · 防 Graph Break</code></span>
+  </div>
+  <div class="learn-math-calculation" data-exec-note aria-live="polite">torch.compile 改变了设备端真正跑的算子——把 Norm、残差加、激活与量化融进同一个片上循环，直接省下多次 HBM 搬运。</div>
+  <div class="learn-math-caption">实战最佳组合：先用 torch.compile 融合小算子省 HBM 带宽，再用 CUDA Graph / Ascend ACL Graph 消除 Decode 阶段的 CPU 发射空泡。</div>
+</figure>
+{% endif %}

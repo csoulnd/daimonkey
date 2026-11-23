@@ -1,0 +1,126 @@
+{% macro matrix(rows, label, color='', target='', interactive=false) -%}
+<div class="learn-matrix learn-matrix-cols-{{ rows[0]|length }}" role="group" aria-label="{{ label }}"{% if target %} data-math-{{ target }}{% endif %}>
+  {% for row in rows %}{% set ri = loop.index0 %}{% for value in row %}{% set ci = loop.index0 %}
+  {% set cls = '' %}
+  {% if color == 'all' or (color == 'first-col' and ci == 0) or (color == 'first-cell' and ri == 0 and ci == 0) or (color == 'first-row' and ri == 0) or (color == 'score' and ri == 0 and ci == 1) %}{% set cls = ' is-highlight' %}
+  {% elif color == 'second-col' and ci == 1 %}{% set cls = ' is-part-b' %}
+  {% elif color == 'columns' %}{% set cls = ' is-part-a' if ci < 2 else ' is-part-b' %}
+  {% elif color == 'rows' %}{% set cls = ' is-part-a' if ri == 0 else ' is-part-b' %}
+  {% elif color == 'part-a' %}{% set cls = ' is-part-a' %}
+  {% elif color == 'part-b' %}{% set cls = ' is-part-b' %}
+  {% endif %}
+  {% if interactive %}
+  <button type="button" class="learn-matrix-cell learn-tensor-cell{{ cls }}" data-row="{{ ri }}" data-col="{{ ci }}">{{ value }}</button>
+  {% else %}
+  <span class="learn-matrix-cell{{ cls }}" data-row="{{ ri }}" data-col="{{ ci }}">{{ value }}</span>
+  {% endif %}
+  {% endfor %}{% endfor %}
+</div>
+{%- endmacro %}
+
+{% if kind == 'matmul' %}
+<figure class="learn-math" data-math-interactive data-linear-diagram="matmul" aria-label="矩阵乘法：输入行与权重列配对得到输出分量">
+  <figcaption>一行输入 × 一列权重 → 一个输出分量（点击列或切换按钮查看计算）</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="选择输出列">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-matmul-col="0">① 第 1 列</button>
+    <button type="button" role="tab" aria-selected="false" data-matmul-col="1">② 第 2 列</button>
+    <button type="button" role="tab" aria-selected="false" data-matmul-col="2">③ 第 3 列</button>
+    <button type="button" data-math-next>下一列 →</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>参与当前点积的输入行与权重列</span>
+    <span><i class="learn-tensor-swatch is-acc"></i>当前算出的输出分量</span>
+  </div>
+  <div class="learn-math-flow">
+    <div class="learn-math-item"><strong>输入 x</strong>{{ matrix([[1,2]], '输入 x，一行两列：1、2', 'all') }}<small>shape [1, 2]</small></div>
+    <span class="learn-math-op" aria-hidden="true">×</span>
+    <div class="learn-math-item"><strong>权重 W</strong>{{ matrix([[1,0,2],[2,1,'−1']], '权重 W，两行三列', 'first-col', 'weight', true) }}<small>shape [2, 3]</small></div>
+    <span class="learn-math-op learn-math-result-arrow" aria-hidden="true">→</span>
+    <div class="learn-math-item"><strong>输出 y</strong>{{ matrix([[5,2,0]], '输出 y，一行三列：5、2、0', 'first-col', 'output', true) }}<small>shape [1, 3]</small></div>
+  </div>
+  <div class="learn-tensor-meta" data-matmul-meta>
+    <span class="learn-tensor-badge">公式: <code>yⱼ = x · W[:, j]</code></span>
+    <span class="learn-tensor-badge">当前列: <code data-math-progress>输出分量 1 / 3</code></span>
+    <span class="learn-tensor-badge">形状: <code>[1,2] @ [2,3] → [1,3]</code></span>
+  </div>
+  <div class="learn-math-calculation" data-math-calculation aria-live="polite">第 1 列：1 × 1 + 2 × 2 = 5</div>
+  <div class="learn-math-caption">同色格子对应一次点积；点击 W 或 y 中的任意一列，即可观察该输出分量的乘加来源。</div>
+</figure>
+{% elif kind == 'attention' %}
+<figure class="learn-math" data-math-interactive data-linear-diagram="attention" aria-label="Attention：query 与 key 的配对及 value 汇总">
+  <figcaption>QKᵀ 打分与 HV 汇总：点击 query / key 切换配对</figcaption>
+  <div class="learn-math-control" hidden role="group" aria-label="选择 Query 与 Key 位置">
+    <button type="button" class="is-active" data-attn-q="0">Query 1</button>
+    <button type="button" data-attn-q="1">Query 2</button>
+    <button type="button" data-attn-q="2">Query 3</button>
+    <span class="dim" aria-hidden="true">×</span>
+    <button type="button" data-attn-k="0">Key 1</button>
+    <button type="button" class="is-active" data-attn-k="1">Key 2</button>
+    <button type="button" data-attn-k="2">Key 3</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>选中 Query 行 / 权重行</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>选中 Key 列 / Value 特征列</span>
+    <span><i class="learn-tensor-swatch is-acc"></i>对应配对结果 sᵢⱼ / oᵢ₁</span>
+  </div>
+  <div class="learn-math-flow">
+    <div class="learn-math-item"><strong>Q</strong><small>feature →</small><div class="learn-math-axis"><span>query token</span>{{ matrix([['q₁₁','q₁₂'],['q₂₁','q₂₂'],['q₃₁','q₃₂']], 'Q，三行 query、两列特征，高亮 query 1', 'first-row', 'attn-q') }}</div><small>3 × 2</small></div>
+    <span class="learn-math-op" aria-hidden="true">×</span>
+    <div class="learn-math-item"><strong>Kᵀ</strong><small>key token →</small><div class="learn-math-axis"><span>feature</span>{{ matrix([['k₁₁','k₂₁','k₃₁'],['k₁₂','k₂₂','k₃₂']], 'K 转置，两行特征、三列 key，高亮 key 2', 'second-col', 'attn-k') }}</div><small>2 × 3</small></div>
+    <span class="learn-math-op learn-math-result-arrow" aria-hidden="true">→</span>
+    <div class="learn-math-item"><strong>匹配分数 S</strong><small>key token →</small><div class="learn-math-axis"><span>query token</span>{{ matrix([['s₁₁','s₁₂','s₁₃'],['s₂₁','s₂₂','s₂₃'],['s₃₁','s₃₂','s₃₃']], 'S，三行 query、三列 key，高亮分数 s12', 'score', 'attn-s', true) }}</div><small>3 × 3</small></div>
+  </div>
+  <div class="learn-math-calculation" data-attn-score-formula aria-live="polite">s₁₂ = q₁ · k₂ = q₁₁k₂₁ + q₁₂k₂₂（第 1 个 query 与第 2 个 key 的匹配分）</div>
+  <div class="learn-math-bridge">↓ 缩放（÷√d） · mask · 按行 softmax（沿 key token 轴） ↓</div>
+  <div class="learn-math-flow">
+    <div class="learn-math-item"><strong>注意力权重 H</strong><small>key token →</small><div class="learn-math-axis"><span>query token</span>{{ matrix([['h₁₁','h₁₂','h₁₃'],['h₂₁','h₂₂','h₂₃'],['h₃₁','h₃₂','h₃₃']], 'H，三行 query、三列 key', 'first-row', 'attn-h') }}</div><small>3 × 3</small></div>
+    <span class="learn-math-op" aria-hidden="true">×</span>
+    <div class="learn-math-item"><strong>Value V</strong><small>feature →</small><div class="learn-math-axis"><span>key token</span>{{ matrix([['v₁₁','v₁₂'],['v₂₁','v₂₂'],['v₃₁','v₃₂']], 'V，三行 value、两列特征', 'first-col', 'attn-v') }}</div><small>3 × 2</small></div>
+    <span class="learn-math-op learn-math-result-arrow" aria-hidden="true">→</span>
+    <div class="learn-math-item"><strong>输出 O</strong><small>feature →</small><div class="learn-math-axis"><span>query token</span>{{ matrix([['o₁₁','o₁₂'],['o₂₁','o₂₂'],['o₃₁','o₃₂']], 'O，三行 query、两列输出特征，高亮 o11', 'first-cell', 'attn-o') }}</div><small>3 × 2</small></div>
+  </div>
+  <div class="learn-tensor-meta">
+    <span class="learn-tensor-badge">打分: <code>[3,2] @ [2,3] → [3,3]</code></span>
+    <span class="learn-tensor-badge">汇总: <code>[3,3] @ [3,2] → [3,2]</code></span>
+    <span class="learn-tensor-badge" data-attn-out-formula>o₁₁ = h₁₁v₁₁ + h₁₂v₂₁ + h₁₃v₃₁</span>
+  </div>
+  <div class="learn-math-caption">k₁ ↔ v₁，k₂ ↔ v₂，k₃ ↔ v₃：点击分数矩阵 S 的任意格子，可联动查看对应 query 行与 value 汇总。</div>
+</figure>
+{% elif kind == 'sharding' %}
+<figure class="learn-math" data-math-interactive data-linear-diagram="sharding" aria-label="权重切分对照：切输出后拼接，切输入后求和">
+  <figcaption>同一个 xW，两种权重切分方式（Column vs Row Parallel）</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换权重切分视图">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-shard-mode="both">并排对照</button>
+    <button type="button" role="tab" aria-selected="false" data-shard-mode="col">① 切输出特征（列切 → 拼接）</button>
+    <button type="button" role="tab" aria-selected="false" data-shard-mode="row">② 切输入特征（行切 → 求和）</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>分片 1（Rank 0）</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>分片 2（Rank 1）</span>
+  </div>
+  <div class="learn-shard-grid" data-shard-grid>
+    <div class="learn-shard-lane" data-shard-lane="col">
+      <strong>按输出特征切（Column Parallel）</strong><small>W 按列分为 [W₁ | W₂]</small>
+      {{ matrix([[1,0,2],[2,1,'−1']], '权重按列分组，前两列为块 1，最后一列为块 2', 'columns') }}
+      <div class="learn-math-bridge">↓ 两卡各读完整输入 x = [1, 2]</div>
+      <div class="learn-math-pair">
+        <div class="learn-math-item"><small>Rank 0 输出块</small>{{ matrix([[5,2]], '输出块 1：5、2', 'part-a') }}</div>
+        <div class="learn-math-item"><small>Rank 1 输出块</small>{{ matrix([[0]], '输出块 2：0', 'part-b') }}</div>
+      </div>
+      <div class="learn-math-bridge">↓ 沿特征轴拼接（AllGather）</div>
+      {{ matrix([[5,2,0]], '拼接得到输出 5、2、0', 'columns') }}
+      <span class="learn-tensor-badge">局部含义：不同输出分量 → 拼接</span>
+    </div>
+    <div class="learn-shard-lane" data-shard-lane="row">
+      <strong>按输入特征切（Row Parallel）</strong><small>W 按行分为 [W₁; W₂]</small>
+      {{ matrix([[1,0,2],[2,1,'−1']], '权重按行分组，第一行为块 1，第二行为块 2', 'rows') }}
+      <div class="learn-math-bridge">↓ 输入 x 也对应分片为 x₁=1、x₂=2</div>
+      <div class="learn-math-pair"><small>Rank 0 贡献 →</small>{{ matrix([[1,0,2]], '第一块的贡献 1、0、2', 'part-a') }}</div>
+      <div class="learn-math-pair"><small>Rank 1 贡献 →</small>{{ matrix([[4,2,'−2']], '第二块的贡献 4、2、负 2', 'part-b') }}</div>
+      <div class="learn-math-bridge">↓ 对应元素求和（AllReduce）</div>
+      {{ matrix([[5,2,0]], '求和得到输出 5、2、0') }}
+      <span class="learn-tensor-badge is-warn">局部含义：同一输出的部分贡献 → 求和</span>
+    </div>
+  </div>
+</figure>
+{% endif %}

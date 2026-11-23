@@ -1,0 +1,352 @@
+{% if kind == 'overview_svg' %}
+<figure class="learn-math learn-arch-svg" data-eval-diagram="overview" aria-label="推理优化双门禁评测体系全景图：精度无损门禁与性能 SLO 门禁">
+  <figcaption>推理工程上线双门禁体系：每一项量化、稀疏、算子或调度优化都必须同时通过「精度门禁」与「性能门禁」</figcaption>
+  <svg viewBox="0 0 820 435" role="img" aria-label="左侧待上线推理变更分叉进入上方精度无损门禁三层验证与下方性能 SLO 门禁三步压测，右侧汇合为上线准入签收">
+    <defs>
+      <marker id="ev1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 左侧入口：待评测变更 -->
+    <rect x="12" y="128" width="166" height="158" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <rect x="12" y="128" width="166" height="28" rx="10" fill="var(--hue-blue)" fill-opacity="0.18"/>
+    <text x="95" y="147" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">待上线推理变更</text>
+    <text x="24" y="176" class="fam-box-s">• 新量化（FP8/W4/FP4）</text>
+    <text x="24" y="196" class="fam-box-s">• 新稀疏 / 线性 KV 压缩</text>
+    <text x="24" y="216" class="fam-box-s">• 新算子 / 跨芯片迁移</text>
+    <text x="24" y="236" class="fam-box-s">• 新调度 / 投机 / PD 分离</text>
+    <text x="24" y="268" class="fam-mono-dim">对比基线：BF16 标杆引擎</text>
+
+    <!-- 分叉连线 -->
+    <path d="M 178 180 L 204 180 L 204 106 L 228 106" fill="none" stroke="var(--hue-violet)" stroke-width="1.6" marker-end="url(#ev1-arr)"/>
+    <path d="M 178 232 L 204 232 L 204 304 L 228 304" fill="none" stroke="var(--hue-orange)" stroke-width="1.6" marker-end="url(#ev1-arr)"/>
+
+    <!-- 上通道：Gate 1 精度无损门禁 -->
+    <rect x="232" y="16" width="424" height="176" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-width="1.2"/>
+    <rect x="232" y="16" width="424" height="28" rx="10" fill="var(--hue-violet)" fill-opacity="0.16"/>
+    <text x="246" y="35" class="fam-vendor" fill="var(--hue-violet)">Gate 1 · 精度无损门禁（先保不错，再谈提速）</text>
+
+    <rect x="246" y="56" width="124" height="120" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="308" y="76" text-anchor="middle" class="fam-box-t">L1 微观对齐</text>
+    <text x="308" y="96" text-anchor="middle" class="fam-mono">Logits / 逐层</text>
+    <text x="308" y="114" text-anchor="middle" class="fam-box-s">余弦相似度 &gt;0.999</text>
+    <text x="308" y="132" text-anchor="middle" class="fam-box-s">KL 散度 / Top-1</text>
+    <text x="308" y="158" text-anchor="middle" class="fam-mono-dim">分钟级定位异常核</text>
+
+    <rect x="382" y="56" width="124" height="120" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="444" y="76" text-anchor="middle" class="fam-box-t">L2 分布快筛</text>
+    <text x="444" y="96" text-anchor="middle" class="fam-mono">PPL / 选择题</text>
+    <text x="444" y="114" text-anchor="middle" class="fam-box-s">零采样随机方差</text>
+    <text x="444" y="132" text-anchor="middle" class="fam-box-s">快速拦截崩溃配置</text>
+    <text x="444" y="158" text-anchor="middle" class="fam-mono-dim">不替代生成式评测</text>
+
+    <rect x="518" y="56" width="124" height="120" rx="6" fill="var(--hue-violet)" fill-opacity="0.12" stroke="var(--hue-violet)"/>
+    <text x="580" y="76" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">L3 任务回归</text>
+    <text x="580" y="96" text-anchor="middle" class="fam-mono">五大核心基准</text>
+    <text x="580" y="114" text-anchor="middle" class="fam-box-s">数学 / 代码 / 通用</text>
+    <text x="580" y="132" text-anchor="middle" class="fam-box-s">长上下文 / Agent</text>
+    <text x="580" y="158" text-anchor="middle" class="fam-mono-dim">控模板与 Avg@n</text>
+
+    <!-- 下通道：Gate 2 性能 SLO 门禁 -->
+    <rect x="232" y="212" width="424" height="180" rx="10" fill="var(--bg)" stroke="var(--hue-orange)" stroke-width="1.2"/>
+    <rect x="232" y="212" width="424" height="28" rx="10" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="246" y="231" class="fam-vendor" fill="var(--hue-orange)">Gate 2 · 性能 SLO 门禁（脱离延迟谈吞吐毫无意义）</text>
+
+    <rect x="246" y="252" width="124" height="124" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="308" y="272" text-anchor="middle" class="fam-box-t">体验延迟红线</text>
+    <text x="308" y="292" text-anchor="middle" class="fam-mono">TTFT · TPOT</text>
+    <text x="308" y="310" text-anchor="middle" class="fam-box-s">紧盯 P90 / P99</text>
+    <text x="308" y="328" text-anchor="middle" class="fam-box-s">ITL 尾延迟抖动</text>
+    <text x="308" y="356" text-anchor="middle" class="fam-mono-dim">直接决定用户体感</text>
+
+    <rect x="382" y="252" width="124" height="124" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="444" y="272" text-anchor="middle" class="fam-box-t">有效吞吐与成本</text>
+    <text x="444" y="292" text-anchor="middle" class="fam-mono">Goodput</text>
+    <text x="444" y="310" text-anchor="middle" class="fam-box-s">双 SLA 达标吞吐</text>
+    <text x="444" y="328" text-anchor="middle" class="fam-box-s">tok/s/GPU · MBU</text>
+    <text x="444" y="356" text-anchor="middle" class="fam-mono-dim">画出帕累托前沿</text>
+
+    <rect x="518" y="252" width="124" height="124" rx="6" fill="var(--hue-orange)" fill-opacity="0.12" stroke="var(--hue-orange)"/>
+    <text x="580" y="272" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">真实流量压测</text>
+    <text x="580" y="292" text-anchor="middle" class="fam-mono">泊松到达回放</text>
+    <text x="580" y="310" text-anchor="middle" class="fam-box-s">ISL/OSL 网格扫描</text>
+    <text x="580" y="328" text-anchor="middle" class="fam-box-s">严防前缀缓存作弊</text>
+    <text x="580" y="356" text-anchor="middle" class="fam-mono-dim">长稳压测排泄漏</text>
+
+    <!-- 汇合签收 -->
+    <path d="M 656 106 L 682 106 L 682 184 L 702 184" fill="none" stroke="var(--hue-green)" stroke-width="1.6" marker-end="url(#ev1-arr)"/>
+    <path d="M 656 304 L 682 304 L 682 224 L 702 224" fill="none" stroke="var(--hue-green)" stroke-width="1.6" marker-end="url(#ev1-arr)"/>
+
+    <rect x="706" y="138" width="102" height="134" rx="10" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)" stroke-width="1.4"/>
+    <text x="757" y="176" text-anchor="middle" class="fam-vendor" fill="var(--hue-green)">准入签收</text>
+    <text x="757" y="200" text-anchor="middle" class="fam-mono">精度无损 ✓</text>
+    <text x="757" y="220" text-anchor="middle" class="fam-mono">SLO 达标 ✓</text>
+    <text x="757" y="246" text-anchor="middle" class="fam-box-s">灰度推生产</text>
+
+    <text x="14" y="422" class="fam-legend">核心铁律：推理工程评测必须「同硬件、同模板、同长度分布、同冷热缓存状态」做受控对照，否则任何跑分结论都不可信。</text>
+  </svg>
+</figure>
+{% elif kind == 'perf_svg' %}
+<figure class="learn-math learn-arch-svg" data-eval-diagram="perf" aria-label="推理性能帕累托前沿曲线、Goodput 达标区与主流压测工具图">
+  <figcaption>性能评测核心视角：Goodput 双 SLA 达标区、帕累托前沿曲线与科学压测五步闭环</figcaption>
+  <svg viewBox="0 0 820 450" role="img" aria-label="左上方展示 TPOT 延迟与单卡吞吐的帕累托前沿曲线及 SLA 红线达标区，右上方展示五大避坑要点，底部对比主流性能压测工具">
+    <!-- 上左：帕累托前沿 + Goodput SLA 图 (x: 12..468) -->
+    <rect x="12" y="12" width="456" height="278" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <text x="26" y="34" class="fam-vendor" fill="var(--hue-blue)">① 延迟-吞吐帕累托前沿（为何不能只看最高吞吐？）</text>
+
+    <!-- 坐标系 (x: 68..444, y: 52..240) -->
+    <rect x="68" y="52" width="376" height="186" rx="4" fill="var(--panel)" stroke="var(--line)"/>
+    <!-- SLA 达标绿区 (TPOT <= 50ms -> x: 68..288) -->
+    <rect x="68" y="52" width="220" height="186" fill="var(--hue-green)" fill-opacity="0.09"/>
+    <!-- SLA 红线 -->
+    <line x1="288" y1="52" x2="288" y2="238" stroke="var(--hue-red)" stroke-width="1.6" stroke-dasharray="4,3"/>
+    <text x="294" y="70" class="fam-mono" fill="var(--hue-red)">TPOT P99 SLA 红线</text>
+    <text x="296" y="132" class="fam-box-s" fill="var(--hue-red)">右侧超标 ➔ Goodput 归零！</text>
+    <text x="176" y="70" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">Goodput 达标窗口 ✓</text>
+
+    <!-- 优化前基线曲线（低） -->
+    <path d="M 90 220 Q 170 198, 250 176 T 420 156" fill="none" stroke="var(--dim)" stroke-width="2" stroke-dasharray="5,3"/>
+    <text x="330" y="182" class="fam-box-s">优化前基线（如 BF16）</text>
+
+    <!-- 优化后帕累托前沿（左上移！） -->
+    <path d="M 86 196 Q 158 144, 244 106 T 424 88" fill="none" stroke="var(--hue-blue)" stroke-width="2.6"/>
+    <circle cx="288" cy="96" r="6" fill="var(--hue-green)"/>
+    <text x="218" y="96" text-anchor="end" class="fam-mono" fill="var(--hue-blue)">优化后前沿（左上移）</text>
+    <text x="278" y="128" text-anchor="end" class="fam-mono" fill="var(--hue-green)">最大 Goodput 点</text>
+
+    <!-- 坐标轴标签 -->
+    <text x="26" y="150" class="fam-mono-dim" transform="rotate(-90 26 150)">单卡吞吐 (tok/s/GPU)</text>
+    <text x="256" y="256" text-anchor="middle" class="fam-mono-dim">单用户字间延迟 TPOT / ITL P99（越左越流畅 ➔ 越右越卡顿）</text>
+    <text x="26" y="278" class="fam-box-s">结论：真正优秀的系统优化是把整条曲线向「左上角」推进（同延迟下吞吐更高）。</text>
+
+    <!-- 上右：科学压测 5 大避坑原则 (x: 482..808) -->
+    <rect x="482" y="12" width="326" height="278" rx="10" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.75"/>
+    <text x="496" y="34" class="fam-vendor" fill="var(--hue-orange)">② 科学压测必避五大“假跑分”陷阱</text>
+
+    <rect x="496" y="48" width="298" height="40" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="506" y="65" class="fam-box-t">1. 严防 Prefix Cache 意外命中</text>
+    <text x="506" y="81" class="fam-box-s">测冷 Prefill 须加随机盐值，测热缓存须控命中率</text>
+
+    <rect x="496" y="94" width="298" height="40" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="506" y="111" class="fam-box-t">2. 区分泊松到达 vs 固定并发</text>
+    <text x="506" y="127" class="fam-box-s">上线看泊松 QPS 排队延迟，摸极限看固定并发</text>
+
+    <rect x="496" y="140" width="298" height="40" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="506" y="157" class="fam-box-t">3. 必须 Warmup 排除首次编译抖动</text>
+    <text x="506" y="173" class="fam-box-s">剔除 torch.compile / Graph 捕图与冷启预热期</text>
+
+    <rect x="496" y="186" width="298" height="40" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="506" y="203" class="fam-box-t">4. 严禁只报均值，必看 P90 / P99</text>
+    <text x="506" y="219" class="fam-box-s">Chunked 抢占或 GC 停顿只会暴露在 P99 ITL</text>
+
+    <rect x="496" y="232" width="298" height="44" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="506" y="250" class="fam-box-t">5. 强制 ignore_eos 控准真实 OSL</text>
+    <text x="506" y="266" class="fam-box-s">防止模型提前吐 EOS 导致实测输出长度严重缩水</text>
+
+    <!-- 底部：四大主流性能压测工具 -->
+    <rect x="12" y="302" width="796" height="122" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <text x="26" y="324" class="fam-vendor" fill="var(--hue-cyan)">③ 行业主流推理性能压测工具地图</text>
+
+    <rect x="26" y="336" width="184" height="74" rx="6" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="38" y="356" class="fam-mono" fill="var(--hue-blue)">vllm bench serve</text>
+    <text x="38" y="374" class="fam-box-s">vLLM 官方自带，支持泊松、</text>
+    <text x="38" y="390" class="fam-box-s">ShareGPT 与固定 ISL/OSL</text>
+    <text x="38" y="404" class="fam-mono-dim">支持 Goodput SLA 扫描</text>
+
+    <rect x="220" y="336" width="184" height="74" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="232" y="356" class="fam-mono" fill="var(--hue-green)">EvalScope Perf</text>
+    <text x="232" y="374" class="fam-box-s">魔搭社区开源，中文文档全，</text>
+    <text x="232" y="390" class="fam-box-s">支持 OpenAI 接口与多模态</text>
+    <text x="232" y="404" class="fam-mono-dim">国产 GPU/昇腾生态常用</text>
+
+    <rect x="414" y="336" width="184" height="74" rx="6" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="426" y="356" class="fam-mono" fill="var(--hue-cyan)">NVIDIA AIPerf</text>
+    <text x="426" y="374" class="fam-box-s">GenAI-Perf 演进版，精准</text>
+    <text x="426" y="390" class="fam-box-s">统计 ITL/TTFT 分位与曲线</text>
+    <text x="426" y="404" class="fam-mono-dim">原生适配 TRT-LLM/vLLM</text>
+
+    <rect x="608" y="336" width="186" height="74" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="620" y="356" class="fam-mono" fill="var(--hue-violet)">MLPerf / InferenceMAX</text>
+    <text x="620" y="374" class="fam-box-s">行业权威离线与在线榜单，</text>
+    <text x="620" y="390" class="fam-box-s">严格绑定精度红线与功耗</text>
+    <text x="620" y="404" class="fam-mono-dim">跨硬件选型对比黄金标尺</text>
+
+    <text x="14" y="442" class="fam-legend">黄金习惯：所有性能报告必须同时附带「硬件卡数、模型精度、ISL/OSL 分布、TTFT P99、TPOT P99 与单卡吞吐」六要素。</text>
+  </svg>
+</figure>
+{% elif kind == 'acc_svg' %}
+<figure class="learn-math learn-arch-svg" data-eval-diagram="acc" aria-label="三层精度校验金字塔与逐层余弦相似度二分定位图">
+  <figcaption>精度评测与误差归因：L1 Logits 对齐 → L2 分布快筛 → L3 生成回归，以及逐层二分定位异常算子</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="左栏展示三层递进的精度校验金字塔，右栏展示从 L0 到 L40 逐层余弦相似度曲线在第 24 层断崖下跌从而二分定位异常层的示意图">
+    <!-- 左栏：三层精度验证金字塔 (x: 12..396) -->
+    <rect x="12" y="12" width="384" height="400" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-width="1.2"/>
+    <text x="26" y="36" class="fam-vendor" fill="var(--hue-violet)">① 三层递进精度验证体系（从快到全）</text>
+
+    <!-- L3 顶层：端到端生成式任务回归 -->
+    <rect x="52" y="54" width="304" height="102" rx="8" fill="var(--hue-violet)" fill-opacity="0.16" stroke="var(--hue-violet)"/>
+    <text x="204" y="76" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">L3 · 生成式端到端任务回归（上线黄金标准）</text>
+    <text x="204" y="96" text-anchor="middle" class="fam-box-s">AIME / LiveCodeBench / RULER / BFCL / SWE-bench</text>
+    <text x="204" y="114" text-anchor="middle" class="fam-box-s">测 Pass@k / Avg@n，抓量化长思考链与格式崩塌</text>
+    <text x="204" y="136" text-anchor="middle" class="fam-mono-dim">耗时：小时级 · 必须严控 Chat Template 与截断</text>
+
+    <!-- L2 中层：PPL 与 Log-Likelihood 快筛 -->
+    <rect x="38" y="168" width="332" height="104" rx="8" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
+    <text x="204" y="190" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">L2 · 困惑度（PPL）与多项选择 Log-Likelihood</text>
+    <text x="204" y="210" text-anchor="middle" class="fam-box-s">WikiText-2 / MMLU-Pro 对数似然（无需采样，零随机方差）</text>
+    <text x="204" y="228" text-anchor="middle" class="fam-box-s">5 分钟拦截权重错位、Scale 加载错误等灾难性 Bug</text>
+    <text x="204" y="250" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">警示：PPL 正常 ≠ 数学/代码/工具调用不掉点！</text>
+
+    <!-- L1 底层：微观数值与 Logits 对齐 -->
+    <rect x="24" y="284" width="360" height="114" rx="8" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)"/>
+    <text x="204" y="306" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">L1 · 逐层隐状态与末位 Logits 微观对齐（最快最准）</text>
+    <text x="204" y="326" text-anchor="middle" class="fam-box-s">同一批固定 Prompt 跑「BF16 基线」vs「量化/新后端/NPU」</text>
+    <text x="204" y="346" text-anchor="middle" class="fam-mono">Cosine Sim (&gt;0.999) · KL 散度 · Top-1/Top-5 一致率</text>
+    <text x="204" y="370" text-anchor="middle" class="fam-box-s">毫秒级暴露融合算子、RoPE 索引、NZ 转置或 KV 写错位</text>
+
+    <!-- 右栏：逐层二分定位诊断曲线 (x: 412..808) -->
+    <rect x="412" y="12" width="396" height="400" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <text x="426" y="36" class="fam-vendor" fill="var(--hue-cyan)">② 精度异常二分定位法（逐层 Cosine Sim 诊断）</text>
+    <text x="426" y="54" class="fam-sub">遇到端到端掉点别盲猜！抓取逐层隐藏态对比基线即可秒定故障层</text>
+
+    <!-- 折线图框 (x: 454..790, y: 72..242) -->
+    <rect x="454" y="72" width="336" height="170" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <!-- 阈值虚线 0.999 -->
+    <line x1="454" y1="96" x2="790" y2="96" stroke="var(--hue-green)" stroke-dasharray="4,3"/>
+    <text x="462" y="90" class="fam-mono" fill="var(--hue-green)">安全线 0.999</text>
+    <text x="448" y="99" text-anchor="end" class="fam-mono-dim">1.00</text>
+    <text x="448" y="160" text-anchor="end" class="fam-mono-dim">0.95</text>
+    <text x="448" y="232" text-anchor="end" class="fam-mono-dim">0.80</text>
+
+    <!-- 正常前半段 -> L24 断崖下跌 -->
+    <polyline points="466,94 520,95 574,97 624,99 646,184 700,206 776,222" fill="none" stroke="var(--hue-red)" stroke-width="2.4"/>
+    <circle cx="624" cy="99" r="5" fill="var(--hue-green)"/>
+    <circle cx="646" cy="184" r="6" fill="var(--hue-red)"/>
+    <line x1="646" y1="72" x2="646" y2="242" stroke="var(--hue-red)" stroke-dasharray="3,2"/>
+    <text x="654" y="132" class="fam-mono" fill="var(--hue-red)">L24 首次断崖！</text>
+    <text x="654" y="148" class="fam-box-s">锁定 L24 内子模块：</text>
+    <text x="654" y="164" class="fam-mono-dim">Attn / MoE / Scale</text>
+
+    <!-- 横轴层号 -->
+    <text x="466" y="258" text-anchor="middle" class="fam-mono-dim">Emb</text>
+    <text x="546" y="258" text-anchor="middle" class="fam-mono-dim">L10</text>
+    <text x="624" y="258" text-anchor="middle" class="fam-mono-dim">L23</text>
+    <text x="646" y="258" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">L24</text>
+    <text x="776" y="258" text-anchor="middle" class="fam-mono-dim">LMHead</text>
+
+    <!-- 常见假掉点排查清单 -->
+    <rect x="426" y="274" width="366" height="124" rx="7" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="440" y="295" class="fam-box-t" fill="var(--hue-orange)">90% 的“假掉点”排查清单（先查这 4 项！）</text>
+    <text x="440" y="315" class="fam-box-s">1. Chat Template / System Prompt / 特殊 Token 不一致</text>
+    <text x="440" y="333" class="fam-box-s">2. 思考模型 max_tokens 给太小，思考链被截断没出答案</text>
+    <text x="440" y="351" class="fam-box-s">3. 采样温度与统计次数不足（AIME 单次跑波动可达 ±5%）</text>
+    <text x="440" y="369" class="fam-box-s">4. 正则答案抽取器（Judge/Parser）误判等价数学格式</text>
+    <text x="440" y="388" class="fam-mono-dim">主流框架：lm-eval · OpenCompass · EvalScope · LightEval</text>
+
+    <text x="14" y="432" class="fam-legend">定位口诀：先排除模板/截断/采样假掉点 ➔ 再用 L1 逐层余弦二分锁定故障层 ➔ 最后用 L3 真实任务回归签收。</text>
+  </svg>
+</figure>
+{% elif kind == 'datasets_svg' %}
+<figure class="learn-math learn-arch-svg" data-eval-diagram="datasets" aria-label="2026 五大主流评测数据集地图与推理变更最小必测矩阵">
+  <figcaption>2026 主流评测数据集全景地图：五大核心维度代表基准 + 不同推理变更的最小必测组合</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="上方五栏展示通用指令、复杂推理、代码软件工程、长上下文与 Agent/多模态主流数据集，下方展示三类推理工程变更对应的黄金最小回归数据集组合">
+    <!-- 上半区：五大评测维度卡片 (5 列) -->
+    <!-- 1. 通用与指令 -->
+    <rect x="12" y="12" width="152" height="236" rx="8" fill="var(--bg)" stroke="var(--hue-blue)"/>
+    <rect x="12" y="12" width="152" height="28" rx="8" fill="var(--hue-blue)" fill-opacity="0.16"/>
+    <text x="88" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">① 通用与指令</text>
+    <text x="22" y="60" class="fam-mono">MMLU-Pro</text>
+    <text x="22" y="75" class="fam-box-s">10 选项抗猜测综合</text>
+    <text x="22" y="100" class="fam-mono">GPQA Diamond</text>
+    <text x="22" y="115" class="fam-box-s">博士级科学硬核题</text>
+    <text x="22" y="140" class="fam-mono">C-Eval / CMMLU</text>
+    <text x="22" y="155" class="fam-box-s">中文综合知识覆盖</text>
+    <text x="22" y="180" class="fam-mono">IFEval</text>
+    <text x="22" y="195" class="fam-box-s">严格约束与格式遵循</text>
+    <text x="22" y="232" class="fam-mono-dim">测基础能力与格式</text>
+
+    <!-- 2. 数学与深度推理 -->
+    <rect x="173" y="12" width="152" height="236" rx="8" fill="var(--bg)" stroke="var(--hue-violet)"/>
+    <rect x="173" y="12" width="152" height="28" rx="8" fill="var(--hue-violet)" fill-opacity="0.16"/>
+    <text x="249" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">② 数学与推理</text>
+    <text x="183" y="60" class="fam-mono">AIME 2024 / 2025</text>
+    <text x="183" y="75" class="fam-box-s">竞赛数学核心标尺</text>
+    <text x="183" y="100" class="fam-mono">MATH-500</text>
+    <text x="183" y="115" class="fam-box-s">高性价比数学回归</text>
+    <text x="183" y="140" class="fam-mono">HMMT</text>
+    <text x="183" y="155" class="fam-box-s">高阶数学防污染集</text>
+    <text x="183" y="180" class="fam-mono">HLE (Last Exam)</text>
+    <text x="183" y="195" class="fam-box-s">前沿高难跨学科推理</text>
+    <text x="183" y="232" class="fam-mono-dim">对量化误差极敏感</text>
+
+    <!-- 3. 代码与软件工程 -->
+    <rect x="334" y="12" width="152" height="236" rx="8" fill="var(--bg)" stroke="var(--hue-green)"/>
+    <rect x="334" y="12" width="152" height="28" rx="8" fill="var(--hue-green)" fill-opacity="0.16"/>
+    <text x="410" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">③ 代码与 SWE</text>
+    <text x="344" y="60" class="fam-mono">SWE-bench Verified</text>
+    <text x="344" y="75" class="fam-box-s">真实仓库修 Bug 标杆</text>
+    <text x="344" y="100" class="fam-mono">LiveCodeBench</text>
+    <text x="344" y="115" class="fam-box-s">持续更新防污染算法</text>
+    <text x="344" y="140" class="fam-mono">HumanEval+ / MBPP+</text>
+    <text x="344" y="155" class="fam-box-s">轻量单测冒烟快筛</text>
+    <text x="344" y="180" class="fam-mono">SWE-Multilingual</text>
+    <text x="344" y="195" class="fam-box-s">多语言真实工程任务</text>
+    <text x="344" y="232" class="fam-mono-dim">测语法与长程编码</text>
+
+    <!-- 4. 长上下文 64K-1M -->
+    <rect x="495" y="12" width="152" height="236" rx="8" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <rect x="495" y="12" width="152" height="28" rx="8" fill="var(--hue-cyan)" fill-opacity="0.16"/>
+    <text x="571" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">④ 长上下文</text>
+    <text x="505" y="60" class="fam-mono">RULER (64K–1M)</text>
+    <text x="505" y="75" class="fam-box-s">多针/变量追踪/聚合</text>
+    <text x="505" y="100" class="fam-mono">LongBench v2</text>
+    <text x="505" y="115" class="fam-box-s">真实长文档深度推理</text>
+    <text x="505" y="140" class="fam-mono">MRCR</text>
+    <text x="505" y="155" class="fam-box-s">多轮长程精准召回</text>
+    <text x="505" y="180" class="fam-mono">NoLiMa</text>
+    <text x="505" y="195" class="fam-box-s">无字面重合长程检索</text>
+    <text x="505" y="232" class="fam-mono-dim">专拷稀疏与 KV 量化</text>
+
+    <!-- 5. Agent 与多模态 -->
+    <rect x="656" y="12" width="152" height="236" rx="8" fill="var(--bg)" stroke="var(--hue-orange)"/>
+    <rect x="656" y="12" width="152" height="28" rx="8" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="732" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">⑤ Agent/多模态</text>
+    <text x="666" y="60" class="fam-mono">BFCL v3</text>
+    <text x="666" y="75" class="fam-box-s">多轮工具调用与 JSON</text>
+    <text x="666" y="100" class="fam-mono">τ-bench / τ²-bench</text>
+    <text x="666" y="115" class="fam-box-s">真实工具+策略合规</text>
+    <text x="666" y="140" class="fam-mono">Terminal / OSWorld</text>
+    <text x="666" y="155" class="fam-box-s">命令行与桌面操作</text>
+    <text x="666" y="180" class="fam-mono">MMMU / Video-MME</text>
+    <text x="666" y="195" class="fam-box-s">图文视频多模态标尺</text>
+    <text x="666" y="232" class="fam-mono-dim">测工具模板与多模态</text>
+
+    <!-- 下半区：按推理工程变更速查「最小必测回归组合」 -->
+    <rect x="12" y="264" width="796" height="162" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+    <text x="26" y="288" class="fam-vendor" fill="var(--hue-green)">推理工程师速查：不同优化上线前，最少必须跑哪几个数据集？</text>
+
+    <rect x="26" y="302" width="248" height="110" rx="7" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="38" y="323" class="fam-box-t" fill="var(--hue-violet)">场景 A · 权重量化（FP8 / W4 / FP4）</text>
+    <text x="38" y="343" class="fam-mono">MATH-500 / AIME + LiveCodeBench</text>
+    <text x="38" y="361" class="fam-mono">+ IFEval + BFCL v3</text>
+    <text x="38" y="382" class="fam-box-s">原因：长思维链、代码语法与 JSON 工具</text>
+    <text x="38" y="398" class="fam-box-s">调用对离群值量化误差最敏感！</text>
+
+    <rect x="286" y="302" width="248" height="110" rx="7" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="298" y="323" class="fam-box-t" fill="var(--hue-cyan)">场景 B · KV 量化 / 稀疏 / 长上下文</text>
+    <text x="298" y="343" class="fam-mono">RULER (目标长度) + MRCR</text>
+    <text x="298" y="361" class="fam-mono">+ LongBench v2</text>
+    <text x="298" y="382" class="fam-box-s">原因：短文本完全测不出稀疏索引漏召回</text>
+    <text x="298" y="398" class="fam-box-s">或 FP4/FP8 KV 远距注意力衰减！</text>
+
+    <rect x="546" y="302" width="248" height="110" rx="7" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="558" y="323" class="fam-box-t" fill="var(--hue-green)">场景 C · 框架升级 / 跨芯片（NPU）</text>
+    <text x="558" y="343" class="fam-mono">L1 Logits 对齐 + MMLU-Pro</text>
+    <text x="558" y="361" class="fam-mono">+ MATH-500 + BFCL / 多模态抽样</text>
+    <text x="558" y="382" class="fam-box-s">原因：先用 L1 排算子与布局 Bug，再做</text>
+    <text x="558" y="398" class="fam-box-s">跨维度端到端回归兜底上线。</text>
+
+    <text x="14" y="445" class="fam-legend">选集原则：警惕已饱和的旧榜（如老 MMLU/单针 NIAH），紧盯防污染、长程与真实交互型基准，结合业务私有集构建回归库。</text>
+  </svg>
+</figure>
+{% endif %}

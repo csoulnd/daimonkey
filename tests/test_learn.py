@@ -23,10 +23,10 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 48)
-        self.assertGreater(inference["total"], inference["count"])
+        self.assertEqual(inference["total"], 47)
+        self.assertGreaterEqual(inference["total"], inference["count"])
         planned = [c for p in inference["parts"] for c in p["chapters"] if c.get("planned")]
-        self.assertTrue(planned)
+        self.assertEqual(planned, [])
         self.assertTrue(all(c.get("title") and c.get("url") is None for c in planned))
 
     def test_introduction_article(self) -> None:
@@ -59,6 +59,107 @@ class LearnContentTest(unittest.TestCase):
             "inference", "introduction", set(), set())
         self.assertEqual(learn._render_diagrams(unknown, env), unknown)
         self.assertNotIn("<script>", unknown)
+
+    def test_linear_diagrams_render_without_scripts_or_runtime_layout(self) -> None:
+        articles = {a["slug"]: a for s in learn.load_all() for a in s["articles"]}
+        env = Environment(loader=FileSystemLoader(learn.ROOT / "templates"), autoescape=True)
+        fragment, _ = learn._render_markdown(
+            articles["linear-algebra"]["body"], "inference", "linear-algebra", set(articles), set())
+        rendered = learn._render_diagrams(fragment, env)
+        self.assertEqual(rendered.count('<figure class="learn-math"'), 3)
+        self.assertNotIn("language-learn-diagram", rendered)
+        self.assertNotIn("<script", rendered)
+        self.assertIn("(m × n) @ (n × p) → (m × p)", rendered)
+        self.assertIn("第 1 列：1 × 1 + 2 × 2 = 5", rendered)
+        self.assertIn('data-math-weight', rendered)
+        self.assertIn('data-math-output', rendered)
+        self.assertIn('aria-label="拼接得到输出 5、2、0"', rendered)
+        self.assertIn('aria-label="求和得到输出 5、2、0"', rendered)
+        self.assertIn('aria-label="O，三行 query、两列输出特征，高亮 o11"', rendered)
+        self.assertIn("q₃₁", rendered)
+        self.assertIn("h₃₃", rendered)
+        self.assertIn("k₃ ↔ v₃", rendered)
+        self.assertEqual(learn._render_diagrams(rendered, env), rendered)
+
+    def test_tensor_diagrams_render_without_scripts_or_runtime_layout(self) -> None:
+        articles = {a["slug"]: a for s in learn.load_all() for a in s["articles"]}
+        env = Environment(loader=FileSystemLoader(learn.ROOT / "templates"), autoescape=True)
+        body = articles["tensor-layout"]["body"]
+        self.assertNotIn("### 自测", body)
+        self.assertNotIn("### 答案与提示", body)
+        fragment, _ = learn._render_markdown(
+            body, "inference", "tensor-layout", set(articles), set())
+        rendered = learn._render_diagrams(fragment, env)
+        self.assertEqual(rendered.count('<figure class="learn-math '), 3)
+        self.assertNotIn("language-learn-diagram", rendered)
+        self.assertNotIn("<script", rendered)
+        self.assertIn('data-tensor-diagram="heads"', rendered)
+        self.assertIn('data-tensor-diagram="storage"', rendered)
+        self.assertIn('data-tensor-diagram="ops"', rendered)
+        self.assertIn("T[0, 1] → offset(0) + 0×1 + 1×3 = storage #1[3]", rendered)
+        self.assertEqual(learn._render_diagrams(rendered, env), rendered)
+
+    def test_math_volume_overhauled_diagrams_and_no_self_check(self) -> None:
+        articles = {a["slug"]: a for s in learn.load_all() for a in s["articles"]}
+        self.assertNotIn("information-theory", articles)
+        env = Environment(loader=FileSystemLoader(learn.ROOT / "templates"), autoescape=True)
+        expectations = [
+            ("probability", 2, ['data-prob-diagram="sampling"', 'data-prob-diagram="speculative"']),
+            ("numeric-formats", 3, ['data-num-diagram="bits"', 'data-num-diagram="quant"', 'data-num-diagram="schemes"']),
+            ("hardware-basics", 2, ['data-hw-diagram="pipeline"', 'data-hw-diagram="hierarchy"']),
+            ("inference-stack", 3, ['data-stack-diagram="ecosystem"', 'data-stack-diagram="gpu"', 'data-stack-diagram="exec"']),
+            ("architecture-intro", 2, ['data-arch-diagram="flow"', 'data-arch-diagram="skeleton"']),
+            ("tokenizer", 2, ['data-arch1-diagram="tok_template"', 'data-arch1-diagram="tok_bpe"']),
+            ("embedding", 2, ['data-arch1-diagram="emb_engram"', 'data-arch1-diagram="emb_vocab_tp"']),
+            ("positional-encoding", 2, ['data-arch1-diagram="rope_rot"', 'data-arch1-diagram="rope_extrap"']),
+            ("attention-variants", 2, ['data-arch2-diagram="attn_kv"', 'data-arch2-diagram="attn_mla"']),
+            ("ffn-norm", 2, ['data-arch2-diagram="ffn_act"', 'data-arch2-diagram="ffn_norm"']),
+            ("moe", 2, ['data-arch2-diagram="moe_route"', 'data-arch2-diagram="moe_engram"']),
+            ("long-context-structure", 2, ['data-arch2-diagram="lc_sparse"', 'data-arch2-diagram="lc_cost"']),
+            ("model-families-intro", 1, ['data-fam-arch="vendors"']),
+            ("glm-family", 3, ['data-fam-model="glm5"', 'data-fam-model="glm53"', 'data-fam-model="glm53f"']),
+            ("deepseek-family", 3, ['data-fam-model="v4pro"', 'data-fam-model="v4flash"', 'data-fam-model="v41flash"']),
+            ("qwen-family", 2, ['data-fam-model="qwen35"', 'data-fam-model="qwen38"']),
+            ("hunyuan-family", 2, ['data-fam-model="hy4p"', 'data-fam-model="hy4f"']),
+            ("minimax-family", 3, ['data-fam-model="m1"', 'data-fam-model="m25"', 'data-fam-model="m3"']),
+            ("request-lifecycle", 1, ['data-theory-diagram="stages"']),
+            ("cost-model", 1, ['data-theory-lab="roofline"']),
+            ("kv-cache-basics", 1, ['data-theory-lab="memory"']),
+            ("sharding-theory", 1, ['data-theory-diagram="sharding"']),
+            ("system-intro", 1, ['data-sys-diagram="overview"']),
+            ("framework-lifecycle", 1, ['data-sys-diagram="vllm_arch"']),
+            ("model-runner-v2", 1, ['data-sys-diagram="mrv2"']),
+            ("batching-scheduling", 1, ['data-sys-diagram="batching"']),
+            ("kv-memory-management", 1, ['data-sys-diagram="paged_kv"']),
+            ("parallel-communication", 1, ['data-sys-diagram="parallel"']),
+            ("long-context-serving", 1, ['data-sys-diagram="long_ctx"']),
+            ("quantization-memory", 1, ['data-sys-diagram="quant_sys"']),
+            ("speculative-decoding", 1, ['data-sys-diagram="spec_decode"']),
+            ("compilation-execution", 1, ['data-sys-diagram="graph_compile"']),
+            ("operator-dispatch-and-fusion", 1, ['data-op-diagram="dispatch"']),
+            ("elementwise-norm-position-ops", 1, ['data-op-diagram="elem_fuse"']),
+            ("dense-and-quantized-gemm", 1, ['data-op-diagram="gemm_quant"']),
+            ("paged-attention-and-kv-ops", 1, ['data-op-diagram="paged_attn"']),
+            ("mla-sparse-and-linear-attn-ops", 1, ['data-op-diagram="modern_seq"']),
+            ("moe-execution-and-grouped-gemm", 1, ['data-op-diagram="moe_pipeline"']),
+            ("comm-and-sampling-ops", 1, ['data-op-diagram="comm_sample"']),
+            ("eval-intro", 1, ['data-eval-diagram="overview"']),
+            ("perf-benchmark-metrics", 1, ['data-eval-diagram="perf"']),
+            ("accuracy-eval-methods", 1, ['data-eval-diagram="acc"']),
+            ("mainstream-datasets", 1, ['data-eval-diagram="datasets"']),
+        ]
+        for slug, fig_count, markers in expectations:
+            body = articles[slug]["body"]
+            self.assertNotIn("## 自测", body)
+            self.assertNotIn("### 自测", body)
+            fragment, _ = learn._render_markdown(body, "inference", slug, set(articles), set())
+            rendered = learn._render_diagrams(fragment, env)
+            self.assertEqual(rendered.count('<figure class="learn-math '), fig_count, slug)
+            self.assertNotIn("language-learn-diagram", rendered)
+            self.assertNotIn("<script", rendered)
+            for m in markers:
+                self.assertIn(m, rendered)
+            self.assertEqual(learn._render_diagrams(rendered, env), rendered)
 
     def test_knowledge_base_article(self) -> None:
         series = learn.load_all()

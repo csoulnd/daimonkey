@@ -33,6 +33,50 @@
     });
   }
 
+  /* ---- 左侧目录栏滚动位置持久化（跨页跳转不重置回顶部） ---- */
+  var sideNav = document.querySelector(".kb-side-nav[data-side-scroll-key]");
+  if (sideNav) {
+    var scrollKey = "dm-side-scroll:" + sideNav.dataset.sideScrollKey;
+    var saveSideScroll = function () {
+      try { sessionStorage.setItem(scrollKey, String(Math.round(sideNav.scrollTop))); } catch (e) { /* 隐私模式 */ }
+    };
+    var restoreSideScroll = function () {
+      var saved = null;
+      try {
+        var raw = sessionStorage.getItem(scrollKey);
+        if (raw !== null && raw !== "") {
+          var parsed = parseInt(raw, 10);
+          if (!isNaN(parsed) && parsed >= 0) saved = parsed;
+        }
+      } catch (e) { /* 隐私模式 */ }
+      if (saved !== null) sideNav.scrollTop = saved;
+      var activeLink = sideNav.querySelector("a.on, a[aria-current='page']");
+      if (activeLink && sideNav.clientHeight > 0) {
+        var navRect = sideNav.getBoundingClientRect();
+        var linkRect = activeLink.getBoundingClientRect();
+        var outAbove = linkRect.top < navRect.top;
+        var outBelow = linkRect.bottom > navRect.bottom;
+        if (saved === null || outAbove || outBelow) {
+          var targetTop = sideNav.scrollTop + (linkRect.top - navRect.top) - (sideNav.clientHeight - linkRect.height) / 2;
+          sideNav.scrollTop = Math.max(0, Math.round(targetTop));
+        }
+      }
+    };
+    restoreSideScroll();
+    var scrollRaf = 0;
+    sideNav.addEventListener("scroll", function () {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(function () {
+        scrollRaf = 0;
+        saveSideScroll();
+      });
+    }, { passive: true });
+    sideNav.addEventListener("click", function (ev) {
+      if (ev.target && ev.target.closest("a")) saveSideScroll();
+    });
+    window.addEventListener("pagehide", saveSideScroll);
+  }
+
   /* ---- 榜单页视图切换 ---- */
   document.querySelectorAll(".view-toggle .tg").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -227,4 +271,47 @@
   if (btnNews) bindUpdate(btnNews, "/api/v1/update/news");
   var btnKb = document.getElementById("btn-kb-update");
   if (btnKb) bindUpdate(btnKb, "/api/v1/update/knowledge");
+
+  /* ---- 左右侧栏拖拽调整宽度（桌面端；双击恢复默认，持久化至 localStorage） ---- */
+  function bindColResizer(handleId, targetSel, cssVar, storageKey, minW, maxW, cls, isRight) {
+    var handle = document.getElementById(handleId);
+    if (!handle) return;
+    handle.addEventListener("dblclick", function () {
+      document.documentElement.style.removeProperty(cssVar);
+      try { localStorage.removeItem(storageKey); } catch (e) {}
+    });
+    handle.addEventListener("mousedown", function (ev) {
+      if (ev.button === 0) ev.preventDefault();
+    });
+    handle.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      var target = document.querySelector(targetSel);
+      if (!target) return;
+      var startX = ev.clientX;
+      var startW = target.getBoundingClientRect().width;
+      document.documentElement.classList.add(cls);
+      try { if (handle.setPointerCapture) handle.setPointerCapture(ev.pointerId); } catch (e) {}
+      function onMove(e) {
+        var dx = e.clientX - startX;
+        var next = Math.round(Math.max(minW, Math.min(maxW, isRight ? (startW - dx) : (startW + dx))));
+        document.documentElement.style.setProperty(cssVar, next + "px");
+      }
+      function onUp() {
+        document.documentElement.classList.remove(cls);
+        document.removeEventListener("pointermove", onMove);
+        document.removeEventListener("pointerup", onUp);
+        document.removeEventListener("pointercancel", onUp);
+        var val = parseInt(document.documentElement.style.getPropertyValue(cssVar), 10);
+        if (val >= minW && val <= maxW) {
+          try { localStorage.setItem(storageKey, String(val)); } catch (e) {}
+        }
+      }
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+      document.addEventListener("pointercancel", onUp);
+    });
+  }
+  bindColResizer("side-resizer", ".side", "--side-w", "dm-side-w", 180, 420, "is-resizing-side", false);
+  bindColResizer("toc-resizer", ".kb-toc", "--toc-w", "dm-toc-w", 160, 380, "is-resizing-toc", true);
 })();

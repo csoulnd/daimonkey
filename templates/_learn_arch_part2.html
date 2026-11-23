@@ -1,0 +1,196 @@
+{% if kind == 'attn_kv' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="attn_kv" aria-label="MHA、GQA、MQA 与 MLA 四代注意力 KV 压缩机制交互对照">
+  <figcaption>注意力四代演进：MHA → GQA → MQA → MLA 如何逐级压低 KV Cache</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换注意力变体">
+    <button type="button" role="tab" aria-selected="false" data-kv-mode="mha">① MHA（8Q : 8KV）</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-kv-mode="gqa">② GQA（8Q : 2KV）</button>
+    <button type="button" role="tab" aria-selected="false" data-kv-mode="mqa">③ MQA（8Q : 1KV）</button>
+    <button type="button" role="tab" aria-selected="false" data-kv-mode="mla">④ MLA（低秩潜向量）</button>
+  </div>
+  <div class="learn-scheme-flow" data-kv-flow>
+    <div class="learn-scheme-box is-part-a"><small>Query 头</small><strong>8 个 Q 头（分 2 组）</strong><span>Q0~Q3 共享 KV0 · Q4~Q7 共享 KV1</span></div>
+    <div class="learn-scheme-box is-part-b"><small>KV Cache 存储</small><strong>2 组 K + 2 组 V</strong><span>每 token 每层存 2×2×d 个元素</span></div>
+    <div class="learn-scheme-box is-part-c"><small>相对 MHA 的 KV 体积</small><strong>25%（压缩 4×）</strong><span>Decode 读 KV 带宽同步降至 1/4</span></div>
+    <div class="learn-scheme-box is-part-d"><small>精度与工程权衡</small><strong>主流黄金甜点</strong><span>几乎无损 MHA 表达力，Qwen/LLaMA 标配</span></div>
+  </div>
+  <div class="learn-prob-bars" data-kv-bars>
+    <div class="learn-prob-row">
+      <span class="learn-prob-tok"><b>MHA</b><small>100%</small></span>
+      <span class="learn-prob-track"><span class="learn-prob-fill is-unused-fill" style="width:100%"></span></span>
+      <span class="learn-prob-val">1.00×</span>
+      <span class="learn-prob-tag">基线</span>
+    </div>
+    <div class="learn-prob-row">
+      <span class="learn-prob-tok"><b>当前方案</b><small>GQA 4:1</small></span>
+      <span class="learn-prob-track"><span class="learn-prob-fill is-part-a" style="width:25%"></span></span>
+      <span class="learn-prob-val">0.25×</span>
+      <span class="learn-prob-tag">省 75%</span>
+    </div>
+  </div>
+  <div class="learn-math-calculation" data-kv-note aria-live="polite">GQA（分组查询注意力）让每 4 个 Query 头共享 1 组 K/V：不减少 Query 计算能力，却把 KV Cache 显存和 Decode 读 KV 带宽砍掉 75%。</div>
+</figure>
+{% elif kind == 'attn_mla' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="attn_mla" aria-label="MLA 朴素展开路径与矩阵吸收路径对照">
+  <figcaption>MLA 矩阵吸收（Projection Absorption）：为什么 Decode 时不用把潜在缓存解压回完整 K/V？</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换 MLA 计算路径">
+    <button type="button" role="tab" aria-selected="false" data-mla-mode="naive">① 朴素展开（先解压 K/V）</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-mla-mode="absorb">② 矩阵吸收（Decode 零展开！）</button>
+  </div>
+  <div class="learn-scheme-flow" data-mla-flow>
+    <div class="learn-scheme-box is-part-a"><small>步骤 1 · 吸收 W_UK</small><strong>q' = q · W_UKᵀ</strong><span>把升维权重提前乘到单个 Query 上（几乎零开销）</span></div>
+    <div class="learn-scheme-box is-part-c"><small>步骤 2 · 直接打分</small><strong>score = q' · c_KVᵀ</strong><span>直接拿单份低秩潜向量 c_KV 点积，不解压大 K！</span></div>
+    <div class="learn-scheme-box is-part-b"><small>步骤 3 · 潜空间汇总</small><strong>o_lat = softmax(s) · c_KV</strong><span>直接在压缩潜空间里加权求和，不解压大 V！</span></div>
+    <div class="learn-scheme-box is-part-d"><small>步骤 4 · 吸收 W_UV</small><strong>out = o_lat · (W_UV · W_O)</strong><span>将 V 升维矩阵合并进输出投影，一次回到 D 维</span></div>
+  </div>
+  <div class="learn-math-calculation" data-mla-note aria-live="polite">代数结合律创造奇迹：(q · W_UKᵀ) · c_KVᵀ ≡ q · (c_KV · W_UK)ᵀ！Decode 单步 HBM 只需搬运极小的 c_KV（+ 解耦 k_R），无需展开巨型完整 K/V。</div>
+</figure>
+{% elif kind == 'ffn_act' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="ffn_act" aria-label="常见激活函数 ReLU、ReLU2、GELU、SiLU 与 SwiGLU 交互对照">
+  <figcaption>常见激活函数演进与数值特性：从 ReLU 到现代门控 SwiGLU</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换激活函数">
+    <button type="button" role="tab" aria-selected="false" data-act-key="relu">① ReLU</button>
+    <button type="button" role="tab" aria-selected="false" data-act-key="relu2">② ReLU²</button>
+    <button type="button" role="tab" aria-selected="false" data-act-key="gelu">③ GELU</button>
+    <button type="button" role="tab" aria-selected="false" data-act-key="silu">④ SiLU (Swish)</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-act-key="swiglu">⑤ SwiGLU（主流门控）</button>
+  </div>
+  <div class="learn-quant-grid" data-act-grid role="group" aria-label="激活函数在五个典型输入点的输出值">
+    {% for x, y in [('-2.0', '-0.24'), ('-1.0', '-0.27'), ('0.0', '0.00'), ('1.0', '+0.73'), ('2.0', '+1.76')] %}
+    <div class="learn-quant-card"><small>输入 x</small><b>{{ x }}</b><span class="learn-quant-arrow">↓ SiLU(x)</span><code class="is-part-c">{{ y }}</code><small>× up(x) 门控</small></div>
+    {% endfor %}
+  </div>
+  <div class="learn-tensor-meta" data-act-meta>
+    <span class="learn-tensor-badge">公式: <code>down(SiLU(xW_gate) ⊙ (xW_up))</code></span>
+    <span class="learn-tensor-badge">矩阵数: <code>3 矩阵（中间维常取 ≈ 8/3 D）</code></span>
+    <span class="learn-tensor-badge is-warn">融合算子: <code>gate+up 合并 GEMM + silu_and_mul</code></span>
+    <span class="learn-tensor-badge">代表模型: <code>LLaMA / Qwen / DeepSeek / GLM</code></span>
+  </div>
+  <div class="learn-math-calculation" data-act-note aria-live="polite">SwiGLU 用一条平滑非线性门控支路（SiLU）逐元素调制另一条线性支路（up），表达力显著优于传统 2 矩阵 FFN，是现代 LLM 绝对主流。</div>
+</figure>
+{% elif kind == 'ffn_norm' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="ffn_norm" aria-label="门控 FFN 融合、LayerNorm 对比 RMSNorm 与 Pre-Norm QK-Norm">
+  <figcaption>FFN 融合、RMSNorm 省算子开销与 Pre-Norm / QK-Norm 稳定性</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换 FFN 与 Norm 主题">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-norm-tab="fuse">① 门控 FFN 算子融合</button>
+    <button type="button" role="tab" aria-selected="false" data-norm-tab="rms">② LayerNorm vs RMSNorm</button>
+    <button type="button" role="tab" aria-selected="false" data-norm-tab="qknorm">③ Pre-Norm 与 QK-Norm</button>
+  </div>
+  <div class="learn-scheme-flow" data-norm-flow>
+    <div class="learn-scheme-box is-part-a"><small>合并投影</small><strong>gate_up_proj</strong><span>把 W_gate 和 W_up 拼成 1 次 [T, D]@[D, 2I] 大 GEMM</span></div>
+    <div class="learn-scheme-box is-part-b"><small>融合激活</small><strong>silu_and_mul</strong><span>片上切半同时算 SiLU(a)⊙b，省 1 次完整 HBM 读写</span></div>
+    <div class="learn-scheme-box is-part-c"><small>降维投影</small><strong>down_proj</strong><span>[T, I] @ [I, D] → 回到隐藏维 D</span></div>
+    <div class="learn-scheme-box is-part-d"><small>残差融合</small><strong>fused_add_rmsnorm</strong><span>残差相加与下层 RMSNorm 常融进同一个 Kernel</span></div>
+  </div>
+  <div class="learn-math-calculation" data-norm-note aria-live="polite">激活函数与 Norm 都是典型 Memory-bound 逐元素算子：vLLM 等框架通过 gate_up 合并、silu_and_mul 与 fused_add_rmsnorm 把 HBM 读写压到最低。</div>
+</figure>
+{% elif kind == 'moe_route' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="moe_route" aria-label="MoE 路由负载均衡与长尾木桶效应交互演示">
+  <figcaption>MoE 路由与木桶效应：同样 8 个 token（Top-2），负载不均如何拖垮最慢专家</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换 MoE 路由负载场景">
+    <button type="button" role="tab" aria-selected="false" data-moe-mode="bal">① 理想均衡路由（每专家 4 token）</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-moe-mode="skew">② 热点偏斜路由（木桶长尾！）</button>
+  </div>
+  <div class="learn-hw-grid" data-moe-grid>
+    <div class="learn-hw-node is-active-node"><small>共享专家（Always-on）</small><strong>Shared Expert</strong><span>全部 8 token 必经（承接通用知识）</span></div>
+    <div class="learn-hw-node is-hot-node"><small>路由专家 0 · 热点！</small><strong>Expert 0（7 token）</strong><span>t0 t1 t2 t3 t4 t5 t6 — 全组等它算完！</span></div>
+    <div class="learn-hw-node is-active-node"><small>路由专家 1</small><strong>Expert 1（4 token）</strong><span>t0 t2 t4 t7</span></div>
+    <div class="learn-hw-node is-active-node"><small>路由专家 2</small><strong>Expert 2（3 token）</strong><span>t1 t5 t7</span></div>
+    <div class="learn-hw-node is-idle"><small>路由专家 3 · 偏冷</small><strong>Expert 3（2 token）</strong><span>t3 t6（早早算完空转等待）</span></div>
+    <div class="learn-hw-node is-active-node"><small>All-to-All Combine</small><strong>加权回写残差</strong><span>按 Router 权重加权合并回 [T, D]</span></div>
+  </div>
+  <div class="learn-tensor-meta" data-moe-meta>
+    <span class="learn-tensor-badge">总路由任务量: <code>8 × Top-2 = 16 token-slots</code></span>
+    <span class="learn-tensor-badge is-warn">最慢专家负载: <code>7 tokens（均衡时的 1.75×）</code></span>
+    <span class="learn-tensor-badge">关键瓶颈: <code>EP 跨卡 All-to-All 通信 + 热点排队</code></span>
+  </div>
+  <div class="learn-math-calculation" data-moe-note aria-live="polite">总计算量虽然一样，但在专家并行（EP）下 Combine 必须等最慢的那张热点卡算完——这就是为什么 MoE 既要看激活参数，更要盯专家负载均衡！</div>
+</figure>
+{% elif kind == 'moe_engram' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="moe_engram" aria-label="MoE 条件计算与 DeepSeek Engram 条件记忆双轴稀疏对照">
+  <figcaption>大模型稀疏化的两个正交轴：MoE（条件计算）vs DeepSeek Engram（条件记忆）</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换稀疏轴视角">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-sp-mode="both">双轴对照</button>
+    <button type="button" role="tab" aria-selected="false" data-sp-mode="moe">① MoE 条件计算</button>
+    <button type="button" role="tab" aria-selected="false" data-sp-mode="engram">② Engram 条件记忆</button>
+  </div>
+  <div class="learn-shard-grid" data-sp-grid>
+    <div class="learn-shard-lane" data-sp-lane="moe">
+      <strong>MoE · 条件计算（Conditional Computation）</strong>
+      <div class="learn-stack-inspector" style="width:100%">
+        <div class="learn-stack-kv"><span>触发寻址方式</span><code>动态依赖本层隐藏态 x → Router Top-k 选专家</code></div>
+        <div class="learn-stack-kv"><span>核心计算原语</span><code>Grouped GEMM（只算少数专家 FFN，总参大、激活参小）</code></div>
+        <div class="learn-stack-kv"><span>显存与通信特点</span><code>专家权重通常需驻留 HBM；跨卡依赖 EP All-to-All 通信</code></div>
+      </div>
+    </div>
+    <div class="learn-shard-lane" data-sp-lane="engram">
+      <strong>Engram · 条件记忆（Conditional Memory）</strong>
+      <div class="learn-stack-inspector" style="width:100%">
+        <div class="learn-stack-kv"><span>触发寻址方式</span><code>确定性依赖输入 Token IDs → 多头 N-gram 哈希索引</code></div>
+        <div class="learn-stack-kv"><span>核心计算原语</span><code>O(1) 静态大表查表 + 上下文门控融合（极低 FLOPs）</code></div>
+        <div class="learn-stack-kv"><span>显存与通信特点</span><code>地址可提前算清 → 超大表可放主机 DRAM 异步预取，不挤占 HBM</code></div>
+      </div>
+    </div>
+  </div>
+  <div class="learn-math-caption">两者互补而非替代：MoE 扩大稀疏计算容量，Engram 卸载静态事实记忆，共同构成 U 型最优稀疏配比。</div>
+</figure>
+{% elif kind == 'lc_sparse' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="lc_sparse" aria-label="Full Attention、Sliding Window、分块稀疏与 DeepSeek Lightning Indexer DSA 交互对照">
+  <figcaption>超长上下文稀疏注意力演进：对比不同方案如何从历史 12 个位置中挑选 KV</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换稀疏注意力机制">
+    <button type="button" role="tab" aria-selected="false" data-lc-mode="full">① Full Attention</button>
+    <button type="button" role="tab" aria-selected="false" data-lc-mode="swa">② Sliding Window (W=4)</button>
+    <button type="button" role="tab" aria-selected="false" data-lc-mode="block">③ 分块稀疏 (NSA)</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-lc-mode="dsa">④ Lightning Indexer (DSA)</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>被选中参与主 Attention 的历史位置</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>轻量 Indexer 粗筛高分命中 / 粗粒度块</span>
+    <span><i class="learn-tensor-swatch is-unused-swatch"></i>被跳过（不读完整 KV）</span>
+  </div>
+  <div class="learn-tensor-storage-wrap">
+    <div class="learn-tensor-strip-label" data-lc-strip-label>当前 Query = t11 · 阶段 1：Lightning Indexer 快速粗扫全史打出相关性分 → 阶段 2：仅挑 Top-K = 4 槽送进主 MLA</div>
+    <div class="learn-tensor-strip" data-lc-strip role="group" aria-label="历史 12 个 token 位置的选中状态">
+      {% for i, cls, score in [(0,'is-unused','0.02'),(1,'is-part-b','0.94'),(2,'is-unused','0.05'),(3,'is-unused','0.03'),(4,'is-part-b','0.88'),(5,'is-unused','0.04'),(6,'is-unused','0.01'),(7,'is-unused','0.06'),(8,'is-unused','0.11'),(9,'is-unused','0.15'),(10,'is-part-a','0.91'),(11,'is-part-a','0.99')] %}
+      <span class="learn-tensor-slot {{ cls }}"><small>t{{ i }}</small><b>{{ score }}</b></span>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="learn-tensor-meta" data-lc-meta>
+    <span class="learn-tensor-badge">复杂度: <code>O(L·K)（K 固定如 2048，摆脱 O(L²)）</code></span>
+    <span class="learn-tensor-badge">召回能力: <code>动态全局检索（能直接抓回远处的 t1 / t4！）</code></span>
+    <span class="learn-tensor-badge is-warn">系统协同: <code>不规则 Top-K 索引需定制 Kernel（如 FlashMLA）</code></span>
+  </div>
+  <div class="learn-math-calculation" data-lc-note aria-live="polite">DeepSeek Lightning Indexer（DSA）像“高速速览目录”：先以极低代价给全历史打相关性分，只把 Top-K 最相关位置交给昂贵的主 Attention/MLA！</div>
+</figure>
+{% elif kind == 'lc_cost' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="lc_cost" aria-label="上下文长度从 4K 增至 1M 时 Full Attention 与稀疏注意力的计算增长对照">
+  <figcaption>定量看清 O(L²) 爆炸：切换上下文长度 L，对比 Full Attention 与 Top-K 稀疏注意力</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="选择上下文长度">
+    <button type="button" role="tab" aria-selected="false" data-len-k="4">4K</button>
+    <button type="button" role="tab" aria-selected="false" data-len-k="32">32K</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-len-k="128">128K</button>
+    <button type="button" role="tab" aria-selected="false" data-len-k="1024">1M (1024K)</button>
+  </div>
+  <div class="learn-prob-bars" data-len-bars>
+    <div class="learn-prob-row">
+      <span class="learn-prob-tok"><b>Full Attn</b><small>∝ L²</small></span>
+      <span class="learn-prob-track"><span class="learn-prob-fill is-part-b" style="width:100%"></span></span>
+      <span class="learn-prob-val">1024×</span>
+      <span class="learn-prob-tag">平方爆炸</span>
+    </div>
+    <div class="learn-prob-row">
+      <span class="learn-prob-tok"><b>稠密 KV 显存</b><small>∝ L</small></span>
+      <span class="learn-prob-track"><span class="learn-prob-fill is-part-a" style="width:28%"></span></span>
+      <span class="learn-prob-val">32×</span>
+      <span class="learn-prob-tag">线性增长</span>
+    </div>
+    <div class="learn-prob-row">
+      <span class="learn-prob-tok"><b>DSA (K=2K)</b><small>∝ L·K</small></span>
+      <span class="learn-prob-track"><span class="learn-prob-fill is-part-c" style="width:8%"></span></span>
+      <span class="learn-prob-val">仅 32×</span>
+      <span class="learn-prob-tag">省 96.9%</span>
+    </div>
+  </div>
+  <div class="learn-math-calculation" data-len-note aria-live="polite">上下文从 4K 拉长 32 倍到 128K 时：线性层和 KV 容量增长 32×，而 Full Attention 计算量暴涨 32² = 1024×！固定 Top-K = 2K 的 DSA 可砍掉 96.9% 主注意力算力。</div>
+</figure>
+{% endif %}

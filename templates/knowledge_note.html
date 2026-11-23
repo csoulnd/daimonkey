@@ -5,6 +5,7 @@
 <div class="kb-note-meta"><span class="dim">修改于 {{ note.updated[:10] }}{% if note.status %} · {{ note.status }}{% endif %}</span><a href="{{ note.source_url }}" title="打开 GitHub 原文">GitHub 原文 <svg class="ic" aria-hidden="true"><use href="#i-external"/></svg></a></div>
 <div class="kb-reading">
   <article class="markdown-body">{{ article_html | safe }}</article>
+  <div class="toc-resizer" id="toc-resizer" role="separator" aria-orientation="vertical" title="拖拽调整目录宽度（双击恢复默认）"></div>
   <aside class="kb-toc"><details open><summary>本文目录</summary>{{ article_toc | safe }}</details></aside>
 </div>
 {% endblock %}

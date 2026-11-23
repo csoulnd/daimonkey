@@ -1,0 +1,125 @@
+{% if kind == 'overview_vendors' %}
+<figure class="learn-math learn-arch-svg" data-fam-arch="vendors" aria-label="2026 五大模型厂商代表型号参数构成与架构全景对照图">
+  <figcaption>五大厂商代表型号参数构成与架构全景（按厂商分组：主干 HBM / 外置记忆 / 激活参数）</figcaption>
+  <svg viewBox="0 0 820 510" role="img" aria-label="按智谱 GLM、DeepSeek、阿里 Qwen、腾讯混元、MiniMax 五大厂商分组的参数条形与架构标签图">
+    <!-- 1. 智谱 GLM -->
+    <rect x="10" y="12" width="800" height="86" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="12" width="4" height="86" rx="2" fill="var(--hue-blue)"/>
+    <text x="26" y="45" class="fam-vendor" fill="var(--hue-blue)">01 智谱 GLM</text>
+    <text x="26" y="64" class="fam-sub">旗舰稳健 · Flash 混合重设计</text>
+    <text x="26" y="81" class="fam-mono-dim">1M 上下文 · 原生多模态</text>
+
+    <text x="192" y="39" class="fam-model">GLM-5.3</text>
+    <rect x="304" y="25" width="205" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="25" width="34" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="519" y="38" class="fam-mono">753B / 40B 激活 · DSA+IndexShare</text>
+
+    <text x="192" y="75" class="fam-model">GLM-5.3-Flash</text>
+    <rect x="304" y="61" width="132" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="61" width="22" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="446" y="74" class="fam-mono">320B / 18B 激活 · Linear+Sparse · IndexPool · mHC</text>
+
+    <!-- 2. DeepSeek -->
+    <rect x="10" y="108" width="800" height="114" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="108" width="4" height="114" rx="2" fill="var(--hue-orange)"/>
+    <text x="26" y="148" class="fam-vendor" fill="var(--hue-orange)">02 DeepSeek</text>
+    <text x="26" y="167" class="fam-sub">极致系统协同 · 非对称与 FP4 KV</text>
+    <text x="26" y="184" class="fam-mono-dim">1M 上下文 · 196B Engram</text>
+
+    <text x="192" y="135" class="fam-model">V4-Pro</text>
+    <rect x="304" y="121" width="260" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="121" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="574" y="134" class="fam-mono">1.6T / 49B · CSA+HCA · mHC</text>
+
+    <text x="192" y="169" class="fam-model">V4-Flash</text>
+    <rect x="304" y="155" width="124" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="155" width="18" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="438" y="168" class="fam-mono">284B / 13B · CSA+HCA · mHC</text>
+
+    <text x="192" y="203" class="fam-model">V4.1-Flash</text>
+    <rect x="304" y="189" width="174" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="478" y="189" width="58" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="189" width="20" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="546" y="202" class="fam-mono">552B+196B / 8B·16B · CED · FP4 KV</text>
+
+    <!-- 3. 阿里 Qwen -->
+    <rect x="10" y="232" width="800" height="60" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="232" width="4" height="60" rx="2" fill="var(--hue-green)"/>
+    <text x="26" y="258" class="fam-vendor" fill="var(--hue-green)">03 阿里 Qwen</text>
+    <text x="26" y="276" class="fam-sub">极低激活 · 线性稀疏混合先行</text>
+
+    <text x="192" y="266" class="fam-model">Qwen3.8-Next</text>
+    <rect x="304" y="252" width="84" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="388" y="252" width="34" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="252" width="13" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="432" y="265" class="fam-mono">125B+51B / 仅 6B 激活 · GDN+QSA · 4 路 GR · 256K</text>
+
+    <!-- 4. 腾讯混元 -->
+    <rect x="10" y="302" width="800" height="86" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="302" width="4" height="86" rx="2" fill="var(--hue-violet)"/>
+    <text x="26" y="334" class="fam-vendor" fill="var(--hue-violet)">04 腾讯混元</text>
+    <text x="26" y="353" class="fam-sub">分层 Engram · 原生投机草稿器</text>
+    <text x="26" y="370" class="fam-mono-dim">1M 上下文 · 4 路 iHC</text>
+
+    <text x="192" y="329" class="fam-model">HY4-Preview</text>
+    <rect x="304" y="315" width="208" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="315" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="522" y="328" class="fam-mono">770B / 49B · Gated DSA · MTP</text>
+
+    <text x="192" y="365" class="fam-model">HY4-Flash</text>
+    <rect x="304" y="351" width="92" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="396" y="351" width="40" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="351" width="17" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="446" y="364" class="fam-mono">156B+64B / 12B · MLA+SWA · DFly2</text>
+
+    <!-- 5. MiniMax -->
+    <rect x="10" y="398" width="800" height="84" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="398" width="4" height="84" rx="2" fill="var(--hue-cyan)"/>
+    <text x="26" y="429" class="fam-vendor" fill="var(--hue-cyan)">05 MiniMax</text>
+    <text x="26" y="448" class="fam-sub">钟摆演进：线性 → 极简 → 稀疏</text>
+    <text x="26" y="465" class="fam-mono-dim">Agent 编码 · 原生多模态</text>
+
+    <text x="192" y="425" class="fam-model">M2.5 / M2.7</text>
+    <rect x="304" y="411" width="112" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="411" width="15" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="426" y="424" class="fam-mono">229B / 10B · Full GQA + FP8 · 200K</text>
+
+    <text x="192" y="460" class="fam-model">M3 / M3.1-Flash</text>
+    <rect x="304" y="446" width="154" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="446" width="24" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="468" y="459" class="fam-mono">428B / 22B · 自研 MSA 稀疏 · 1M</text>
+
+    <!-- 图例 -->
+    <rect x="20" y="494" width="12" height="10" rx="2" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="38" y="503" class="fam-legend">单 Token 激活参数（决定算力与 Decode 读权重）</text>
+    <rect x="330" y="494" width="12" height="10" rx="2" fill="var(--hue-blue)" fill-opacity="0.22" stroke="var(--hue-blue)"/>
+    <text x="348" y="503" class="fam-legend">主干总参（驻留 HBM）</text>
+    <rect x="512" y="494" width="12" height="10" rx="2" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <text x="530" y="503" class="fam-legend">外置 N-gram/Engram（可卸载 DRAM）</text>
+  </svg>
+  <div class="learn-math-caption">注：参数口径整理自 2026 公开技术报告、模型卡与配置预览；各柱宽采用平方根比例尺，以便在同一视野内兼顾 6B 极低激活与 1.6T 超大旗舰。</div>
+</figure>
+{% elif kind == 'model' %}
+<figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
+  <figcaption>{{ title }}</figcaption>
+  <div class="learn-fam-stepbar" hidden data-fex-stepbar>
+    <div class="learn-fam-stepbtns">
+      <button type="button" data-fex-prev>◀ 上一步</button>
+      <button type="button" data-fex-next>下一步 ▶</button>
+      <button type="button" data-fex-reset>回到起点</button>
+    </div>
+    <span class="learn-fam-stepind" data-fex-ind>步骤 1 / 6 · 点击架构图中任意计算模块可直达该步</span>
+  </div>
+  <div class="learn-arch-svg">
+    <svg viewBox="0 0 820 448" role="img" aria-label="{{ label }} 整网层堆叠与单层前向计算流程交互图" data-fex-svg="1">
+      <rect x="12" y="12" width="796" height="424" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+      <text x="410" y="220" text-anchor="middle" class="fam-vendor" fill="var(--dim)">{{ label }} 交互架构图加载中（请启用 JavaScript 查看整网层堆叠与单步计算流）</text>
+    </svg>
+  </div>
+  <div class="learn-tensor-meta" data-fex-meta>
+    <span class="learn-tensor-badge">当前型号: <code>{{ label }}</code></span>
+    <span class="learn-tensor-badge">交互方式: <code>点击模块 / 单步追踪前向计算流</code></span>
+  </div>
+  <div class="learn-math-calculation" data-fex-note aria-live="polite">参考 InfraTech 模型架构图风格设计：左栏展示 {{ label }} 整网层堆叠全景，右栏展示单层完整前向计算流与张量维度变化，支持逐节点点击检查。</div>
+</figure>
+{% endif %}

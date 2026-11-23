@@ -94,3 +94,27 @@ description: 本站 UI 美化专家。适用场景:页面视觉与布局优化�
 - 2026-10-24（导读主干与联系卡片，主责 learn-atlas）：六层架构取消标题/编号/验证栏/全部链接，顶部以同级卡片表示模型定义与资源；标签恢复纯文本，无 hover 跳转暗示。联系入口使用 Markdown 链接上的 `.learn-contact` 标记，父列表通过 `:has(> li > .learn-contact)` 显示响应式网格，整卡可点击、键盘焦点可见、地址可换行，颜色沿用既有双主题令牌。`attr_list` 的列表末行属性会加到末个 li，因此改为逐个链接添加类；验证生成 HTML 的三处类和目标地址。当前浏览器预览授权仍受限，未声称完成新一轮截图验收。
 
 - 2026-10-24（导读架构图排版）：六层内容及模板不变，仅重排 CSS：取消外层嵌套边框，层名固定宽度并垂直居中，职责和示例共用对齐线，硬件四项等宽；600px 以下改为标题横条＋正文。保持主题令牌及静态渲染，无新依赖。浏览器被已保存权限拒绝，未做截图验收；需区分构建/结构验证与视觉验收。
+
+- 2026-11-20（张量篇原生交互图，主责 learn-atlas）：新增 `templates/_learn_tensor_layout.html`、`static/assets/style.css` 的 `.learn-tensor*` 与 `.learn-matrix-cols-4`/`.is-part-c` 样式，并扩展 `static/assets/learn-math.js`（纯 DOM API、无 `innerHTML`、零外部依赖）。所有配色严格使用双主题语义令牌（`--acc`/`--panel2`/`--hue-blue/orange/green/red`），600px 容器查询下逻辑视图与 1D 存储条纵排。浏览器实测明暗双主题及 390px 窄屏无横向溢出；内容与构建验证记录见 `learn-atlas`。
+
+- 2026-11-20（左右侧栏拖拽调宽与数学基础卷交互图卡片统一，主责 learn-atlas）：① 在 `base.html` 左侧栏外新增 `#side-resizer`、在 `learn_article.html`/`knowledge_note.html` 正文与目录间新增 `#toc-resizer`，由 `app.js` 绑定 pointer 拖拽与双击复位，写入 `localStorage`（`dm-side-w`/`dm-toc-w`）并在 `<head>` 预载 CSS 变量 `--side-w`/`--toc-w` 防首帧跳动；`.learn-page .page` 统一为 `1380px`，`.kb-toc` 默认放宽至 `220px`，窄屏（≤1150px/≤880px）自动隐藏手柄回落单列。② 统一 `.markdown-body .learn-math` 为圆角面板卡片（`--panel` 底 + `--line` 边），扩展 `.learn-prob-*`/`.learn-spec-*`/`.learn-bit-*`/`.learn-quant-*`/`.learn-scheme-*`/`.learn-hw-*` 全双主题令牌样式，无硬编码色值，无外部依赖。
+
+- 2026-11-23（推理软件栈三组交互图样式，主责 learn-atlas）：新增 `templates/_learn_inference_stack_chapter.html`、`static/assets/style.css` 的 `.learn-stack-interactive`/`.learn-simt-lanes`/`.learn-timeline`（纯双主题语义令牌，640px 容器查询下纵排），并扩展 `static/assets/learn-math.js` 纯 DOM 交互处理。
+
+- 2026-11-23（模型结构导读两组交互图样式，主责 learn-atlas）：新增 `templates/_learn_arch_intro.html`、`static/assets/style.css` 的 `.learn-arch-pipeline`/`.learn-arch-step`/`.learn-matrix-cell.is-unused`（全双主题令牌），并扩展 `static/assets/learn-math.js`。
+
+- 2026-11-23（模型结构全卷 14 组原生交互图样式，主责 learn-atlas）：新增 `templates/_learn_arch_part1.html` 与 `_learn_arch_part2.html`，在 `style.css` 追加 `.learn-tok-stream`/`.learn-tok-pill`/`.is-err-box`（纯双主题令牌），并在 `learn-math.js` 追加 14 组纯 DOM 交互处理。
+
+- 2026-11-23（模型家族概览 7 组原生交互图样式，主责 learn-atlas）：新增 `templates/_learn_families.html`、`static/assets/style.css` 的 `.learn-fam-grid`/`.learn-fam-card`（双主题语义色左边框，580px 容器单列），并扩展 `static/assets/learn-math.js`。
+
+- 2026-11-23（模型家族概览 v0.2 原生双主题 SVG 架构图，主责 learn-atlas）：以 `.learn-arch-svg` 纯设计令牌 SVG 排版样式取代 `.learn-fam-grid` 文字卡，利用 `fill-opacity` + 现有 `--hue-*` 令牌实现明暗双主题自适应的架构拓扑与层堆叠图示。
+
+- 2026-11-23（第五卷推理理论分析 2 张架构 SVG + 2 组交互实验室，主责 learn-atlas）：新增 `templates/_learn_inference_theory.html`、`static/assets/style.css` 的 `.learn-theory-sliders` / `.learn-mem-bar`（纯双主题令牌）及 `static/assets/learn-math.js` 的实时对数 Roofline 曲线与显存堆叠条控制器。
+
+- 2026-11-23（第六卷推理系统与优化 9 张原生双主题架构 SVG，主责 learn-atlas）：新增 `templates/_learn_systems_part1.html`（4 图）与 `_learn_systems_part2.html`（5 图），全面复用 `.learn-arch-svg` 纯设计令牌体系，零额外 CSS/JS 膨胀。
+
+- 2026-11-23（第七卷推理核心算子与硬件后端 7 张原生双主题架构 SVG，主责 learn-atlas）：新增 `templates/_learn_operators_part1.html`（4 图）与 `_learn_operators_part2.html`（3 图），统一复用 `.learn-arch-svg` 纯设计令牌体系。
+
+- 2026-11-23（第八卷评测 4 张原生双主题架构 SVG，主责 learn-atlas）：新增 `templates/_learn_evaluation.html`（4 图，含帕累托前沿、三层精度金字塔与逐层二分诊断曲线），统一复用 `.learn-arch-svg` 纯设计令牌体系。
+
+- 2026-11-23（模型家族 v0.3 可交互计算流 SVG 浏览器，主责 learn-atlas）：在 `templates/_learn_families.html`、`static/assets/learn-math.js` 与 `style.css` 新增 `.learn-fam-explorer` / `.learn-fam-stepbar` / `.fam-node` 交互组件，支持模型切换与逐节点点击追踪（纯双主题令牌）。

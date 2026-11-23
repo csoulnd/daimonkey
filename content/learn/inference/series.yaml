@@ -10,75 +10,74 @@ parts:
       - knowledge-base-method
   - id: prerequisites
     title: 数学与计算基础
-    description: 向量与矩阵、张量、概率与信息论，以及推理依赖的计算环境
+    description: 向量与矩阵、张量、概率、数值格式，以及推理依赖的计算环境
     chapters:
       - linear-algebra
       - tensor-layout
-      - {slug: probability, title: "概率基础：条件概率、分布与采样", planned: true}
-      - {slug: information-theory, title: "信息论基础：熵、交叉熵与 KL 散度", planned: true}
-      - {slug: numeric-formats, title: "数值格式：FP16 / BF16 / FP8 / INT", planned: true}
-      - {slug: hardware-basics, title: "硬件基础：CPU 与 GPU / NPU / TPU", planned: true}
-      - {slug: inference-stack, title: "推理软件栈：OS、驱动、运行时与框架", planned: true}
+      - probability
+      - numeric-formats
+      - hardware-basics
+      - inference-stack
   - id: architecture
     title: 模型结构
     description: 从 token 到 logits 的结构地图
     chapters:
-      - {slug: architecture-intro, title: "本章导读：从 token 到 logits", planned: true}
-      - {slug: tokenizer, title: "Tokenizer 与 Chat Template", planned: true}
-      - {slug: embedding, title: "词嵌入与输出头", planned: true}
-      - {slug: positional-encoding, title: "位置编码：RoPE、mRoPE 与长度外推", planned: true}
-      - {slug: attention-variants, title: "注意力及其变体：MHA/MQA/GQA/MLA", planned: true}
-      - {slug: ffn-norm, title: "FFN、Norm 与残差", planned: true}
-      - {slug: moe, title: "MoE：路由、专家与推理影响", planned: true}
-      - {slug: long-context-structure, title: "长上下文结构：外推、压缩与稀疏注意力", planned: true}
+      - architecture-intro
+      - tokenizer
+      - embedding
+      - positional-encoding
+      - attention-variants
+      - ffn-norm
+      - moe
+      - long-context-structure
   - id: families
     title: 模型家族概览
     description: 认识代表型号、参数规模与常见结构，连接模型原理与推理过程
     chapters:
-      - {slug: model-families-intro, title: "模型家族总览：参数规模与结构对照", planned: true}
-      - {slug: glm-family, title: "GLM 系列：代表型号、参数规模与结构", planned: true}
-      - {slug: deepseek-family, title: "DeepSeek 系列：代表型号、参数规模与结构", planned: true}
-      - {slug: qwen-family, title: "Qwen 系列：代表型号、参数规模与结构", planned: true}
-      - {slug: kimi-family, title: "Kimi 系列：代表型号、参数规模与结构", planned: true}
+      - model-families-intro
+      - glm-family
+      - deepseek-family
+      - qwen-family
+      - hunyuan-family
+      - minimax-family
   - id: foundations
-    title: 推理基础
-    description: 在模型结构之上理解生成过程、计算代价与 KV Cache
+    title: 推理理论分析
+    description: 拆解推理各阶段运算与资源特征，定量分析算力 Roofline、显存状态与多卡切分
     chapters:
-      - {slug: request-lifecycle, title: "从前向计算到生成：Prefill、Decode 与采样", planned: true}
-      - {slug: cost-model, title: "推理的代价模型：FLOPs、显存与 Roofline", planned: true}
-      - {slug: kv-cache-basics, title: "KV Cache 基础：形状与显存账本", planned: true}
-  - id: operators
-    title: 算子加速
-    description: 结构如何落到设备：GEMM、attention、MoE 与量化算子
-    chapters:
-      - {slug: operators-intro, title: "本章导读：从模型结构到算子", planned: true}
-      - {slug: matmul, title: "MatMul / GEMM：分块、数据搬运与矩阵计算单元", planned: true}
-      - {slug: grouped-matmul, title: "Grouped MatMul：MoE 的分组计算", planned: true}
-      - {slug: flash-attention, title: "FlashAttention：online softmax 与 IO 优化", planned: true}
-      - {slug: paged-attention, title: "PagedAttention：分页 KV 与 decode attention", planned: true}
-      - {slug: mrope-cache, title: "进阶案例：mRoPE 的缓存实现", planned: true}
-      - {slug: mega-moe, title: "进阶案例：MegaMoE 融合与通信重叠", planned: true}
-      - {slug: quantization-kernels, title: "量化算子：W8A8 / FP8 GEMM 与反量化融合", planned: true}
+      - request-lifecycle
+      - cost-model
+      - kv-cache-basics
+      - sharding-theory
   - id: systems
     title: 推理系统与优化
-    description: 调度、显存、量化、投机、并行通信与框架
+    description: 引擎骨架、批处理调度、Paged KV、并行编排、长上下文、量化、投机与图执行
     chapters:
-      - {slug: system-intro, title: "本章导读：系统加速地图", planned: true}
-      - {slug: compilation-execution, title: "编译与执行：融合、图重放与异步执行", planned: true}
-      - {slug: batching-scheduling, title: "批处理与调度", planned: true}
-      - {slug: kv-memory-management, title: "显存与 KV 管理", planned: true}
-      - {slug: quantization-memory, title: "量化与显存", planned: true}
-      - {slug: speculative-decoding, title: "投机解码", planned: true}
-      - {slug: parallel-communication, title: "并行与通信", planned: true}
-      - {slug: long-context-serving, title: "长上下文推理", planned: true}
-      - {slug: framework-lifecycle, title: "框架解剖：请求如何经过调度器与执行器", planned: true}
-      - {slug: performance-engineering, title: "性能工程：指标、瓶颈与容量", planned: true}
+      - system-intro
+      - framework-lifecycle
+      - model-runner-v2
+      - batching-scheduling
+      - kv-memory-management
+      - parallel-communication
+      - long-context-serving
+      - quantization-memory
+      - speculative-decoding
+      - compilation-execution
+  - id: operators
+    title: 推理核心算子与硬件后端
+    description: 对照 vLLM 与 vllm-ascend 真实后端，解剖六大核心算子族与双栈硬件映射
+    chapters:
+      - operator-dispatch-and-fusion
+      - elementwise-norm-position-ops
+      - dense-and-quantized-gemm
+      - paged-attention-and-kv-ops
+      - mla-sparse-and-linear-attn-ops
+      - moe-execution-and-grouped-gemm
+      - comm-and-sampling-ops
   - id: practice
-    title: 实践
-    description: 性能调优、精度定位与最小实现
+    title: 评测
+    description: 主流性能与精度评测指标、基准方法与评测数据集
     chapters:
-      - {slug: practice-intro, title: "本章导读：从知识到调优", planned: true}
-      - {slug: inference-benchmark, title: "推理 Benchmark：性能与精度", planned: true}
-      - {slug: performance-tuning, title: "性能调优实战", planned: true}
-      - {slug: accuracy-debugging, title: "精度问题定位", planned: true}
-      - {slug: nano-projects, title: "nano 项目地图", planned: true}
+      - eval-intro
+      - perf-benchmark-metrics
+      - accuracy-eval-methods
+      - mainstream-datasets

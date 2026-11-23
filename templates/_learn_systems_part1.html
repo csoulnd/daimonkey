@@ -1,0 +1,504 @@
+{% if kind == 'overview_map' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="overview" aria-label="从第五卷理论瓶颈到第六卷推理系统优化手段的全景映射图">
+  <figcaption>系统加速地图：如何用调度、内存、并行、量化、投机与图执行逐一击破理论瓶颈？</figcaption>
+  <svg viewBox="0 0 820 435" role="img" aria-label="左栏列举第五卷四大理论瓶颈，中栏映射第六卷九篇系统优化机制，右栏对应核心 SLO 收益">
+    <defs>
+      <marker id="sys-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 列标题 -->
+    <text x="128" y="24" text-anchor="middle" class="fam-vendor" fill="var(--hue-orange)">卷 5 理论瓶颈（问题）</text>
+    <text x="436" y="24" text-anchor="middle" class="fam-vendor" fill="var(--hue-blue)">卷 6 推理系统优化机制（解法）</text>
+    <text x="724" y="24" text-anchor="middle" class="fam-vendor" fill="var(--hue-green)">核心 SLO 收益</text>
+
+    <!-- 行 1: 阶段冲突与调度 -->
+    <rect x="12" y="38" width="232" height="76" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <text x="24" y="60" class="fam-box-t" fill="var(--hue-orange)">① Prefill / Decode 两极冲突</text>
+    <text x="24" y="78" class="fam-box-s">静态批尾气泡 + 长 Prompt 阻塞</text>
+    <text x="24" y="95" class="fam-mono-dim">Decode 抢占导致 ITL 剧烈抖动</text>
+    <line x1="244" y1="76" x2="274" y2="76" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="278" y="38" width="316" height="76" rx="8" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="292" y="60" class="fam-box-t" fill="var(--hue-blue)">Continuous Batching · Chunked Prefill · PD 分离</text>
+    <text x="292" y="78" class="fam-box-s">迭代级动态插队 + Token 预算切片 + Prefill/Decode 池隔离</text>
+    <text x="292" y="96" class="fam-mono-dim">对应篇目：第 2/3 篇 V1·V2 骨架 · 第 4 篇 批处理调度</text>
+    <line x1="594" y1="76" x2="624" y2="76" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="628" y="38" width="180" height="76" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
+    <text x="718" y="65" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">吞吐 ↑ · ITL 稳</text>
+    <text x="718" y="85" text-anchor="middle" class="fam-box-s">消除空闲气泡与长尾卡顿</text>
+
+    <!-- 行 2: 显存与 KV 状态墙 -->
+    <rect x="12" y="126" width="232" height="76" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <text x="24" y="148" class="fam-box-t" fill="var(--hue-orange)">② KV 碎片、冗余与容量墙</text>
+    <text x="24" y="166" class="fam-box-s">预留连续显存浪费 60%+ 空间</text>
+    <text x="24" y="183" class="fam-mono-dim">多轮 Agent 重复算系统提示词</text>
+    <line x1="244" y1="164" x2="274" y2="164" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="278" y="126" width="316" height="76" rx="8" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="292" y="148" class="fam-box-t" fill="var(--hue-blue)">PagedAttention · Prefix Cache · 多级卸载</text>
+    <text x="292" y="166" class="fam-box-s">按页按需分配 + 哈希前缀零拷贝共享 + 混合 GDN/SSM 状态</text>
+    <text x="292" y="184" class="fam-mono-dim">对应篇目：第 5 篇 显存与 KV · 第 7 篇 长上下文</text>
+    <line x1="594" y1="164" x2="624" y2="164" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="628" y="126" width="180" height="76" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
+    <text x="718" y="153" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">并发 ↑ · TTFT 暴降</text>
+    <text x="718" y="173" text-anchor="middle" class="fam-box-s">显存接近零碎片 · 命中免算</text>
+
+    <!-- 行 3: Decode 带宽墙与单步瓶颈 -->
+    <rect x="12" y="214" width="232" height="76" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <text x="24" y="236" class="fam-box-t" fill="var(--hue-orange)">③ Decode 访存墙与小批低效</text>
+    <text x="24" y="254" class="fam-box-s">B=1 算术强度仅 ~1 FLOPs/B</text>
+    <text x="24" y="271" class="fam-mono-dim">大权重每步搬运卡死 TPOT</text>
+    <line x1="244" y1="252" x2="274" y2="252" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="278" y="214" width="316" height="76" rx="8" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="292" y="236" class="fam-box-t" fill="var(--hue-violet)">系统量化（W8/W4/FP8）+ 投机解码（MTP/Eagle）</text>
+    <text x="292" y="254" class="fam-box-s">量化直接砍权重搬运字节；投机用 1 次读权重并行验 k 步</text>
+    <text x="292" y="272" class="fam-mono-dim">对应篇目：第 8 篇 量化优化 · 第 9 篇 投机解码</text>
+    <line x1="594" y1="252" x2="624" y2="252" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="628" y="214" width="180" height="76" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
+    <text x="718" y="241" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">TPOT ↓ 2–4×</text>
+    <text x="718" y="261" text-anchor="middle" class="fam-box-s">低并发吐字速度成倍跃升</text>
+
+    <!-- 行 4: 多卡通信与 Host 调度开销 -->
+    <rect x="12" y="302" width="232" height="82" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <text x="24" y="324" class="fam-box-t" fill="var(--hue-orange)">④ 跨卡通信与 Python 派发墙</text>
+    <text x="24" y="342" class="fam-box-s">TP/EP 同步、路由热点不均</text>
+    <text x="24" y="359" class="fam-mono-dim">高频小核 Launch 拖慢 Decode</text>
+    <line x1="244" y1="343" x2="274" y2="343" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="278" y="302" width="316" height="82" rx="8" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="292" y="324" class="fam-box-t" fill="var(--hue-cyan)">EPLB + 通算掩盖（TBO）+ Piecewise CUDA/ACL Graph</text>
+    <text x="292" y="342" class="fam-box-s">热点专家冗余均衡 + 双批通信重叠 + 分段整图零开销重放</text>
+    <text x="292" y="360" class="fam-mono-dim">对应篇目：第 6 篇 并行编排 · 第 10 篇 编译与图执行</text>
+    <line x1="594" y1="343" x2="624" y2="343" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
+
+    <rect x="628" y="302" width="180" height="82" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
+    <text x="718" y="331" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">多机线性扩展</text>
+    <text x="718" y="351" text-anchor="middle" class="fam-box-s">消除 Host 气泡与通信空等</text>
+
+    <!-- 底部衔接说明 -->
+    <rect x="12" y="396" width="796" height="28" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="410" y="414" text-anchor="middle" class="fam-mono">本卷讲清系统层「怎么编排调度与内存」 ➔ 卷 7《推理核心算子与硬件后端》再下钻「落到 CUDA/CANN 怎么算」</text>
+  </svg>
+</figure>
+{% elif kind == 'vllm_arch' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="vllm_arch" aria-label="vLLM V1 引擎多进程架构与 vllm-ascend 插件挂载全景图">
+  <figcaption>现代推理引擎骨架：vLLM V1 进程解耦、核心控制循环与 vllm-ascend 插件扩展挂载点</figcaption>
+  <svg viewBox="0 0 820 460" role="img" aria-label="从前端 API Server 进程经 ZMQ IPC 到 EngineCore 调度进程，再到 Worker/ModelRunner 执行进程，底部展示 vllm-ascend 硬件插件挂载点">
+    <defs>
+      <marker id="va-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+      <marker id="va-arr-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-violet)"/>
+      </marker>
+    </defs>
+
+    <!-- 进程 1: API Server 前端进程 -->
+    <rect x="12" y="14" width="194" height="296" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <rect x="12" y="14" width="194" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
+    <text x="109" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">① API Server 进程</text>
+
+    <rect x="24" y="54" width="170" height="46" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="109" y="73" text-anchor="middle" class="fam-box-t">HTTP / OpenAI 网关</text>
+    <text x="109" y="89" text-anchor="middle" class="fam-box-s">流式 SSE · 鉴权 · 参数校验</text>
+
+    <rect x="24" y="112" width="170" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-cyan)" stroke-opacity="0.6"/>
+    <text x="109" y="132" text-anchor="middle" class="fam-box-t">Tokenize / Detokenize</text>
+    <text x="109" y="148" text-anchor="middle" class="fam-box-s">独立进程执行 · 不阻塞</text>
+    <text x="109" y="162" text-anchor="middle" class="fam-mono-dim">EngineCore 主调度循环</text>
+
+    <rect x="24" y="182" width="170" height="50" rx="6" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="109" y="202" text-anchor="middle" class="fam-box-t">InputProcessor / Output</text>
+    <text x="109" y="218" text-anchor="middle" class="fam-box-s">多模态预处理 · 增量解码</text>
+
+    <rect x="24" y="246" width="170" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="109" y="266" text-anchor="middle" class="fam-mono">AsyncLLM 客户端</text>
+    <text x="109" y="283" text-anchor="middle" class="fam-box-s">零阻塞收发 ZMQ 消息</text>
+
+    <!-- ZMQ IPC 双向连接 -->
+    <line x1="206" y1="138" x2="238" y2="138" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#va-arr)"/>
+    <line x1="238" y1="168" x2="206" y2="168" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#va-arr)"/>
+    <text x="222" y="128" text-anchor="middle" class="fam-mono-dim">ZMQ</text>
+    <text x="222" y="184" text-anchor="middle" class="fam-mono-dim">IPC</text>
+
+    <!-- 进程 2: EngineCore 控制进程 -->
+    <rect x="242" y="14" width="234" height="296" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.3"/>
+    <rect x="242" y="14" width="234" height="28" rx="10" fill="var(--hue-blue)" fill-opacity="0.18"/>
+    <text x="359" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">② EngineCore 调度核心进程</text>
+
+    <rect x="256" y="54" width="206" height="66" rx="6" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="359" y="74" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">V1 Unified Scheduler</text>
+    <text x="359" y="91" text-anchor="middle" class="fam-box-s">按 Token 预算混排 Prefill/Decode</text>
+    <text x="359" y="106" text-anchor="middle" class="fam-mono-dim">产出极简 SchedulerOutput（增量）</text>
+
+    <rect x="256" y="132" width="206" height="64" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="359" y="152" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">KV Cache Manager</text>
+    <text x="359" y="169" text-anchor="middle" class="fam-box-s">物理 Block 池 · Prefix 哈希树</text>
+    <text x="359" y="184" text-anchor="middle" class="fam-mono-dim">统一管理 Attention / GDN / SWA 页</text>
+
+    <rect x="256" y="208" width="206" height="88" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="359" y="229" text-anchor="middle" class="fam-box-t">零气泡异步调度循环</text>
+    <text x="359" y="247" text-anchor="middle" class="fam-box-s">GPU 执行第 t 步前向的同时，</text>
+    <text x="359" y="263" text-anchor="middle" class="fam-box-s">CPU 提前准备第 t+1 步调度计划</text>
+    <text x="359" y="281" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">消除 Python Host 调度空洞</text>
+
+    <!-- 调度指令下发 -->
+    <line x1="476" y1="138" x2="508" y2="138" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#va-arr)"/>
+    <line x1="508" y1="168" x2="476" y2="168" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#va-arr)"/>
+    <text x="492" y="128" text-anchor="middle" class="fam-mono-dim">Diff</text>
+    <text x="492" y="184" text-anchor="middle" class="fam-mono-dim">IDs</text>
+
+    <!-- 进程 3: Worker / ModelRunner 设备执行进程 -->
+    <rect x="512" y="14" width="296" height="296" rx="10" fill="var(--bg)" stroke="var(--hue-orange)" stroke-width="1.3"/>
+    <rect x="512" y="14" width="296" height="28" rx="10" fill="var(--hue-orange)" fill-opacity="0.18"/>
+    <text x="660" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ Worker / ModelRunner（每卡 1 进程）</text>
+
+    <rect x="526" y="54" width="268" height="54" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="660" y="73" text-anchor="middle" class="fam-box-t">Persistent InputBatch 缓存</text>
+    <text x="660" y="91" text-anchor="middle" class="fam-box-s">仅按 Scheduler 增量 Diff 更新张量，免全量重建</text>
+
+    <rect x="526" y="118" width="268" height="56" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="660" y="138" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">ForwardContext + AttentionMetadata</text>
+    <text x="660" y="156" text-anchor="middle" class="fam-box-s">透传 BlockTable、SlotMap、CP/EP 通信模式</text>
+
+    <rect x="526" y="184" width="268" height="54" rx="6" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)"/>
+    <text x="660" y="204" text-anchor="middle" class="fam-box-t">Model Forward（Piecewise Graph）</text>
+    <text x="660" y="222" text-anchor="middle" class="fam-box-s">CustomOp 路由 ➔ Attention / Linear / MoE 算子</text>
+
+    <rect x="526" y="248" width="268" height="48" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="660" y="268" text-anchor="middle" class="fam-box-t">Sampler &amp; RejectionSampler</text>
+    <text x="660" y="284" text-anchor="middle" class="fam-box-s">设备端采样与投机验证，回传新 Token IDs</text>
+
+    <!-- 底部横跨：vllm-ascend 硬件插件无侵入扩展层 -->
+    <rect x="12" y="330" width="796" height="102" rx="10" fill="var(--hue-violet)" fill-opacity="0.09" stroke="var(--hue-violet)" stroke-dasharray="5,3"/>
+    <text x="28" y="352" class="fam-vendor" fill="var(--hue-violet)">硬件插件化扩展机制（以 vllm-ascend 接入昇腾 NPU 为例 · 零侵入 vLLM 主干）</text>
+
+    <rect x="26" y="366" width="178" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="115" y="387" text-anchor="middle" class="fam-box-t">Platform 插件注册</text>
+    <text x="115" y="405" text-anchor="middle" class="fam-mono-dim">NPUPlatform · 设备探测</text>
+
+    <rect x="218" y="366" width="182" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="309" y="387" text-anchor="middle" class="fam-box-t">AscendWorker / Runner</text>
+    <text x="309" y="405" text-anchor="middle" class="fam-mono-dim">ACL Graph · AscendContext</text>
+
+    <rect x="414" y="366" width="186" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="507" y="387" text-anchor="middle" class="fam-box-t">Attention &amp; Quant 后端</text>
+    <text x="507" y="405" text-anchor="middle" class="fam-mono-dim">FIA / MLA / SFA · NZ 排布</text>
+
+    <rect x="614" y="366" width="180" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="704" y="387" text-anchor="middle" class="fam-box-t">CustomOp &amp; csrc/ 覆写</text>
+    <text x="704" y="405" text-anchor="middle" class="fam-mono-dim">aclnn / MC2 / AscendC</text>
+
+    <!-- 向上挂载虚线箭头 -->
+    <line x1="660" y1="330" x2="660" y2="313" stroke="var(--hue-violet)" stroke-width="1.6" stroke-dasharray="3,2" marker-end="url(#va-arr-v)"/>
+
+    <text x="14" y="451" class="fam-legend">核心设计思想：把 CPU 密集的前端分词、状态管理的调度核心、设备执行的 Worker 三层解耦，并用插件接口统一承载 GPU 与 NPU。</text>
+  </svg>
+</figure>
+{% elif kind == 'batching_timeline' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="batching" aria-label="静态批、连续批、Chunked Prefill 与 PD 分离执行时间轴对比图">
+  <figcaption>调度范式演进对比：Static Batching ➔ Continuous Batching ➔ Chunked Prefill ➔ PD 分离</figcaption>
+  <svg viewBox="0 0 820 450" role="img" aria-label="四行时间轴对比静态批气泡、连续批插队但被长 Prefill 卡顿、Chunked Prefill 混批限预算以及 PD 分离双池隔离">
+    <!-- 1. Static Batching (y: 12..106) -->
+    <rect x="12" y="12" width="796" height="92" rx="8" fill="var(--bg)" stroke="var(--line-strong)"/>
+    <text x="26" y="33" class="fam-box-t" fill="var(--dim)">① Static Batching（请求级批处理：同生共死，短请求空等长请求）</text>
+    <text x="26" y="59" class="fam-mono-dim">Req 1 (短)</text>
+    <rect x="108" y="46" width="76" height="16" rx="3" fill="var(--hue-blue)" fill-opacity="0.75"/>
+    <rect x="186" y="46" width="118" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
+    <rect x="306" y="46" width="320" height="16" rx="3" fill="var(--hue-red)" fill-opacity="0.16" stroke="var(--hue-red)" stroke-dasharray="3,2"/>
+    <text x="466" y="58" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">EOS 已结束，但被迫空等浪费算力与显存！</text>
+    <text x="26" y="85" class="fam-mono-dim">Req 2 (长)</text>
+    <rect x="108" y="72" width="110" height="16" rx="3" fill="var(--hue-blue)" fill-opacity="0.75"/>
+    <rect x="220" y="72" width="406" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
+    <text x="640" y="78" class="fam-box-s">整批结束才放行</text>
+    <text x="640" y="92" class="fam-mono-dim">吞吐极低</text>
+
+    <!-- 2. Continuous Batching (y: 114..210) -->
+    <rect x="12" y="114" width="796" height="94" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <text x="26" y="135" class="fam-box-t" fill="var(--hue-orange)">② Continuous Batching（迭代级调度：EOS 即插新请求，但突发长 Prefill 会卡死全批 ITL）</text>
+    <text x="26" y="161" class="fam-mono-dim">槽位 A</text>
+    <rect x="108" y="148" width="60" height="16" rx="3" fill="var(--hue-blue)" fill-opacity="0.75"/>
+    <rect x="170" y="148" width="120" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
+    <rect x="294" y="148" width="150" height="16" rx="3" fill="var(--hue-blue)" fill-opacity="0.88" stroke="var(--hue-red)"/>
+    <text x="369" y="160" text-anchor="middle" class="fam-mono">Req 3 超长 Prefill!</text>
+    <rect x="448" y="148" width="180" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
+
+    <text x="26" y="187" class="fam-mono-dim">槽位 B</text>
+    <rect x="108" y="174" width="182" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
+    <rect x="294" y="174" width="150" height="16" rx="3" fill="var(--hue-red)" fill-opacity="0.20" stroke="var(--hue-red)" stroke-dasharray="3,2"/>
+    <text x="369" y="186" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">Decode 被冻结等待！</text>
+    <rect x="448" y="174" width="180" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
+    <text x="640" y="175" class="fam-box-s">消除尾气泡</text>
+    <text x="640" y="191" class="fam-mono" fill="var(--hue-red)">但 ITL 出现尖峰</text>
+
+    <!-- 3. Chunked Prefill (y: 218..314) -->
+    <rect x="12" y="218" width="796" height="94" rx="8" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <text x="26" y="239" class="fam-box-t" fill="var(--hue-blue)">③ Chunked Prefill（Token 预算混批：把超长 Prefill 切成小块，与 Decode 搭车同算）</text>
+    <text x="26" y="265" class="fam-mono-dim">每步混批</text>
+    <!-- 5 个均衡步长块 -->
+    <rect x="108" y="250" width="94" height="44" rx="5" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <rect x="114" y="256" width="54" height="14" rx="2" fill="var(--hue-blue)" fill-opacity="0.78"/>
+    <text x="141" y="267" text-anchor="middle" class="fam-box-s">Chunk 1</text>
+    <rect x="114" y="274" width="82" height="14" rx="2" fill="var(--hue-orange)" fill-opacity="0.78"/>
+    <text x="155" y="285" text-anchor="middle" class="fam-box-s">Decode 批</text>
+
+    <rect x="210" y="250" width="94" height="44" rx="5" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <rect x="216" y="256" width="54" height="14" rx="2" fill="var(--hue-blue)" fill-opacity="0.78"/>
+    <text x="243" y="267" text-anchor="middle" class="fam-box-s">Chunk 2</text>
+    <rect x="216" y="274" width="82" height="14" rx="2" fill="var(--hue-orange)" fill-opacity="0.78"/>
+    <text x="257" y="285" text-anchor="middle" class="fam-box-s">Decode 批</text>
+
+    <rect x="312" y="250" width="94" height="44" rx="5" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <rect x="318" y="256" width="54" height="14" rx="2" fill="var(--hue-blue)" fill-opacity="0.78"/>
+    <text x="345" y="267" text-anchor="middle" class="fam-box-s">Chunk 3</text>
+    <rect x="318" y="274" width="82" height="14" rx="2" fill="var(--hue-orange)" fill-opacity="0.78"/>
+    <text x="359" y="285" text-anchor="middle" class="fam-box-s">Decode 批</text>
+
+    <rect x="414" y="250" width="94" height="44" rx="5" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <rect x="420" y="256" width="54" height="14" rx="2" fill="var(--hue-blue)" fill-opacity="0.78"/>
+    <text x="447" y="267" text-anchor="middle" class="fam-box-s">Chunk 4</text>
+    <rect x="420" y="274" width="82" height="14" rx="2" fill="var(--hue-orange)" fill-opacity="0.78"/>
+    <text x="461" y="285" text-anchor="middle" class="fam-box-s">Decode 批</text>
+
+    <rect x="516" y="250" width="110" height="44" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="571" y="269" text-anchor="middle" class="fam-mono">Token 预算封顶</text>
+    <text x="571" y="286" text-anchor="middle" class="fam-box-s">如 max_num_batched</text>
+
+    <text x="640" y="270" class="fam-mono" fill="var(--hue-blue)">1 次读权重两用！</text>
+    <text x="640" y="288" class="fam-box-s">Decode 零冻结 · 稳 ITL</text>
+
+    <!-- 4. PD 分离 (y: 322..416) -->
+    <rect x="12" y="322" width="796" height="94" rx="8" fill="var(--bg)" stroke="var(--hue-green)" stroke-width="1.2"/>
+    <text x="26" y="343" class="fam-box-t" fill="var(--hue-green)">④ PD 分离（Prefill-Decode Disaggregation：物理隔离计算池与带宽池，独立扩缩容）</text>
+
+    <rect x="26" y="356" width="234" height="48" rx="6" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
+    <text x="143" y="376" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">Prefill 实例池（算力优先）</text>
+    <text x="143" y="394" text-anchor="middle" class="fam-box-s">满载算力压 TTFT · 可配较小 TP</text>
+
+    <rect x="278" y="362" width="186" height="36" rx="6" fill="var(--panel2)" stroke="var(--hue-green)" stroke-dasharray="4,2"/>
+    <text x="371" y="384" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">RDMA / NIXL 传输 KV ➔</text>
+
+    <rect x="482" y="356" width="310" height="48" rx="6" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)"/>
+    <text x="637" y="376" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">Decode 实例池（HBM 带宽 &amp; 大 Batch 优先）</text>
+    <text x="637" y="394" text-anchor="middle" class="fam-box-s">彻底告别 Prefill 干扰 · 专攻极稳 TPOT 与高并发</text>
+
+    <!-- 图例 -->
+    <rect x="20" y="428" width="12" height="10" rx="2" fill="var(--hue-blue)" fill-opacity="0.8"/>
+    <text x="38" y="437" class="fam-legend">Prefill 预填充</text>
+    <rect x="136" y="428" width="12" height="10" rx="2" fill="var(--hue-orange)" fill-opacity="0.8"/>
+    <text x="154" y="437" class="fam-legend">Decode 逐字解码</text>
+    <rect x="268" y="428" width="12" height="10" rx="2" fill="var(--hue-red)" fill-opacity="0.22" stroke="var(--hue-red)"/>
+    <text x="286" y="437" class="fam-legend">资源空等 / 阻塞气泡</text>
+    <text x="436" y="437" class="fam-legend">单机优先 Chunked Prefill，多机长输入大集群优先 PD 分离。</text>
+  </svg>
+</figure>
+{% elif kind == 'paged_kv' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="paged_kv" aria-label="PagedAttention 分页映射、Prefix Caching 共享与混合状态管理架构图">
+  <figcaption>KV Cache 与混合状态内存治理：逻辑块 ➔ 物理页按需映射、前缀哈希共享（CoW）与 GDN 定长状态槽位</figcaption>
+  <svg viewBox="0 0 820 460" role="img" aria-label="左侧展示请求 A 与 B 的逻辑 KV 块表，中间连线映射到共享物理前缀块与分散物理后缀块，底部展示 GDN 定长状态与多级 KV 卸载">
+    <defs>
+      <marker id="pk-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-green)"/>
+      </marker>
+      <marker id="pk-arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-blue)"/>
+      </marker>
+      <marker id="pk-arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-orange)"/>
+      </marker>
+    </defs>
+
+    <!-- 左栏：请求逻辑视图 + BlockTable -->
+    <rect x="12" y="14" width="320" height="296" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+    <text x="26" y="38" class="fam-vendor" fill="var(--hue-blue)">逻辑 KV 视图（每块固定 16/64 Tokens）</text>
+
+    <!-- Req A -->
+    <rect x="26" y="54" width="292" height="112" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="38" y="74" class="fam-box-t">请求 A（含 System Prompt + 工具定义）</text>
+    <rect x="38" y="84" width="84" height="34" rx="5" fill="var(--hue-green)" fill-opacity="0.18" stroke="var(--hue-green)"/>
+    <text x="80" y="100" text-anchor="middle" class="fam-mono">L0: Sys</text>
+    <text x="80" y="113" text-anchor="middle" class="fam-box-s">hash=h1</text>
+
+    <rect x="130" y="84" width="84" height="34" rx="5" fill="var(--hue-green)" fill-opacity="0.18" stroke="var(--hue-green)"/>
+    <text x="172" y="100" text-anchor="middle" class="fam-mono">L1: Tools</text>
+    <text x="172" y="113" text-anchor="middle" class="fam-box-s">hash=h2</text>
+
+    <rect x="222" y="84" width="84" height="34" rx="5" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)"/>
+    <text x="264" y="100" text-anchor="middle" class="fam-mono">L2: Ask A</text>
+    <text x="264" y="113" text-anchor="middle" class="fam-box-s">私有写入</text>
+
+    <text x="38" y="144" class="fam-mono" fill="var(--hue-blue)">BlockTable A = [ P2,  P5,  P1 ]</text>
+    <text x="38" y="159" class="fam-box-s">仅末尾块未满 ➔ 内部碎片 &lt; 1 Block，外部碎片 = 0</text>
+
+    <!-- Req B -->
+    <rect x="26" y="180" width="292" height="114" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="38" y="200" class="fam-box-t">请求 B（复用相同 System + Tools 前缀！）</text>
+    <rect x="38" y="210" width="84" height="34" rx="5" fill="var(--hue-green)" fill-opacity="0.18" stroke="var(--hue-green)"/>
+    <text x="80" y="226" text-anchor="middle" class="fam-mono">L0: Sys</text>
+    <text x="80" y="239" text-anchor="middle" class="fam-box-s">命中 h1!</text>
+
+    <rect x="130" y="210" width="84" height="34" rx="5" fill="var(--hue-green)" fill-opacity="0.18" stroke="var(--hue-green)"/>
+    <text x="172" y="226" text-anchor="middle" class="fam-mono">L1: Tools</text>
+    <text x="172" y="239" text-anchor="middle" class="fam-box-s">命中 h2!</text>
+
+    <rect x="222" y="210" width="84" height="34" rx="5" fill="var(--hue-orange)" fill-opacity="0.18" stroke="var(--hue-orange)"/>
+    <text x="264" y="226" text-anchor="middle" class="fam-mono">L2: Ask B</text>
+    <text x="264" y="239" text-anchor="middle" class="fam-box-s">分叉新块</text>
+
+    <text x="38" y="270" class="fam-mono" fill="var(--hue-orange)">BlockTable B = [ P2,  P5,  P6 ]</text>
+    <text x="38" y="285" class="fam-box-s">L0/L1 零 Prefill 重算 · 直接指向同一物理页！</text>
+
+    <!-- 中间映射线 -->
+    <path d="M 332 102 C 370 102, 376 134, 412 134" fill="none" stroke="var(--hue-green)" stroke-width="1.8" marker-end="url(#pk-arr-g)"/>
+    <path d="M 332 226 C 370 226, 376 144, 412 144" fill="none" stroke="var(--hue-green)" stroke-width="1.8" stroke-dasharray="4,2" marker-end="url(#pk-arr-g)"/>
+    <path d="M 332 142 C 370 142, 376 80, 412 80" fill="none" stroke="var(--hue-blue)" stroke-width="1.5" marker-end="url(#pk-arr-b)"/>
+    <path d="M 332 268 C 374 268, 376 266, 412 266" fill="none" stroke="var(--hue-orange)" stroke-width="1.5" marker-end="url(#pk-arr-o)"/>
+
+    <!-- 右栏：HBM 物理 Block 池 -->
+    <rect x="416" y="14" width="392" height="296" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.7"/>
+    <text x="432" y="38" class="fam-vendor" fill="var(--hue-green)">HBM 物理 KV Block 池（非连续按需分配）</text>
+
+    <!-- 2列 × 4行 物理块网格 -->
+    <rect x="432" y="56" width="172" height="48" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="444" y="76" class="fam-mono-dim">P0 · 空闲 / LRU 缓存</text>
+    <text x="444" y="94" class="fam-box-s">ref_cnt = 0（可随时淘汰）</text>
+
+    <rect x="618" y="56" width="174" height="48" rx="6" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="630" y="76" class="fam-mono" fill="var(--hue-blue)">P1 · Req A 后缀块</text>
+    <text x="630" y="94" class="fam-box-s">ref_cnt = 1（正在写入）</text>
+
+    <rect x="432" y="116" width="172" height="52" rx="6" fill="var(--hue-green)" fill-opacity="0.20" stroke="var(--hue-green)" stroke-width="1.4"/>
+    <text x="444" y="136" class="fam-mono" fill="var(--hue-green)">P2 · 共享前缀 L0 (Sys)</text>
+    <text x="444" y="155" class="fam-box-s">ref_cnt = 2 · 只读零拷贝</text>
+
+    <rect x="618" y="116" width="174" height="52" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="630" y="136" class="fam-mono-dim">P3 · 空闲物理块</text>
+    <text x="630" y="155" class="fam-box-s">可即刻分配给任意新请求</text>
+
+    <rect x="432" y="180" width="172" height="52" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="444" y="200" class="fam-mono-dim">P4 · 已淘汰历史前缀</text>
+    <text x="444" y="219" class="fam-box-s">已异步转存主机 DRAM</text>
+
+    <rect x="618" y="180" width="174" height="52" rx="6" fill="var(--hue-green)" fill-opacity="0.20" stroke="var(--hue-green)" stroke-width="1.4"/>
+    <text x="630" y="200" class="fam-mono" fill="var(--hue-green)">P5 · 共享前缀 L1 (Tools)</text>
+    <text x="630" y="219" class="fam-box-s">ref_cnt = 2 · 链式哈希</text>
+
+    <rect x="432" y="244" width="172" height="50" rx="6" fill="var(--hue-orange)" fill-opacity="0.16" stroke="var(--hue-orange)"/>
+    <text x="444" y="264" class="fam-mono" fill="var(--hue-orange)">P6 · Req B 后缀块</text>
+    <text x="444" y="282" class="fam-box-s">ref_cnt = 1（CoW 独立块）</text>
+
+    <rect x="618" y="244" width="174" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="630" y="264" class="fam-mono-dim">P7 · 空闲物理块</text>
+    <text x="630" y="282" class="fam-box-s">随 Decode 增长按页追加</text>
+
+    <!-- 底部横跨：现代混合架构状态管理 + 多级 KV 卸载 -->
+    <rect x="12" y="326" width="388" height="106" rx="8" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="26" y="348" class="fam-box-t" fill="var(--hue-violet)">2026 混合架构挑战：GDN / SSM 线性状态管理</text>
+    <text x="26" y="368" class="fam-box-s">• 传统 KV 只需保留前缀块即可复用；但 GDN/Mamba 是递归状态</text>
+    <text x="26" y="386" class="fam-box-s">• 状态会随每步原地覆盖！做 Prefix Cache 必须在边界做状态快照</text>
+    <text x="26" y="406" class="fam-mono" fill="var(--hue-violet)">vLLM V1：同一 KVCacheManager 统一管理 Attention 页与状态槽</text>
+
+    <rect x="416" y="326" width="392" height="106" rx="8" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="430" y="348" class="fam-box-t" fill="var(--hue-cyan)">多级 KV 存储层级（HBM ➔ DRAM ➔ NVMe SSD / 共享池）</text>
+    <text x="430" y="368" class="fam-box-s">• 热前缀驻 HBM（TB/s）；温会话 KV 异步卸载到主机 DRAM（PCIe）</text>
+    <text x="430" y="386" class="fam-box-s">• 冷长文档 / 跨节点 KV 经 KV Connector 写入共享缓存或 SSD</text>
+    <text x="430" y="406" class="fam-mono" fill="var(--hue-cyan)">权衡红线：PCIe 换入 KV 耗时必须 &lt; 重新 Prefill 计算耗时</text>
+
+    <text x="14" y="451" class="fam-legend">核心要点：PagedAttention 把显存虚拟化成固定大小物理页，既消灭了碎片，又让 Prefix Caching、Copy-on-Write 与 KV 卸载顺理成章。</text>
+  </svg>
+</figure>
+{% elif kind == 'mrv2_compare' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="mrv2" aria-label="vLLM V1 与 Model Runner V2 执行核心架构对比图">
+  <figcaption>执行核代际跃迁：vLLM V1（状态与输入强耦合）vs Model Runner V2（RequestState 解耦 + GPU 原生 + 异步优先）</figcaption>
+  <svg viewBox="0 0 820 460" role="img" aria-label="左栏展示 V1 Persistent InputBatch 的 CPU 行重排与耦合瓶颈，右栏展示 V2 RequestState 固定槽位池、StagedWriteTensor、req_indices GPU 并行收集及 vllm-ascend V2 对齐">
+    <defs>
+      <marker id="v2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+      <marker id="v2-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-green)"/>
+      </marker>
+    </defs>
+
+    <!-- 左栏：vLLM V1 (x: 12..354) -->
+    <rect x="12" y="12" width="342" height="334" rx="10" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <rect x="12" y="12" width="342" height="30" rx="10" fill="var(--hue-orange)" fill-opacity="0.14"/>
+    <text x="26" y="32" class="fam-vendor" fill="var(--hue-orange)">V1 · GPUModelRunner（保留对照）</text>
+
+    <rect x="26" y="54" width="314" height="62" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="40" y="74" class="fam-box-t">Persistent InputBatch（状态 = 输入强耦合）</text>
+    <text x="40" y="92" class="fam-box-s">请求中途加入/结束 ➔ CPU 必须整行挪移重排</text>
+    <text x="40" y="108" class="fam-mono-dim">+ 额外维护冗余 CachedRequestState 副本</text>
+
+    <line x1="183" y1="116" x2="183" y2="134" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#v2-arr)"/>
+
+    <rect x="26" y="138" width="314" height="58" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="40" y="158" class="fam-box-t">CPU 侧元数据簿记与多趟拷贝</text>
+    <text x="40" y="176" class="fam-box-s">BlockTable、位置索引、采样张量大量走 Python/CPU</text>
+    <text x="40" y="191" class="fam-mono-dim">小激活 Flash 模型下直接暴露 Host 瓶颈</text>
+
+    <line x1="183" y1="196" x2="183" y2="214" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#v2-arr)"/>
+
+    <rect x="26" y="218" width="314" height="56" rx="6" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.65"/>
+    <text x="40" y="238" class="fam-box-t" fill="var(--hue-red)">同步底座上外挂异步调度</text>
+    <text x="40" y="256" class="fam-box-s">投机验证 / 混合架构回滚易触发隐性 CPU-GPU 同步</text>
+
+    <rect x="26" y="286" width="314" height="46" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="40" y="305" class="fam-mono-dim">单体执行文件膨胀（6,700+ 行）</text>
+    <text x="40" y="322" class="fam-box-s">模型特化与通用执行强缠绕，迭代维护成本高</text>
+
+    <!-- 中间演进箭头 -->
+    <line x1="358" y1="176" x2="386" y2="176" stroke="var(--hue-green)" stroke-width="2.2" marker-end="url(#v2-arr-g)"/>
+    <text x="372" y="166" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">V2</text>
+
+    <!-- 右栏：Model Runner V2 (x: 392..808) -->
+    <rect x="392" y="12" width="416" height="334" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-width="1.3"/>
+    <rect x="392" y="12" width="416" height="30" rx="10" fill="var(--hue-green)" fill-opacity="0.16"/>
+    <text x="406" y="32" class="fam-vendor" fill="var(--hue-green)">V2 · Model Runner V2（MRV2 默认核）</text>
+
+    <!-- 上：RequestState + StagedWriteTensor -->
+    <rect x="406" y="54" width="194" height="84" rx="6" fill="var(--hue-green)" fill-opacity="0.12" stroke="var(--hue-green)"/>
+    <text x="503" y="74" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">RequestState 固定槽位池</text>
+    <text x="503" y="92" text-anchor="middle" class="fam-box-s">常驻 GPU / UVA（如 1024 行）</text>
+    <text x="503" y="108" text-anchor="middle" class="fam-box-s">每条请求终身不挪位</text>
+    <text x="503" y="126" text-anchor="middle" class="fam-mono-dim">彻底解耦状态与步输入！</text>
+
+    <rect x="612" y="54" width="182" height="84" rx="6" fill="var(--hue-blue)" fill-opacity="0.12" stroke="var(--hue-blue)"/>
+    <text x="703" y="74" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">StagedWriteTensor</text>
+    <text x="703" y="92" text-anchor="middle" class="fam-box-s">CPU 仅打包增量 Diff</text>
+    <text x="703" y="108" text-anchor="middle" class="fam-box-s">1 次极小 H2D 拷贝</text>
+    <text x="703" y="126" text-anchor="middle" class="fam-mono-dim">➔ 1 次核内分散写入基表</text>
+
+    <line x1="612" y1="96" x2="603" y2="96" stroke="var(--hue-blue)" stroke-width="1.4" marker-end="url(#v2-arr)"/>
+
+    <!-- 中：GPU 原生 Gather -->
+    <line x1="503" y1="138" x2="503" y2="156" stroke="var(--hue-green)" stroke-width="1.5" marker-end="url(#v2-arr-g)"/>
+    <rect x="406" y="160" width="388" height="66" rx="6" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="600" y="180" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">GPU-Native 输入准备（req_indices + slot_mapping）</text>
+    <text x="600" y="198" text-anchor="middle" class="fam-box-s">设备端 Triton/CUDA 核按索引并行 Gather Token、位置与 BlockTable</text>
+    <text x="600" y="215" text-anchor="middle" class="fam-mono-dim">消除 Python 拼批瓶颈 · 高并发 / 小激活吞吐暴涨</text>
+
+    <!-- 下：Async-First 闭环 -->
+    <line x1="600" y1="226" x2="600" y2="244" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#v2-arr)"/>
+    <rect x="406" y="248" width="388" height="84" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="600" y="268" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">Async-First 设备端闭环 &amp; ModelState 模块化</text>
+    <text x="600" y="287" text-anchor="middle" class="fam-box-s">• GPU 采样（Gumbel-Max）与投机验证结果留在设备端直接喂下一步</text>
+    <text x="600" y="304" text-anchor="middle" class="fam-box-s">• CPU 异步准备 t+1 步与设备算 t 步天然无锁重叠</text>
+    <text x="600" y="321" text-anchor="middle" class="fam-mono-dim">• 多模态 / GDN-SSM / MTP 独立隔离，主干极简</text>
+
+    <!-- 底部横跨：vllm-ascend V2 对齐条 -->
+    <rect x="12" y="362" width="796" height="68" rx="9" fill="var(--hue-violet)" fill-opacity="0.09" stroke="var(--hue-violet)" stroke-dasharray="5,3"/>
+    <text x="26" y="384" class="fam-vendor" fill="var(--hue-violet)">昇腾同步演进：vllm_ascend/worker/v2/（MRV2 架构全面对齐）</text>
+    <text x="26" y="404" class="fam-box-s">• 紧跟上游控制面（EPLB 策略/调度）+ HIXL/Gloo 异步搬运  • 原生支撑 PCP/DCP、ACL Graph 与 Triton-native 昇腾采样/slot_mapping 核</text>
+    <text x="26" y="420" class="fam-mono" fill="var(--hue-violet)">• 深度集成 MTP / EAGLE / DFlash / 树状投机，并提供 RecoverSSM 支持 GDN/SSM 混合模型验证回滚</text>
+
+    <text x="14" y="451" class="fam-legend">演进总结：V1 解决了「进程与框架级调度」问题，V2（MRV2）则彻底解决了「执行核内部的状态耦合与 CPU 簿记」问题。</text>
+  </svg>
+</figure>
+{% endif %}

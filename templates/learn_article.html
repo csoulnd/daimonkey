@@ -8,6 +8,7 @@
 </div>
 <div class="kb-reading">
   <article class="markdown-body">{{ article_html | safe }}</article>
+  <div class="toc-resizer" id="toc-resizer" role="separator" aria-orientation="vertical" title="拖拽调整目录宽度（双击恢复默认）"></div>
   <aside class="kb-toc"><details open><summary>本文目录</summary>{{ article_toc | safe }}</details></aside>
 </div>
 {% if related_notes %}
@@ -20,4 +21,5 @@
   {% if prev %}<a href="{{ prev.url }}">← {{ prev.title }}</a>{% else %}<span class="dim">已经是第一篇</span>{% endif %}
   {% if next %}<a href="{{ next.url }}">{{ next.title }} →</a>{% else %}<span class="dim">已读完本卷</span>{% endif %}
 </nav>
+{% if 'data-math-interactive' in article_html %}<script src="/assets/learn-math.js?v={{ assets_v }}" defer></script>{% endif %}
 {% endblock %}

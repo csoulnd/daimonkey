@@ -23,6 +23,7 @@
 {% endif %}
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <script>try{if(localStorage.getItem("side")==="closed")document.documentElement.classList.add("no-side")}catch(e){}</script>
+<script>try{var _sw=parseInt(localStorage.getItem("dm-side-w"),10);if(_sw>=180&&_sw<=420)document.documentElement.style.setProperty("--side-w",_sw+"px");var _tw=parseInt(localStorage.getItem("dm-toc-w"),10);if(_tw>=160&&_tw<=380)document.documentElement.style.setProperty("--toc-w",_tw+"px")}catch(e){}</script>
 <script>try{if(localStorage.getItem("authed")==="1")document.documentElement.classList.add("authed")}catch(e){}</script>
 <script>try{var t=localStorage.getItem("theme");if(t==="light"||(!t&&matchMedia("(prefers-color-scheme: light)").matches))document.documentElement.dataset.theme="light"}catch(e){}</script>
 {% if stale %}<script>try{if(localStorage.getItem("dm-stale-dismissed")==={{ meta.last_collected_at | tojson }})document.documentElement.classList.add("stale-dismissed")}catch(e){}</script>{% endif %}
@@ -178,12 +179,14 @@
     </nav>
     {% if learn_page %}</details>{% endif %}
     {% if knowledge_page %}
-    <div class="kb-side-nav"><a class="kb-search-link" href="/knowledge#kb-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> 搜索全部文档</a><div class="kb-tree">{% include "_knowledge_tree.html" %}</div></div>
+    <div class="kb-side-nav" data-side-scroll-key="kb"><a class="kb-search-link" href="/knowledge#kb-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> 搜索全部文档</a><div class="kb-tree">{% include "_knowledge_tree.html" %}</div></div>
     {% elif learn_page %}
-    <div class="kb-side-nav"><a class="kb-search-link" href="/learn"><svg class="ic" aria-hidden="true"><use href="#i-index"/></svg> 学习地图</a><div class="kb-tree">{% include "_learn_tree.html" %}</div></div>
+    <div class="kb-side-nav" data-side-scroll-key="learn"><a class="kb-search-link" href="/learn"><svg class="ic" aria-hidden="true"><use href="#i-index"/></svg> 学习地图</a><div class="kb-tree">{% include "_learn_tree.html" %}</div></div>
     {% endif %}
+    {% if knowledge_page or learn_page %}<script>try{var _sn=document.querySelector(".kb-side-nav[data-side-scroll-key]");if(_sn){var _sy=parseInt(sessionStorage.getItem("dm-side-scroll:"+_sn.dataset.sideScrollKey),10);if(_sy>0)_sn.scrollTop=_sy;}}catch(e){}</script>{% endif %}
     <div class="side-foot dim"><a href="/sources" class="dim">数据源</a> · <a href="/api" class="dim">API</a><br>{{ meta.methodology_version }} · 手动更新</div>
   </aside>
+  <div class="side-resizer" id="side-resizer" role="separator" aria-orientation="vertical" title="拖拽调整左侧栏宽度（双击恢复默认）"></div>
   <div class="main">
     <div class="page">
       <header class="tophead">

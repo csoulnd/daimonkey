@@ -1,0 +1,56 @@
+{% if kind == 'flow' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch-diagram="flow" aria-label="现代 Decoder-only 模型从文本到 Logits 的主干与形状追踪交互图">
+  <figcaption>从文本到 Logits 的现代 LLM 主干：切换 Prefill / Decode 并点击任意模块追踪形状</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换推理阶段">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-arch-phase="prefill">① Prefill（输入 S = 512）</button>
+    <button type="button" role="tab" aria-selected="false" data-arch-phase="decode">② Decode 单步（Sq = 1, KV = 513）</button>
+  </div>
+  <div class="learn-arch-pipeline" data-arch-steps role="group" aria-label="模型前向模块列表">
+    <button type="button" class="learn-arch-step is-part-d" data-arch-step="tok"><small>输入协议</small><b>Tokenizer &amp; Template</b><span>文本/Tool → IDs</span></button>
+    <button type="button" class="learn-arch-step is-part-c" data-arch-step="emb"><small>查表层</small><b>Embedding / N-gram</b><span>IDs → [B, S, D]</span></button>
+    <button type="button" class="learn-arch-step is-part-a is-selected" data-arch-step="attn"><small>跨 token 交互 · ×L 层</small><b>Attention + RoPE</b><span>GQA / MLA / 稀疏索引</span></button>
+    <button type="button" class="learn-arch-step is-part-b" data-arch-step="ffn"><small>逐 token 变换 · ×L 层</small><b>FFN (激活) / MoE</b><span>SwiGLU 或路由专家</span></button>
+    <button type="button" class="learn-arch-step" data-arch-step="norm"><small>贯穿每层</small><b>Norm 与残差流</b><span>Pre-RMSNorm + 跳连</span></button>
+    <button type="button" class="learn-arch-step is-part-d" data-arch-step="head"><small>输出层</small><b>LM Head (+ MTP)</b><span>[B, S, D] → Logits</span></button>
+  </div>
+  <div class="learn-tensor-meta" data-arch-meta>
+    <span class="learn-tensor-badge">输入/输出: <code>[B, 512, D] → [B, 512, D]</code></span>
+    <span class="learn-tensor-badge">内部关键 shape: <code>Q:[B,Hq,512,d] · KV:[B,Hkv,512,d]</code></span>
+    <span class="learn-tensor-badge is-warn">状态增长: <code>写入 512 步 KV Cache</code></span>
+    <span class="learn-tensor-badge">对应章节: <code>位置编码 / 注意力变体 / 长上下文</code></span>
+  </div>
+  <div class="learn-math-calculation" data-arch-note aria-live="polite">Attention 是唯一跨 token 交换信息的模块：Prefill 时整段 512 个 token 并行打分并写入初始 KV Cache；超长上下文下可通过 MLA 或 Lightning Indexer 稀疏索引压缩代价。</div>
+  <div class="learn-math-caption">所有 Block 输入与输出保持同一隐藏维 D，才能稳定接回残差主干；现代模型允许不同层混用 Dense/MoE 或稠密/稀疏注意力。</div>
+</figure>
+{% elif kind == 'skeleton' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch-diagram="skeleton" aria-label="三种 Transformer 骨架的注意力可见性矩阵对照">
+  <figcaption>三种 Transformer 骨架对照：可见性掩码、KV Cache 模式与典型模型</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换 Transformer 骨架">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-skel-mode="decoder">① Causal Decoder-only（主流 LLM）</button>
+    <button type="button" role="tab" aria-selected="false" data-skel-mode="encoder">② Encoder-only（理解 / Embedding）</button>
+    <button type="button" role="tab" aria-selected="false" data-skel-mode="encdec">③ Encoder-Decoder（条件生成）</button>
+  </div>
+  <div class="learn-tensor-split">
+    <div class="learn-math-item">
+      <strong data-skel-title>因果下三角掩码（Causal Self-Attention）</strong>
+      <div class="learn-math-axis">
+        <span>Query 位置</span>
+        <div class="learn-matrix learn-matrix-cols-4" data-skel-matrix role="group" aria-label="4乘4 注意力可见性矩阵">
+          <span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-unused">×</span><span class="learn-matrix-cell is-unused">×</span><span class="learn-matrix-cell is-unused">×</span>
+          <span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-unused">×</span><span class="learn-matrix-cell is-unused">×</span>
+          <span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-unused">×</span>
+          <span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-part-a">✓</span><span class="learn-matrix-cell is-part-a">✓</span>
+        </div>
+      </div>
+      <small data-skel-axis>列 = Key 位置（k0 → k3）</small>
+    </div>
+    <div class="learn-stack-inspector" data-skel-detail aria-live="polite">
+      <div class="learn-stack-inspector-head"><strong>Causal Decoder-only（当前大语言模型绝对主流）</strong></div>
+      <div class="learn-stack-kv"><span>可见性规则</span><code>每个位置只能看当前及过去 token（下三角可见，未来位置屏蔽为 −∞）</code></div>
+      <div class="learn-stack-kv"><span>KV Cache 行为</span><code>历史 K/V 永不因新 token 改变，只需随 Decode 逐步追加（Prefix Cache 可复用）</code></div>
+      <div class="learn-stack-kv"><span>代表模型与任务</span><code>Qwen / DeepSeek / GLM / LLaMA / Kimi · 通用对话、代码、推理与 Agent</code></div>
+    </div>
+  </div>
+  <div class="learn-math-caption">为什么 Decoder-only 统治了大模型推理？统一单主干、因果掩码天然支持逐 token 复用历史 KV Cache 与 Prefix 共享。</div>
+</figure>
+{% endif %}

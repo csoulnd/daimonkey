@@ -1,0 +1,336 @@
+{% if kind == 'stages_svg' %}
+<figure class="learn-math learn-arch-svg" data-theory-diagram="stages" aria-label="LLM 推理全链路各阶段运算形态与硬件资源需求全景图">
+  <figcaption>LLM 推理全链路拆解：每个子阶段到底在做什么运算、主要吃哪一类硬件资源？</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="从 Tokenize、查词表、Prefill、Decode 到 LM Head 与采样的五段运算形态与瓶颈资源图，底部对比 Prefill GEMM 与 Decode GEMV 权重复用">
+    <defs>
+      <marker id="th-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上半区：五阶段流水与资源标签 (y: 12..242) -->
+    <!-- 阶段 1: Tokenize -->
+    <rect x="12" y="14" width="142" height="196" rx="8" fill="var(--bg)" stroke="var(--line-strong)"/>
+    <rect x="12" y="14" width="142" height="28" rx="8" fill="var(--panel2)"/>
+    <text x="83" y="33" text-anchor="middle" class="fam-box-t">① Tokenize</text>
+    <text x="83" y="58" text-anchor="middle" class="fam-mono">文本 ➔ Token IDs</text>
+    <rect x="22" y="72" width="122" height="42" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="83" y="89" text-anchor="middle" class="fam-box-s">BPE 合并 / 正则匹配</text>
+    <text x="83" y="104" text-anchor="middle" class="fam-mono-dim">标量串行逻辑</text>
+    <rect x="22" y="124" width="122" height="40" rx="5" fill="var(--hue-cyan)" fill-opacity="0.14" stroke="var(--hue-cyan)"/>
+    <text x="83" y="141" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">主耗：CPU 单核</text>
+    <text x="83" y="156" text-anchor="middle" class="fam-box-s">零 GPU 算力消耗</text>
+    <text x="83" y="196" text-anchor="middle" class="fam-mono-dim">计入 TTFT</text>
+
+    <line x1="154" y1="112" x2="170" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#th-arr)"/>
+
+    <!-- 阶段 2: 查词表 & Engram -->
+    <rect x="172" y="14" width="146" height="196" rx="8" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.7"/>
+    <rect x="172" y="14" width="146" height="28" rx="8" fill="var(--hue-green)" fill-opacity="0.14"/>
+    <text x="245" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">② 查词表 / 记忆表</text>
+    <text x="245" y="58" text-anchor="middle" class="fam-mono">ID ➔ 向量 [T, D]</text>
+    <rect x="182" y="72" width="126" height="42" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="245" y="89" text-anchor="middle" class="fam-box-s">Embedding / Engram</text>
+    <text x="245" y="104" text-anchor="middle" class="fam-mono-dim">离散索引 Gather</text>
+    <rect x="182" y="124" width="126" height="40" rx="5" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)"/>
+    <text x="245" y="141" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">主耗：随机访存</text>
+    <text x="245" y="156" text-anchor="middle" class="fam-box-s">几乎零乘加 · PCIe</text>
+    <text x="245" y="196" text-anchor="middle" class="fam-mono-dim">极轻 · 可异步预取</text>
+
+    <line x1="318" y1="112" x2="334" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#th-arr)"/>
+
+    <!-- 阶段 3: Prefill -->
+    <rect x="336" y="14" width="150" height="196" rx="8" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.3"/>
+    <rect x="336" y="14" width="150" height="28" rx="8" fill="var(--hue-blue)" fill-opacity="0.18"/>
+    <text x="411" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">③ Prefill 预填充</text>
+    <text x="411" y="58" text-anchor="middle" class="fam-mono">[B·S, D] × [D, D']</text>
+    <rect x="346" y="72" width="130" height="42" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="411" y="89" text-anchor="middle" class="fam-box-s">全 Prompt 并行 GEMM</text>
+    <text x="411" y="104" text-anchor="middle" class="fam-mono-dim">+ 写入初始 KV Cache</text>
+    <rect x="346" y="124" width="130" height="40" rx="5" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="411" y="141" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">计算密集型</text>
+    <text x="411" y="156" text-anchor="middle" class="fam-box-s">打满 Tensor Core</text>
+    <text x="411" y="196" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">决定 TTFT 主体</text>
+
+    <line x1="486" y1="112" x2="502" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#th-arr)"/>
+
+    <!-- 阶段 4: Decode -->
+    <rect x="504" y="14" width="150" height="196" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-width="1.3"/>
+    <rect x="504" y="14" width="150" height="28" rx="8" fill="var(--hue-orange)" fill-opacity="0.18"/>
+    <text x="579" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">④ Decode 自回归</text>
+    <text x="579" y="58" text-anchor="middle" class="fam-mono">[B, D] × [D, D']</text>
+    <rect x="514" y="72" width="130" height="42" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="579" y="89" text-anchor="middle" class="fam-box-s">逐字 GEMV / 瘦 GEMM</text>
+    <text x="579" y="104" text-anchor="middle" class="fam-mono-dim">+ 每步重读全量 KV</text>
+    <rect x="514" y="124" width="130" height="40" rx="5" fill="var(--hue-orange)" fill-opacity="0.16" stroke="var(--hue-orange)"/>
+    <text x="579" y="141" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">访存带宽密集型</text>
+    <text x="579" y="156" text-anchor="middle" class="fam-box-s">卡在 HBM 带宽墙</text>
+    <text x="579" y="196" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">决定 TPOT / ITL</text>
+
+    <line x1="654" y1="112" x2="670" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#th-arr)"/>
+
+    <!-- 阶段 5: LM Head & 采样 -->
+    <rect x="672" y="14" width="136" height="196" rx="8" fill="var(--bg)" stroke="var(--hue-violet)" stroke-opacity="0.75"/>
+    <rect x="672" y="14" width="136" height="28" rx="8" fill="var(--hue-violet)" fill-opacity="0.16"/>
+    <text x="740" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">⑤ 输出头与采样</text>
+    <text x="740" y="58" text-anchor="middle" class="fam-mono">[B, D] × [D, V]</text>
+    <rect x="682" y="72" width="116" height="42" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="740" y="89" text-anchor="middle" class="fam-box-s">大词表投影 + 归约</text>
+    <text x="740" y="104" text-anchor="middle" class="fam-mono-dim">Softmax / Top-K/P</text>
+    <rect x="682" y="124" width="116" height="40" rx="5" fill="var(--hue-violet)" fill-opacity="0.14" stroke="var(--hue-violet)"/>
+    <text x="740" y="141" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">大词表访存+同步</text>
+    <text x="740" y="156" text-anchor="middle" class="fam-box-s">D2H 回传 Token ID</text>
+    <text x="740" y="196" text-anchor="middle" class="fam-mono-dim">循环回送 Decode</text>
+
+    <!-- Decode -> LM Head 循环反馈弧线 -->
+    <path d="M 740 210 L 740 228 L 579 228 L 579 213" fill="none" stroke="var(--hue-orange)" stroke-width="1.4" stroke-dasharray="4,2" marker-end="url(#th-arr)"/>
+    <text x="660" y="242" text-anchor="middle" class="fam-mono-dim">自回归循环：每步产 1 token，直到 EOS 或 max_tokens</text>
+
+    <!-- 下半区：为什么 Prefill 算力密集 vs Decode 访存密集（权重复用直观图） -->
+    <rect x="12" y="256" width="388" height="162" rx="9" fill="var(--bg)" stroke="var(--hue-blue)" stroke-opacity="0.6"/>
+    <text x="28" y="280" class="fam-vendor" fill="var(--hue-blue)">Prefill：1 次读权重 ➔ 喂给 B·S 个 Token 复用</text>
+    <!-- X 矩阵 (大块) -->
+    <rect x="28" y="296" width="74" height="72" rx="5" fill="var(--hue-blue)" fill-opacity="0.22" stroke="var(--hue-blue)"/>
+    <text x="65" y="328" text-anchor="middle" class="fam-mono">X</text>
+    <text x="65" y="344" text-anchor="middle" class="fam-box-s">[B·S, D]</text>
+    <text x="115" y="336" text-anchor="middle" class="fam-vendor">×</text>
+    <!-- W 矩阵 -->
+    <rect x="128" y="296" width="76" height="72" rx="5" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="166" y="328" text-anchor="middle" class="fam-mono">权重 W</text>
+    <text x="166" y="344" text-anchor="middle" class="fam-box-s">[D, D']</text>
+    <text x="218" y="336" text-anchor="middle" class="fam-vendor">=</text>
+    <!-- Y 矩阵 -->
+    <rect x="232" y="296" width="74" height="72" rx="5" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
+    <text x="269" y="328" text-anchor="middle" class="fam-mono">Y</text>
+    <text x="269" y="344" text-anchor="middle" class="fam-box-s">[B·S, D']</text>
+    <text x="28" y="392" class="fam-box-s">例：S=2048 时，W 从 HBM 搬进片上 1 次，可做 2048 次向量乘加</text>
+    <text x="28" y="408" class="fam-mono" fill="var(--hue-blue)">算术强度极高（~1000+ FLOPs/B）➔ 算力受限</text>
+
+    <rect x="416" y="256" width="392" height="162" rx="9" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.65"/>
+    <text x="432" y="280" class="fam-vendor" fill="var(--hue-orange)">Decode (B=1)：搬完整份 W ➔ 只算 1 个 Token！</text>
+    <!-- x 向量 (极细条) -->
+    <rect x="432" y="322" width="74" height="16" rx="4" fill="var(--hue-orange)" fill-opacity="0.82"/>
+    <text x="469" y="314" text-anchor="middle" class="fam-mono">x [1, D]</text>
+    <text x="519" y="336" text-anchor="middle" class="fam-vendor">×</text>
+    <!-- W 矩阵 (巨大) -->
+    <rect x="532" y="296" width="76" height="72" rx="5" fill="var(--panel2)" stroke="var(--hue-orange)"/>
+    <text x="570" y="328" text-anchor="middle" class="fam-mono">整份 W</text>
+    <text x="570" y="344" text-anchor="middle" class="fam-box-s">[D, D']</text>
+    <text x="622" y="336" text-anchor="middle" class="fam-vendor">=</text>
+    <!-- y 向量 (极细条) -->
+    <rect x="636" y="322" width="74" height="16" rx="4" fill="var(--hue-orange)" fill-opacity="0.45" stroke="var(--hue-orange)"/>
+    <text x="673" y="314" text-anchor="middle" class="fam-mono">y [1, D']</text>
+    <text x="432" y="392" class="fam-box-s">每吐 1 个字就得搬完整份激活权重 + 全量历史 KV，算力利用率 &lt; 1%</text>
+    <text x="432" y="408" class="fam-mono" fill="var(--hue-orange)">算术强度极低（BF16 仅 ~1 FLOPs/B）➔ HBM 带宽受限</text>
+
+    <text x="14" y="437" class="fam-legend">核心结论：Prefill 拼峰值 TFLOPS，Decode 拼 HBM 带宽；查词表是 Gather 访存，Tokenize 是 CPU 标量，采样含 D2H 同步。</text>
+  </svg>
+</figure>
+{% elif kind == 'roofline_lab' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-theory-lab="roofline" aria-label="交互式 Roofline 模型与 Batch 拐点理论计算器">
+  <figcaption>交互实验室：调节硬件、权重精度、Batch 与 GQA 分组，实时观察线性层与 Attention 在 Roofline 上的落点</figcaption>
+  <div class="learn-math-control" hidden role="group" aria-label="Roofline 理论参数设置">
+    <button type="button" class="is-active" data-rf-hw="h100_bf16">H100 BF16 (989T / 3.35TB/s)</button>
+    <button type="button" data-rf-hw="h100_fp8">H100 FP8 (1979T / 3.35TB/s)</button>
+    <button type="button" data-rf-hw="a910b_fp16">昇腾 910B FP16 (320T / 1.6TB/s)</button>
+  </div>
+  <div class="learn-theory-sliders" hidden data-rf-sliders>
+    <label>Batch Size (B): <strong data-rf-b-val>16</strong>
+      <input type="range" min="0" max="9" step="1" value="4" data-rf-b aria-label="Batch Size 档位">
+    </label>
+    <label>权重位宽: <strong data-rf-w-val>BF16 (2B)</strong>
+      <select data-rf-w aria-label="权重精度">
+        <option value="2" selected>BF16 (2 B/param)</option>
+        <option value="1">FP8 / INT8 (1 B/param)</option>
+        <option value="0.5">W4A16 (0.5 B/param)</option>
+      </select>
+    </label>
+    <label>注意力 KV 复用组 (g): <strong data-rf-g-val>GQA-8 (g=8)</strong>
+      <select data-rf-g aria-label="注意力头分组">
+        <option value="1">MHA (g=1, 无复用)</option>
+        <option value="8" selected>GQA-8 (g=8)</option>
+        <option value="64">MLA 吸收态 (g≈64)</option>
+      </select>
+    </label>
+  </div>
+  <div class="learn-arch-svg">
+    <svg viewBox="0 0 820 310" role="img" aria-label="双对数坐标 Roofline 曲线与线性层、Attention Decode 落点实时对比图" data-rf-svg="1">
+      <!-- 坐标网格与轴 -->
+      <rect x="66" y="22" width="716" height="232" rx="4" fill="var(--bg)" stroke="var(--line)"/>
+      <!-- 纵轴与横轴刻度文字 -->
+      <text x="16" y="142" class="fam-mono-dim" transform="rotate(-90 16 142)">有效算力 (TFLOPS, log)</text>
+      <text x="424" y="294" text-anchor="middle" class="fam-mono-dim">算术强度 OI = FLOPs / Byte（对数坐标：1 → 10 → 100 → 1000+）</text>
+      <!-- 横轴标尺 -->
+      <text x="90" y="272" text-anchor="middle" class="fam-mono-dim">1</text>
+      <text x="275" y="272" text-anchor="middle" class="fam-mono-dim">10</text>
+      <text x="460" y="272" text-anchor="middle" class="fam-mono-dim">100</text>
+      <text x="645" y="272" text-anchor="middle" class="fam-mono-dim">1000</text>
+      <!-- 参考网格线 -->
+      <line x1="90" y1="22" x2="90" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
+      <line x1="275" y1="22" x2="275" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
+      <line x1="460" y1="22" x2="460" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
+      <line x1="645" y1="22" x2="645" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
+      <!-- 动态绘制层：由 learn-math.js 渲染 Roofline 折线、拐点虚线与两个落点 -->
+      <g data-rf-plot="1">
+        <!-- 静态默认兜底（H100 BF16, B=16, W=2B, g=8） -->
+        <polyline points="66,246 547,48 782,48" fill="none" stroke="var(--hue-blue)" stroke-width="2.5"/>
+        <line x1="547" y1="48" x2="547" y2="254" stroke="var(--dim)" stroke-dasharray="4,3"/>
+        <text x="554" y="66" class="fam-mono" fill="var(--hue-blue)">拐点 Ridge ≈ 295 FLOPs/B</text>
+        <text x="240" y="130" class="fam-mono-dim">← 访存带宽受限斜坡（Memory-bound）</text>
+        <text x="600" y="38" class="fam-mono-dim">算力受限平台（Compute-bound）</text>
+        <circle cx="313" cy="144" r="7" fill="var(--hue-orange)"/>
+        <text x="325" y="141" class="fam-mono" fill="var(--hue-orange)">线性层 Decode (OI≈16)</text>
+        <circle cx="257" cy="168" r="7" fill="var(--hue-green)"/>
+        <text x="269" y="182" class="fam-mono" fill="var(--hue-green)">Attention Decode (OI=8，不随 B 增长)</text>
+      </g>
+    </svg>
+  </div>
+  <div class="learn-tensor-meta" data-rf-meta>
+    <span class="learn-tensor-badge">硬件拐点 Ridge: <code>295.2 FLOPs/B</code></span>
+    <span class="learn-tensor-badge">线性层 OI: <code>~16.0 FLOPs/B</code></span>
+    <span class="learn-tensor-badge">满载拐点 Batch B*: <code>~296</code></span>
+    <span class="learn-tensor-badge is-warn">Attention Decode OI: <code>8.0 FLOPs/B（与 B 无关）</code></span>
+  </div>
+  <div class="learn-math-calculation" data-rf-note aria-live="polite">当前 B=16 下，线性层和 Attention 均位于斜坡左侧（访存受限）；调大 Batch 可把橙点推向拐点右侧，但绿点（Attention 读 KV）纹丝不动——这正是长上下文解码与 GQA/MLA 的物理根源。</div>
+</figure>
+{% elif kind == 'memory_lab' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-theory-lab="memory" aria-label="交互式 LLM 推理显存全景与最大并发账本计算器">
+  <figcaption>交互账本：按真实模型与上下文长度拆解 HBM 静态权重、动态 KV/线性状态、预留开销与最大并发路数</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="选择代表模型算账">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-mem-preset="70b_gqa">① 70B Dense (GQA-8 · BF16)</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="m25">② MiniMax-M2.5 (229B FP8)</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="qwen_next">③ Qwen3.8-Next (125B+51B)</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="ds_v41">④ DeepSeek-V4.1-Flash (FP4 KV)</button>
+  </div>
+  <div class="learn-theory-sliders" hidden data-mem-controls>
+    <label>单请求上下文 S: <strong data-mem-s-val>32K</strong>
+      <select data-mem-s aria-label="单请求上下文长度">
+        <option value="4096">4K tokens</option>
+        <option value="32768" selected>32K tokens</option>
+        <option value="131072">128K tokens</option>
+        <option value="1048576">1M tokens</option>
+      </select>
+    </label>
+    <label>集群总 HBM (8 卡节点): <strong data-mem-hbm-val>640 GB (8×80GB)</strong>
+      <select data-mem-hbm aria-label="集群 HBM 总容量">
+        <option value="320">320 GB（4×80GB）</option>
+        <option value="640" selected>640 GB（8×80GB）</option>
+        <option value="1128">1128 GB（8×141GB）</option>
+      </select>
+    </label>
+  </div>
+  <!-- 静态兜底 + 动态更新的堆叠显存条 -->
+  <div class="learn-mem-bar-wrap" data-mem-bars>
+    <div class="learn-mem-bar">
+      <div class="learn-mem-seg is-w" style="width: 22%;" title="静态权重">权重 140 GB</div>
+      <div class="learn-mem-seg is-kv" style="width: 65%;" title="可用 KV / 状态池">动态状态可用池 436 GB</div>
+      <div class="learn-mem-seg is-res" style="width: 13%;" title="激活与碎片预留">预留 64 GB</div>
+    </div>
+  </div>
+  <div class="learn-tensor-meta" data-mem-meta>
+    <span class="learn-tensor-badge">HBM 权重: <code>140 GB</code></span>
+    <span class="learn-tensor-badge">主机卸载表: <code>0 GB</code></span>
+    <span class="learn-tensor-badge">单请求 32K 状态: <code>10.0 GB</code></span>
+    <span class="learn-tensor-badge is-warn">理论最大并发: <code>~43 路</code></span>
+  </div>
+  <div class="learn-math-calculation" data-mem-note aria-live="polite">70B GQA-8（BF16）单 token KV 约 320 KB，32K 上下文单路即占 10 GB；8×80GB 节点扣除 140 GB 权重与 10% 激活/框架预留后，理论可承载约 43 路并发。</div>
+</figure>
+{% elif kind == 'sharding_svg' %}
+<figure class="learn-math learn-arch-svg" data-theory-diagram="sharding" aria-label="多卡切分策略 DP、TP、PP、EP 资源分摊与集合通信映射图">
+  <figcaption>多卡切分理论对照：DP / TP / PP / EP 各自切什么、分摊哪类资源、又新增哪种通信开销？</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="四宫格对比 DP 数据并行、TP 张量并行、PP 流水线并行、EP 专家并行的切分方式、显存收益、延迟/吞吐影响与集合通信带宽要求">
+    <!-- 1. DP 数据并行 (左上) -->
+    <rect x="12" y="12" width="390" height="202" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.7"/>
+    <rect x="12" y="12" width="390" height="30" rx="10" fill="var(--hue-green)" fill-opacity="0.14"/>
+    <text x="26" y="32" class="fam-vendor" fill="var(--hue-green)">① DP 数据并行（切请求 Batch）</text>
+
+    <rect x="26" y="54" width="112" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="82" y="75" text-anchor="middle" class="fam-box-t">副本 0（完整权重）</text>
+    <text x="82" y="93" text-anchor="middle" class="fam-mono-dim">处理 Req #1, #2</text>
+
+    <rect x="150" y="54" width="112" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="206" y="75" text-anchor="middle" class="fam-box-t">副本 1（完整权重）</text>
+    <text x="206" y="93" text-anchor="middle" class="fam-mono-dim">处理 Req #3, #4</text>
+
+    <rect x="274" y="54" width="114" height="58" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="331" y="75" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">推理期零通信</text>
+    <text x="331" y="93" text-anchor="middle" class="fam-box-s">仅前端路由分发</text>
+
+    <text x="26" y="134" class="fam-box-t">资源账本（N 副本）：</text>
+    <text x="26" y="154" class="fam-box-s">• 权重显存：每卡不省（1×） · KV 容量：线性扩展 N×</text>
+    <text x="26" y="172" class="fam-box-s">• 单请求时延：不变 · 系统总吞吐：线性扩展 ~N×</text>
+    <text x="26" y="194" class="fam-mono" fill="var(--hue-green)">互联要求：极低（跨机普通以太网即可）</text>
+
+    <!-- 2. TP 张量并行 (右上) -->
+    <rect x="418" y="12" width="390" height="202" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <rect x="418" y="12" width="390" height="30" rx="10" fill="var(--hue-blue)" fill-opacity="0.16"/>
+    <text x="432" y="32" class="fam-vendor" fill="var(--hue-blue)">② TP 张量并行（切层内矩阵与注意力头）</text>
+
+    <rect x="432" y="54" width="106" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="485" y="75" text-anchor="middle" class="fam-box-t">GPU 0：W₀, H₀</text>
+    <text x="485" y="93" text-anchor="middle" class="fam-mono-dim">1/N 权重 + 1/N KV</text>
+
+    <rect x="550" y="54" width="106" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="603" y="75" text-anchor="middle" class="fam-box-t">GPU 1：W₁, H₁</text>
+    <text x="603" y="93" text-anchor="middle" class="fam-mono-dim">1/N 权重 + 1/N KV</text>
+
+    <rect x="668" y="54" width="126" height="58" rx="6" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
+    <text x="731" y="74" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">每层 2×AllReduce</text>
+    <text x="731" y="91" text-anchor="middle" class="fam-box-s">O-proj 与 FFN 后</text>
+    <text x="731" y="105" text-anchor="middle" class="fam-mono-dim">同步阻断前向计算</text>
+
+    <text x="432" y="134" class="fam-box-t">资源账本（TP = N）：</text>
+    <text x="432" y="154" class="fam-box-s">• 权重与 KV 均分 1/N · 有效 HBM 带宽聚合 ~N×</text>
+    <text x="432" y="172" class="fam-box-s">• 唯一能直接压低单请求 TTFT 与 TPOT 的核心切分！</text>
+    <text x="432" y="194" class="fam-mono" fill="var(--hue-blue)">互联要求：极高（必须限机内 NVLink / HCCS）</text>
+
+    <!-- 3. PP 流水线并行 (左下) -->
+    <rect x="12" y="228" width="390" height="198" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-opacity="0.7"/>
+    <rect x="12" y="228" width="390" height="30" rx="10" fill="var(--hue-violet)" fill-opacity="0.14"/>
+    <text x="26" y="248" class="fam-vendor" fill="var(--hue-violet)">③ PP 流水线并行（按层切分 Stage）</text>
+
+    <rect x="26" y="270" width="96" height="54" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="74" y="292" text-anchor="middle" class="fam-box-t">Stage 0</text>
+    <text x="74" y="309" text-anchor="middle" class="fam-mono-dim">Layer 0..L/2-1</text>
+
+    <text x="142" y="301" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">P2P ➔</text>
+
+    <rect x="164" y="270" width="96" height="54" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="212" y="292" text-anchor="middle" class="fam-box-t">Stage 1</text>
+    <text x="212" y="309" text-anchor="middle" class="fam-mono-dim">Layer L/2..L-1</text>
+
+    <rect x="274" y="270" width="114" height="54" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="331" y="291" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">点对点传激活</text>
+    <text x="331" y="308" text-anchor="middle" class="fam-box-s">通信量极小 [T,D]</text>
+
+    <text x="26" y="346" class="fam-box-t">资源账本（PP = N）：</text>
+    <text x="26" y="366" class="fam-box-s">• 权重与 KV 均分 1/N · 但单请求串行经过各段（不降时延）</text>
+    <text x="26" y="384" class="fam-box-s">• 需 Micro-batch 填满流水气泡才能提吞吐</text>
+    <text x="26" y="406" class="fam-mono" fill="var(--hue-violet)">互联要求：低（适合跨机多节点装超大模型）</text>
+
+    <!-- 4. EP 专家并行 (右下) -->
+    <rect x="418" y="228" width="390" height="198" rx="10" fill="var(--bg)" stroke="var(--hue-orange)" stroke-width="1.2"/>
+    <rect x="418" y="228" width="390" height="30" rx="10" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="432" y="248" class="fam-vendor" fill="var(--hue-orange)">④ EP 专家并行（切 MoE 路由专家）</text>
+
+    <rect x="432" y="270" width="106" height="54" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="485" y="292" text-anchor="middle" class="fam-box-t">GPU 0：E0..E31</text>
+    <text x="485" y="309" text-anchor="middle" class="fam-mono-dim">仅存 1/N 专家权重</text>
+
+    <rect x="550" y="270" width="106" height="54" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="603" y="292" text-anchor="middle" class="fam-box-t">GPU 1：E32..E63</text>
+    <text x="603" y="309" text-anchor="middle" class="fam-mono-dim">仅存 1/N 专家权重</text>
+
+    <rect x="668" y="270" width="126" height="54" rx="6" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)"/>
+    <text x="731" y="290" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">2×All-to-All</text>
+    <text x="731" y="307" text-anchor="middle" class="fam-box-s">Dispatch + Combine</text>
+
+    <text x="432" y="346" class="fam-box-t">资源账本（EP = N，MoE 专用）：</text>
+    <text x="432" y="366" class="fam-box-s">• 庞大专家总参均分 1/N · 避免 TP 切碎小专家 GEMM</text>
+    <text x="432" y="384" class="fam-box-s">• 通信量 ∝ 路由 Top-k · 易受热门专家负载不均拖尾</text>
+    <text x="432" y="406" class="fam-mono" fill="var(--hue-orange)">互联要求：高（NVLink/HCCS 或高带宽 IB/RoCE RDMA）</text>
+
+    <text x="14" y="445" class="fam-legend">黄金口诀：要降单请求延迟选 TP（机内），要装超大总参选 PP/EP，要扩系统总并发选 DP；生产集群常组合为「机内 TP + 跨机 EP/PP/DP」。</text>
+  </svg>
+</figure>
+{% endif %}

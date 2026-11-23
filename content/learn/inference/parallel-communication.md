@@ -1,0 +1,89 @@
+---
+title: "分布式并行编排：TP/DP/PP/EP、EPLB 与通算掩盖"
+type: guide
+domain: inference
+status: active
+one_liner: "拆解大 MoE 生产级 DP+EP 混合并行、EPLB 热点负载均衡与 TBO 双微批通算掩盖。"
+prereq: [kv-memory-management]
+related: []
+sources:
+  - https://github.com/deepseek-ai/DeepEP
+  - https://github.com/deepseek-ai/EPLB
+  - https://docs.vllm.ai/en/latest/serving/data_parallel_deployment/
+version: "v0.1"
+---
+
+# 分布式并行编排：TP/DP/PP/EP、EPLB 与通算掩盖
+
+第五卷最后一篇我们已经从理论上算清了 DP、TP、PP、EP 各自切什么、省什么显存以及新增哪类通信原语。但当工程团队真正把 **DeepSeek-V4（1.6T）/ GLM-5.3（753B）/ HY4（770B）** 这类超大 MoE 模型搬上多机集群时，直接套教材里的纯 TP 或纯 EP 依然会跑得很慢——因为线上还有三个必须靠系统编排才能化解的硬骨头：
+
+1. **Attention 与 MoE 的并行需求互相打架**；
+2. **MoE 路由热点不均导致“一卡过载、全网干等”**；
+3. **All-to-All / AllReduce 同步通信挡在主干路径上吃掉大量时间**。
+
+先看现代超大 MoE 分布式推理的“三板斧”全景图：
+
+```learn-diagram
+sys-parallel-tbo
+```
+
+## 1. 超大 MoE 的黄金拓扑：Attention 走 DP + MoE 走大 EP
+
+为什么生产级 DeepSeek / GLM / Qwen 大规模 MoE 部署，越来越普遍采用 **「Attention 侧 Data Parallel（DP）+ MoE 侧大 Expert Parallel（EP）」**（常简称 `DP Attention + Large EP`），而不是全网无脑开 `TP=8`？
+
+### 1.1 为什么 Attention 不再盲目开大 TP？
+
+- 对 **MLA（单潜向量 KV）** 或 **`n_kv` 很小的 GQA（如 `n_kv = 4` 或 `8`）**，如果把 TP 开到大于 `n_kv`（或 MLA 下强制 TP 复制潜向量），**每张卡都不得不存一份完全相同的重复 KV Cache**，白白浪费 `TP` 倍 HBM！
+- 改成 **Attention 侧开 DP**：每张卡各自处理**互不重叠的一组独立请求 Batch**，各自的 HBM 里只存属于自己这批请求的 KV Cache——**KV 零冗余、Attention 计算零卡间通信**！
+
+### 1.2 进入 MoE 层时切换为大 EP（宽专家并行）
+
+- 刚算完 Attention，各张 DP 卡手里的 token 通过一次全局 **`All-to-All Dispatch`**，按路由门控结果精准投递给持有目标专家的 EP 卡；
+- 这样一来，即便单卡只负责 1/N 的专家权重，每个专家却能汇聚来自**全网所有 DP 卡**命中的 token，**单专家 Grouped GEMM 的有效 Batch 陡然放大，算力利用率飙升**；
+- 算完后再通过一次 **`All-to-All Combine`** 把各 token 的专家输出发回原本所属的 DP 卡继续下一层 Attention！
+
+> **工程权衡**：若业务优先极致低延迟（如单用户极速体验，Batch 很小），机内 Attention 侧仍可采用小 `TP`（如 `TP=2/4`）聚合带宽；若业务优先高并发吞吐与长上下文 KV 容量，则优先 **Attention DP + 宽 EP**（甚至配合 PD 分离，P 节点与 D 节点采用完全不同的 DP/TP/EP 配比）。
+
+## 2. 破解路由长尾：EPLB（Expert Parallelism Load Balancer）
+
+在大规模 MoE 推理中，理论账本往往假设“所有专家均匀分摊 token”，但真实世界里**路由存在强烈的领域倾斜**（例如代码请求集中命中少数编程专家，中文问答集中命中少数语言专家）：
+
+- 只要某张卡上的热门专家 `E7` 分到了 3 倍于均值的 token，由于 `All-to-All Combine` 是一道严格同步栅栏，**其余几十张算完的卡只能原地空等 `E7` 所在卡**，整体吞吐直接被最慢的那张卡拖垮！
+
+**EPLB（专家并行负载均衡）** 用一套非常优雅的系统机制化解了这一难题：
+
+1. **物理专家 > 逻辑专家（冗余槽位）**：比如模型原本有 256 个逻辑专家，系统在多卡上多分配 32 个冗余物理专家槽位（共 288 个物理槽位）；
+2. **在线热度统计 + 热点复制**：运行期后台统计每个逻辑专家的真实命中频次，给最热门的专家分配 **2 个甚至多个物理副本**，分散部署到不同 GPU/NPU 上，并在路由时把发往该热门专家的 token 均匀分摊给各个副本；
+3. **低开销周期重排**：每隔一段时间（如数分钟），系统根据最新负载画像做一次分级贪心重打包，通过异步权重迁移平滑更新物理映射，在不中断线上服务的前提下把跨卡尾延迟压平。
+
+## 3. 把通信藏进计算背后：TBO（Two-Batch Overlap）与多流掩盖
+
+即便用上高速 NVLink / HCCS 或 400Gbps IB/RoCE RDMA，大 EP 下的 `All-to-All` 通信依然可能吃掉单步 25%–40% 的时间。解决之道不是死等通信变快，而是**让通信流与计算流双轨并发**：
+
+### 3.1 TBO（Two-Batch Overlap，双微批重叠）
+
+在 vLLM 与 DeepSeek 推理引擎中，系统把当前到达的大批次在通道维度一分为二，拆成 **微批 A** 和 **微批 B**，交错推进：
+
+- 当 **微批 A** 发起 `All-to-All Dispatch` 占用通信引擎（RDMA / NVLink）时，GPU 计算单元丝毫不停，立刻切去算 **微批 B 的 Attention**；
+- 当 **微批 A** 开始算重计算的 `MoE Grouped GEMM` 时，通信引擎同步传输 **微批 B 的 `Dispatch`**；
+- 当 **微批 A** 发起 `Combine` 时，计算单元正好在算 **微批 B 的 `MoE`**！
+
+只要单微批的通信耗时 `T_comm ≤ T_compute`，整段跨卡通信就会被完美隐藏在计算时间轴下面！
+
+### 3.2 Shared Expert 与通信多流重叠
+
+在 DeepSeek / GLM / HY4 等包含 **Shared Expert（共享专家）** 的架构里，由于每个 token 必然要经过共享专家（完全不依赖路由分发！），框架（如 `vllm-ascend` 的 `moe_mlp.py`）还会把 **共享专家的计算** 放到独立计算流上，专门用来掩盖 **路由专家的 `Dispatch` / `Combine` 通信**——一举两得！
+
+> **注意生效前提**：TBO 需要当前批次有足够多的 token 可拆成两半；在低并发（小 Batch）Decode 下，强行切半反而会降低 GEMM 算术强度，此时主要依靠底层硬件的**低延迟定制通信核**（如 DeepEP Low-Latency / Ascend MC2，第七卷详解）。
+
+接下来进入[长上下文推理服务：Context Parallel 与稀疏索引调度](/learn/inference/long-context-serving)，看多卡协同如何进一步攻克 128K–1M 超长序列的服务难题。
+
+## 参考与修订
+
+- [DeepSeek-AI: DeepEP — Efficient Expert-Parallel Communication Library](https://github.com/deepseek-ai/DeepEP)
+- [DeepSeek-AI: EPLB — Expert Parallelism Load Balancer](https://github.com/deepseek-ai/EPLB)
+- [vLLM Data Parallel & Expert Parallel Deployment Guide](https://docs.vllm.ai/en/latest/serving/data_parallel_deployment/)
+
+| 日期 | 版本 | 改动 |
+|---|---|---|
+| 2026-11-23 | v0.1 | 首稿上线：拆解 Attention DP + 宽 EP 混合拓扑、EPLB 热点冗余负载均衡及 TBO 双微批/共享专家通算掩盖，配双主题架构图 `sys-parallel-tbo` |

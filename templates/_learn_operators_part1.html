@@ -1,0 +1,345 @@
+{% if kind == 'dispatch_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="dispatch" aria-label="vLLM 与 vllm-ascend 统一算子分发与双栈融合哲学对照图">
+  <figcaption>推理算子全景与双栈路由：同一套模型代码如何经 CustomOp 分发至 CUDA 生态与昇腾 CANN / AscendC</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="顶部展示单层模型代码进入 CustomOp 分发中枢，左栏展示 vLLM CUDA 小核组合加 torch.compile 自动融合路线，右栏展示 vllm-ascend 粗粒度 aclnn 超级算子加 csrc AscendC 与 NZ 布局路线">
+    <defs>
+      <marker id="op1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 顶层：统一模型层与六大算子族 -->
+    <rect x="12" y="12" width="796" height="74" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <text x="26" y="34" class="fam-vendor" fill="var(--hue-blue)">统一模型定义（vllm/model_executor/layers/ · 一套模型代码覆盖双硬件）</text>
+    <rect x="26" y="46" width="120" height="28" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="86" y="64" text-anchor="middle" class="fam-mono">① Norm/RoPE</text>
+    <rect x="154" y="46" width="124" height="28" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="216" y="64" text-anchor="middle" class="fam-mono">② 量化 GEMM</text>
+    <rect x="286" y="46" width="124" height="28" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="348" y="64" text-anchor="middle" class="fam-mono">③ Paged Attn</text>
+    <rect x="418" y="46" width="126" height="28" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="481" y="64" text-anchor="middle" class="fam-mono">④ MLA/SFA/GDN</text>
+    <rect x="552" y="46" width="118" height="28" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="611" y="64" text-anchor="middle" class="fam-mono">⑤ MoE 全链路</text>
+    <rect x="678" y="46" width="116" height="28" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="736" y="64" text-anchor="middle" class="fam-mono">⑥ 通信/采样</text>
+
+    <!-- 中间分发中枢 -->
+    <line x1="210" y1="86" x2="210" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
+    <line x1="610" y1="86" x2="610" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
+    <rect x="12" y="114" width="796" height="36" rx="7" fill="var(--panel2)" stroke="var(--hue-violet)"/>
+    <text x="410" y="136" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">CustomOp.register + Platform 动态路由（current_platform ➔ forward_cuda / forward_oot 昇腾插件覆写）</text>
+
+    <line x1="210" y1="150" x2="210" y2="174" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
+    <line x1="610" y1="150" x2="610" y2="174" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
+
+    <!-- 左栏：vLLM CUDA 生态 -->
+    <rect x="12" y="176" width="388" height="248" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
+    <rect x="12" y="176" width="388" height="28" rx="10" fill="var(--hue-green)" fill-opacity="0.14"/>
+    <text x="26" y="195" class="fam-vendor" fill="var(--hue-green)">NVIDIA GPU · vLLM 后端生态</text>
+
+    <rect x="26" y="216" width="360" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="38" y="236" class="fam-box-t">融合哲学：细粒度可组合核 + 编译器自动融合</text>
+    <text x="38" y="254" class="fam-box-s">• torch.compile Functional IR 自动融合 AllReduce+RMS+Quant</text>
+    <text x="38" y="268" class="fam-mono-dim">• TorchInductor 生成 Triton 融合核 + Piecewise CUDA Graph</text>
+
+    <rect x="26" y="284" width="360" height="66" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="38" y="304" class="fam-box-t">主力底层算子库组合</text>
+    <text x="38" y="322" class="fam-mono">CUTLASS / DeepGEMM / Marlin · FlashAttn / FlashInfer</text>
+    <text x="38" y="339" class="fam-box-s">FlashMLA / DeepEP / custom_all_reduce（vllm/_custom_ops）</text>
+
+    <rect x="26" y="360" width="360" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="38" y="380" class="fam-mono" fill="var(--hue-green)">数据与布局：FP8 (Block-128) / NVFP4 · 连续/Marlin 打包</text>
+    <text x="38" y="398" class="fam-box-s">SIMT/Tensor Core 紧耦合，小核组合灵活、迭代极快</text>
+
+    <!-- 右栏：vllm-ascend CANN 生态 -->
+    <rect x="416" y="176" width="392" height="248" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-width="1.2"/>
+    <rect x="416" y="176" width="392" height="28" rx="10" fill="var(--hue-violet)" fill-opacity="0.16"/>
+    <text x="430" y="195" class="fam-vendor" fill="var(--hue-violet)">昇腾 NPU · vllm-ascend 插件生态</text>
+
+    <rect x="430" y="216" width="364" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="442" y="236" class="fam-box-t">融合哲学：CANN 粗粒度超级融合大算子 + csrc/ 补前沿</text>
+    <text x="442" y="254" class="fam-box-s">• 达芬奇 Cube/Vector 物理分离 ➔ 核内粗粒度流水吞吐更高</text>
+    <text x="442" y="268" class="fam-mono-dim">• AscendForwardContext 显式编排 + ACL Graph 降派发开销</text>
+
+    <rect x="430" y="284" width="364" height="66" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="442" y="304" class="fam-box-t">主力底层算子栈（torch_npu aclnn + csrc/ AscendC）</text>
+    <text x="442" y="322" class="fam-mono">FIA / npu_mla_prolog / npu_grouped_matmul / MC2 通算融合</text>
+    <text x="442" y="339" class="fam-box-s">csrc/ 自定义补齐 mRoPE / Lightning Indexer / GDN 前沿核</text>
+
+    <rect x="430" y="360" width="364" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="442" y="380" class="fam-mono" fill="var(--hue-violet)">数据与布局：INT8/INT4 动态量化 · 分形 NZ 私有布局</text>
+    <text x="442" y="398" class="fam-box-s">加载期权重转 NZ 对齐 Cube 矩阵块，消除在线格式转置</text>
+
+    <text x="14" y="445" class="fam-legend">核心洞察：理解了双栈「自动小核融合 vs 粗粒度超级大算子」与「连续/Marlin vs 分形 NZ」两大差异，就抓住了跨平台推理优化的命门。</text>
+  </svg>
+</figure>
+{% elif kind == 'elem_fuse_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="elem_fuse" aria-label="逐元素、归一化与位置编码融合前后 HBM 访存对比图">
+  <figcaption>轻量算子融合威力：为什么不到 5% FLOPs 的 Memory-bound 核在 Decode 阶段必须紧融合？</figcaption>
+  <svg viewBox="0 0 820 440" role="img" aria-label="上方展示未融合残差加、RMSNorm、动态量化与 RoPE 产生 6 次以上 HBM 读写往返，下方展示融合后仅 1 次片上流水读写与四种典型融合模式对照">
+    <defs>
+      <marker id="ef-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上半区：未融合 vs 融合 HBM 读写对比 -->
+    <rect x="12" y="12" width="796" height="196" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+    <text x="26" y="35" class="fam-vendor" fill="var(--hue-red)">① 未融合（逐个独立 Kernel）：每步都要写回再读出 HBM，带宽与 Launch 延迟成倍浪费</text>
+
+    <rect x="26" y="48" width="118" height="36" rx="5" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.7"/>
+    <text x="85" y="70" text-anchor="middle" class="fam-mono">Residual Add</text>
+    <text x="174" y="61" text-anchor="middle" class="fam-box-s" fill="var(--hue-red)">写/读 HBM</text>
+    <line x1="144" y1="66" x2="202" y2="66" stroke="var(--hue-red)" stroke-width="1.4" stroke-dasharray="3,2" marker-end="url(#ef-arr)"/>
+
+    <rect x="206" y="48" width="118" height="36" rx="5" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.7"/>
+    <text x="265" y="70" text-anchor="middle" class="fam-mono">RMSNorm</text>
+    <text x="354" y="61" text-anchor="middle" class="fam-box-s" fill="var(--hue-red)">写/读 HBM</text>
+    <line x1="324" y1="66" x2="382" y2="66" stroke="var(--hue-red)" stroke-width="1.4" stroke-dasharray="3,2" marker-end="url(#ef-arr)"/>
+
+    <rect x="386" y="48" width="134" height="36" rx="5" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.7"/>
+    <text x="453" y="70" text-anchor="middle" class="fam-mono">Dynamic Quant</text>
+    <text x="548" y="61" text-anchor="middle" class="fam-box-s" fill="var(--hue-red)">写回 HBM</text>
+    <line x1="520" y1="66" x2="574" y2="66" stroke="var(--hue-red)" stroke-width="1.4" stroke-dasharray="3,2" marker-end="url(#ef-arr)"/>
+
+    <rect x="578" y="48" width="214" height="36" rx="5" fill="var(--hue-red)" fill-opacity="0.14" stroke="var(--hue-red)"/>
+    <text x="685" y="70" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">3 次 Launch · 6+ 趟大张量搬运！</text>
+
+    <!-- 融合后 -->
+    <text x="26" y="114" class="fam-vendor" fill="var(--hue-green)">② 片上紧融合（Fused Kernel）：中间态常驻寄存器 / SRAM / 昇腾 UB，不落回 HBM！</text>
+
+    <rect x="26" y="128" width="96" height="62" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="74" y="155" text-anchor="middle" class="fam-mono">HBM 读 1 次</text>
+    <text x="74" y="172" text-anchor="middle" class="fam-box-s">(x, residual)</text>
+    <line x1="122" y1="159" x2="148" y2="159" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#ef-arr)"/>
+
+    <rect x="152" y="126" width="494" height="66" rx="8" fill="var(--hue-green)" fill-opacity="0.13" stroke="var(--hue-green)" stroke-width="1.3"/>
+    <text x="399" y="146" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">单次 Kernel 内片上流水（Registers / SRAM / Ascend UB）</text>
+    <text x="399" y="166" text-anchor="middle" class="fam-mono">Residual Add ➔ 方差归约 RMSNorm ➔ 在线求 Scale ➔ INT8/FP8 量化</text>
+    <text x="399" y="182" text-anchor="middle" class="fam-box-s">仅 1 次 Launch，减少 60%–75% 显存带宽消耗！</text>
+
+    <line x1="646" y1="159" x2="672" y2="159" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#ef-arr)"/>
+    <rect x="676" y="128" width="116" height="62" rx="6" fill="var(--panel2)" stroke="var(--hue-green)"/>
+    <text x="734" y="155" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">HBM 写 1 次</text>
+    <text x="734" y="172" text-anchor="middle" class="fam-box-s">(低精度输出+Scale)</text>
+
+    <!-- 下半区：四大经典融合族双栈对照 -->
+    <rect x="12" y="222" width="190" height="190" rx="8" fill="var(--bg)" stroke="var(--hue-blue)"/>
+    <text x="24" y="246" class="fam-box-t" fill="var(--hue-blue)">A. Add + RMSNorm</text>
+    <text x="24" y="268" class="fam-mono">vLLM CUDA:</text>
+    <text x="24" y="284" class="fam-box-s">fused_add_rms_norm</text>
+    <text x="24" y="308" class="fam-mono" fill="var(--hue-violet)">vllm-ascend:</text>
+    <text x="24" y="324" class="fam-box-s">npu_add_rms_norm</text>
+    <text x="24" y="352" class="fam-box-s">原地更新 residual 并输</text>
+    <text x="24" y="368" class="fam-box-s">出归一化结果，可继续</text>
+    <text x="24" y="384" class="fam-box-s">融合在线量化</text>
+
+    <rect x="214" y="222" width="190" height="190" rx="8" fill="var(--bg)" stroke="var(--hue-orange)"/>
+    <text x="226" y="246" class="fam-box-t" fill="var(--hue-orange)">B. SwiGLU / 激活融合</text>
+    <text x="226" y="268" class="fam-mono">vLLM CUDA:</text>
+    <text x="226" y="284" class="fam-box-s">silu_and_mul / gelu</text>
+    <text x="226" y="308" class="fam-mono" fill="var(--hue-violet)">vllm-ascend:</text>
+    <text x="226" y="324" class="fam-box-s">AscendSwigluOAIAndMul</text>
+    <text x="226" y="352" class="fam-box-s">把 Gate+Up 合并矩阵输</text>
+    <text x="226" y="368" class="fam-box-s">出切半做 SiLU(g)*u，</text>
+    <text x="226" y="384" class="fam-box-s">顺带输出量化激活</text>
+
+    <rect x="416" y="222" width="192" height="190" rx="8" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <text x="428" y="246" class="fam-box-t" fill="var(--hue-cyan)">C. RoPE &amp; 多模态 mRoPE</text>
+    <text x="428" y="268" class="fam-mono">vLLM CUDA:</text>
+    <text x="428" y="284" class="fam-box-s">rotary_embedding 核</text>
+    <text x="428" y="308" class="fam-mono" fill="var(--hue-violet)">vllm-ascend:</text>
+    <text x="428" y="324" class="fam-box-s">npu_rotary_mul / csrc</text>
+    <text x="428" y="352" class="fam-box-s">mRoPE 按 (T, H, W) 三</text>
+    <text x="428" y="368" class="fam-box-s">段切片查 cos/sin 原地</text>
+    <text x="428" y="384" class="fam-box-s">旋转，无需物化大表</text>
+
+    <rect x="620" y="222" width="188" height="190" rx="8" fill="var(--bg)" stroke="var(--hue-violet)"/>
+    <text x="632" y="246" class="fam-box-t" fill="var(--hue-violet)">D. 跨通信图级融合</text>
+    <text x="632" y="268" class="fam-mono">vLLM Compile Pass:</text>
+    <text x="632" y="284" class="fam-box-s">fuse_allreduce_rms</text>
+    <text x="632" y="308" class="fam-mono" fill="var(--hue-violet)">vllm-ascend:</text>
+    <text x="632" y="324" class="fam-box-s">MC2 + AddRMSNorm</text>
+    <text x="632" y="352" class="fam-box-s">TP AllReduce 刚出结果</text>
+    <text x="632" y="368" class="fam-box-s">直接进残差+Norm+量化，</text>
+    <text x="632" y="384" class="fam-box-s">消灭跨层边界气泡</text>
+
+    <text x="14" y="431" class="fam-legend">核心原则：对于算术强度极低的逐元素与归约算子，一切优化的唯一目标就是「合并 Launch、把中间态锁死在片上高速缓存里」。</text>
+  </svg>
+</figure>
+{% elif kind == 'gemm_quant_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="gemm_quant" aria-label="稠密与量化 GEMM 双硬件微架构直觉及三大执行范式对照图">
+  <figcaption>稠密与量化矩阵乘：双硬件分块微架构直觉（Tensor Core vs 达芬奇 Cube）与三大量化 GEMM 路径</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="上方微架构专栏对比 GPU TMA+SharedMem+TensorCore 与昇腾 GM(NZ)+L1+L0+Cube+Vector 数据通路，下方对比 W8A8、W4A16 与 FP4/W4A8 三大执行路径">
+    <defs>
+      <marker id="gq-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上半区：微架构直觉专栏 -->
+    <rect x="12" y="12" width="796" height="196" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <text x="26" y="35" class="fam-vendor" fill="var(--hue-blue)">微架构直觉专栏：为什么 GEMM 必须 Tiling 分块？GPU Tensor Core vs 昇腾 Cube 数据通路</text>
+
+    <!-- NVIDIA 通路 -->
+    <text x="26" y="64" class="fam-mono" fill="var(--hue-green)">NVIDIA GPU（Hopper/Blackwell）</text>
+    <rect x="26" y="74" width="124" height="44" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="88" y="93" text-anchor="middle" class="fam-box-t">HBM（连续/Marlin）</text>
+    <text x="88" y="109" text-anchor="middle" class="fam-box-s">大矩阵按块切片</text>
+    <line x1="150" y1="96" x2="176" y2="96" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#gq-arr)"/>
+
+    <rect x="180" y="74" width="150" height="44" rx="5" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)"/>
+    <text x="255" y="93" text-anchor="middle" class="fam-box-t">TMA 异步 ➔ SMEM</text>
+    <text x="255" y="109" text-anchor="middle" class="fam-box-s">双缓冲掩盖搬运延迟</text>
+    <line x1="330" y1="96" x2="356" y2="96" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#gq-arr)"/>
+
+    <rect x="360" y="74" width="176" height="44" rx="5" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="448" y="93" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">Tensor Core（WGMMA）</text>
+    <text x="448" y="109" text-anchor="middle" class="fam-box-s">BF16 / FP8 / NVFP4 块乘加</text>
+    <line x1="536" y1="96" x2="562" y2="96" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#gq-arr)"/>
+
+    <rect x="566" y="74" width="226" height="44" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="679" y="93" text-anchor="middle" class="fam-box-t">FP32 累加器 + Epilogue 融合</text>
+    <text x="679" y="109" text-anchor="middle" class="fam-box-s">片上直接乘 Scale / Bias 写回 HBM</text>
+
+    <!-- 昇腾通路 -->
+    <text x="26" y="140" class="fam-mono" fill="var(--hue-violet)">华为昇腾 NPU（达芬奇架构 · Cube 与 Vector 物理分离）</text>
+    <rect x="26" y="150" width="124" height="44" rx="5" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="88" y="169" text-anchor="middle" class="fam-box-t">GM（分形 NZ 布局）</text>
+    <text x="88" y="185" text-anchor="middle" class="fam-box-s">16×16/32 块预排布</text>
+    <line x1="150" y1="172" x2="176" y2="172" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#gq-arr)"/>
+
+    <rect x="180" y="150" width="150" height="44" rx="5" fill="var(--hue-violet)" fill-opacity="0.14" stroke="var(--hue-violet)"/>
+    <text x="255" y="169" text-anchor="middle" class="fam-box-t">MTE2 ➔ L1 ➔ L0A/L0B</text>
+    <text x="255" y="185" text-anchor="middle" class="fam-box-s">专用搬运单元流水喂料</text>
+    <line x1="330" y1="172" x2="356" y2="172" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#gq-arr)"/>
+
+    <rect x="360" y="150" width="176" height="44" rx="5" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="448" y="169" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">Cube 矩阵单元 ➔ L0C</text>
+    <text x="448" y="185" text-anchor="middle" class="fam-box-s">FP16 / INT8 16×16 硬件乘加</text>
+    <line x1="536" y1="172" x2="562" y2="172" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#gq-arr)"/>
+
+    <rect x="566" y="150" width="226" height="44" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="679" y="169" text-anchor="middle" class="fam-box-t">Fixpipe 反量化 + Vector 流水</text>
+    <text x="679" y="185" text-anchor="middle" class="fam-box-s">核内完成 Per-Token Scale 缩放回写</text>
+
+    <!-- 下半区：三大量化 GEMM 范式双栈实现 -->
+    <rect x="12" y="222" width="256" height="202" rx="9" fill="var(--bg)" stroke="var(--hue-blue)"/>
+    <rect x="12" y="222" width="256" height="28" rx="9" fill="var(--hue-blue)" fill-opacity="0.16"/>
+    <text x="140" y="241" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">① W8A8 缩放矩阵乘（主力）</text>
+    <text x="26" y="270" class="fam-mono">vLLM（FP8 Block-128 / Per-Token）</text>
+    <text x="26" y="288" class="fam-box-s">• cutlass_scaled_mm / torch._scaled_mm</text>
+    <text x="26" y="304" class="fam-box-s">• DeepGEMM（1×128×128 细粒度缩放）</text>
+    <text x="26" y="330" class="fam-mono" fill="var(--hue-violet)">vllm-ascend（INT8 W8A8_DYNAMIC）</text>
+    <text x="26" y="348" class="fam-box-s">• npu_dynamic_quant + npu_quant_matmul</text>
+    <text x="26" y="364" class="fam-box-s">• NZ 权重直喂 Cube，双倍吞吐</text>
+    <text x="26" y="406" class="fam-mono-dim">Prefill 与大 Batch Decode 全能王者</text>
+
+    <rect x="282" y="222" width="256" height="202" rx="9" fill="var(--bg)" stroke="var(--hue-orange)"/>
+    <rect x="282" y="222" width="256" height="28" rx="9" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="410" y="241" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">② W4A16 混合精度反量化融合</text>
+    <text x="296" y="270" class="fam-mono">vLLM（Marlin 极致解包核）</text>
+    <text x="296" y="288" class="fam-box-s">• 加载期把 INT4 位交错重排为 Marlin</text>
+    <text x="296" y="304" class="fam-box-s">• 寄存器内极速解包成 FP16 喂 TensorCore</text>
+    <text x="296" y="330" class="fam-mono" fill="var(--hue-violet)">vllm-ascend（W4A16 / W8A16）</text>
+    <text x="296" y="348" class="fam-box-s">• npu_weight_quant_batchmatmul</text>
+    <text x="296" y="364" class="fam-box-s">• 加载期对齐硬件分形块，省 4× HBM</text>
+    <text x="296" y="406" class="fam-mono-dim">小 Batch Decode 速度极快，大 Batch 受限</text>
+
+    <rect x="552" y="222" width="256" height="202" rx="9" fill="var(--bg)" stroke="var(--hue-green)"/>
+    <rect x="552" y="222" width="256" height="28" rx="9" fill="var(--hue-green)" fill-opacity="0.16"/>
+    <text x="680" y="241" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">③ 4-bit 激活与微缩放（FP4 / W4A8）</text>
+    <text x="566" y="270" class="fam-mono">vLLM（NVFP4 / MXFP4 / W4A8）</text>
+    <text x="566" y="288" class="fam-box-s">• Blackwell 原生 FP4 Tensor Core</text>
+    <text x="566" y="304" class="fam-box-s">• 非 Blackwell 经 marlin_utils_fp4 回退</text>
+    <text x="566" y="330" class="fam-mono" fill="var(--hue-violet)">vllm-ascend（W4A8 / W4A4_DYNAMIC）</text>
+    <text x="566" y="348" class="fam-box-s">• 4-bit 权重 + 8/4-bit 动态激活量化</text>
+    <text x="566" y="364" class="fam-box-s">• 面向超大 MoE 进一步压榨显存与算力</text>
+    <text x="566" y="406" class="fam-mono-dim">新一代硬件旗舰极速降本前沿路线</text>
+
+    <text x="14" y="445" class="fam-legend">核心要点：高效量化 GEMM 拼的不是数学公式，而是「硬件友好内存排布 + 异步分块搬运 + 反量化/缩放核内 Epilogue 融合」。</text>
+  </svg>
+</figure>
+{% elif kind == 'paged_attn_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="paged_attn" aria-label="KV 写入、Online Softmax 分块 PagedAttention、Split-K 与双后端对照图">
+  <figcaption>KV 写入与标准 Attention 后端：Slot 散列写页、Online Softmax 分块免落盘与 FlashAttn / FlashInfer / 昇腾 FIA 对照</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="上方展示 reshape_and_cache 散列写入与 Online Softmax 片上分块循环及 Split-K 并行归约，下方展示 vLLM FlashAttention/FlashInfer 与昇腾 FIA 一体化大算子对照">
+    <defs>
+      <marker id="pa-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上左：Step 1 KV 写入算子 -->
+    <rect x="12" y="12" width="232" height="226" rx="10" fill="var(--bg)" stroke="var(--hue-green)"/>
+    <rect x="12" y="12" width="232" height="28" rx="10" fill="var(--hue-green)" fill-opacity="0.16"/>
+    <text x="128" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">① KV 散列写入核</text>
+
+    <rect x="26" y="52" width="204" height="44" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="128" y="71" text-anchor="middle" class="fam-mono">新 K, V [T, n_kv, d_h]</text>
+    <text x="128" y="87" text-anchor="middle" class="fam-box-s">+ slot_mapping[T] 索引</text>
+
+    <line x1="128" y1="96" x2="128" y2="114" stroke="var(--dim)" stroke-width="1.4" marker-end="url(#pa-arr)"/>
+
+    <rect x="26" y="118" width="204" height="54" rx="5" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)"/>
+    <text x="128" y="138" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">reshape_and_cache</text>
+    <text x="128" y="155" text-anchor="middle" class="fam-box-s">顺手完成 FP8/INT8 KV 量化</text>
+    <text x="128" y="167" text-anchor="middle" class="fam-mono-dim">➔ 直接散列写入非连续物理页</text>
+
+    <rect x="26" y="182" width="204" height="44" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="128" y="200" text-anchor="middle" class="fam-box-s">CUDA: reshape_and_cache_flash</text>
+    <text x="128" y="216" text-anchor="middle" class="fam-box-s">NPU: _npu_reshape_and_cache</text>
+
+    <line x1="244" y1="125" x2="266" y2="125" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#pa-arr)"/>
+
+    <!-- 上右：Step 2 Online Softmax 分块 + Decode Split-K -->
+    <rect x="270" y="12" width="538" height="226" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <rect x="270" y="12" width="538" height="28" rx="10" fill="var(--hue-blue)" fill-opacity="0.18"/>
+    <text x="539" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">② 微架构直觉：Paged + FlashAttention 片上分块循环 &amp; Decode Split-K</text>
+
+    <!-- 左侧：Flash + Paged 融合块 -->
+    <rect x="284" y="52" width="276" height="174" rx="7" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="296" y="72" class="fam-box-t" fill="var(--hue-blue)">为什么 Flash 与 Paged 已合二为一？</text>
+    <text x="296" y="92" class="fam-box-s">1. 查 BlockTable 找到物理页号 P_j</text>
+    <text x="296" y="110" class="fam-box-s">2. 每次只把 1 个 KV Block 搬进片上 SRAM/UB</text>
+    <text x="296" y="128" class="fam-box-s">3. 片上算 Q·K_jᵀ ➔ Online Softmax 增量更新：</text>
+    <text x="304" y="146" class="fam-mono" fill="var(--hue-cyan)">m_new = max(m, m_j) · 修正旧 O 与分母 l</text>
+    <text x="296" y="166" class="fam-box-s">4. 永不把 O(S²) 注意力矩阵写回 HBM！</text>
+    <text x="296" y="186" class="fam-mono-dim">FlashAttention 内层循环天然以 Block 为步长，</text>
+    <text x="296" y="202" class="fam-mono-dim">只需把连续地址换成查 BlockTable 指针即可！</text>
+
+    <!-- 右侧：Decode Split-K (Flash-Decoding) -->
+    <rect x="574" y="52" width="220" height="174" rx="7" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="586" y="72" class="fam-box-t" fill="var(--hue-orange)">Decode 榨干 SM：Split-K 拆分</text>
+    <text x="586" y="92" class="fam-box-s">低并发（B=1）时只有 H 个头，</text>
+    <text x="586" y="108" class="fam-box-s">喂不饱上百个 SM / AI Core！</text>
+    <rect x="586" y="120" width="196" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)"/>
+    <text x="684" y="139" text-anchor="middle" class="fam-mono">沿序列 S 拆成多个 KV 分片</text>
+    <text x="684" y="156" text-anchor="middle" class="fam-box-s">多核心并行扫 KV ➔ (O_k, LSE_k)</text>
+    <text x="586" y="184" class="fam-box-s">最后 1 次轻量规约合并 LSE，</text>
+    <text x="586" y="200" class="fam-mono" fill="var(--hue-orange)">满载全卡 HBM 带宽！</text>
+
+    <!-- 下半区：双生态 Attention Backend 对照 -->
+    <rect x="12" y="252" width="390" height="172" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <text x="26" y="276" class="fam-vendor" fill="var(--hue-cyan)">③ vLLM V1 Attention Backends（GPU 多后端路由）</text>
+    <text x="26" y="298" class="fam-mono">vllm/v1/attention/backends/</text>
+    <text x="26" y="318" class="fam-box-s">• FlashAttention (FA2/FA3)：支持变长混批 varlen + 原生 Paged</text>
+    <text x="26" y="338" class="fam-box-s">• FlashInfer：专精 Decode Split-K、动态计划表与 FP8 KV</text>
+    <text x="26" y="358" class="fam-box-s">• Triton Attention：高度可定制回退路径（复杂 Mask/ALiBi）</text>
+    <text x="26" y="384" class="fam-mono-dim">特点：统一 AttentionMetadata 接口，按硬件代际自动挑最优后端</text>
+    <text x="26" y="404" class="fam-box-s">（如 Hopper 优先 FA3 + TMA 异步流水，低并发 Decode 优先 FlashInfer）</text>
+
+    <rect x="416" y="252" width="392" height="172" rx="10" fill="var(--bg)" stroke="var(--hue-violet)"/>
+    <text x="430" y="276" class="fam-vendor" fill="var(--hue-violet)">④ vllm-ascend 昇腾统一超级核：FIA</text>
+    <text x="430" y="298" class="fam-mono">vllm_ascend/attention/attention_v1.py</text>
+    <text x="430" y="318" class="fam-box-s">• 核心大算子：npu_fused_infer_attention_score（FIA）</text>
+    <text x="430" y="338" class="fam-box-s">• 一体化通吃：Prefill / Decode / Chunked 混批 / Paged BlockTable</text>
+    <text x="430" y="358" class="fam-box-s">• 核内集成：因果 Mask、反量化 KV 与 Cube/Vector 流水调度</text>
+    <text x="430" y="384" class="fam-mono-dim">特点：不拆碎多个后端，靠单个 CANN 深度调优超级算子打穿全场景</text>
+    <text x="430" y="404" class="fam-box-s">（配合较大 Block Size 如 64/128 对齐昇腾片上块搬运粒度）</text>
+
+    <text x="14" y="445" class="fam-legend">演进真相：今天已不存在独立的旧版“PagedAttention 算子”，Paged 寻址只是现代 FlashAttention / FlashInfer / FIA 的原生寻址模式。</text>
+  </svg>
+</figure>
+{% endif %}

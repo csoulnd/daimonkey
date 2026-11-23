@@ -1,0 +1,435 @@
+{% if kind == 'parallel_tbo' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="parallel" aria-label="超大 MoE 混合并行拓扑、EPLB 专家负载均衡与 TBO 双批次通算掩盖架构图">
+  <figcaption>分布式并行系统编排：Attention DP + 大 EP 混合拓扑、EPLB 热点冗余均衡与 TBO 双微批通算重叠</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="上方展示 Attention DP 与 MoE 大 EP 混合并行及 EPLB 热门专家冗余副本，下方展示串行通信空等与 TBO 双微批重叠的时间轴对比">
+    <defs>
+      <marker id="pl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上半区左：Attention DP + MoE EP 混合拓扑 -->
+    <rect x="12" y="12" width="440" height="218" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <text x="26" y="35" class="fam-vendor" fill="var(--hue-blue)">① 超大 MoE 黄金组合：Attention 走 DP + MoE 走大 EP</text>
+
+    <rect x="26" y="48" width="194" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="123" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">GPU 0 · Attention DP 副本 0</text>
+    <text x="123" y="84" text-anchor="middle" class="fam-box-s">独享独立请求 Batch A 的 KV</text>
+    <text x="123" y="99" text-anchor="middle" class="fam-mono-dim">免 MLA/GQA 重复存 KV！</text>
+
+    <rect x="240" y="48" width="198" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="339" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">GPU 1..N · Attention DP 副本</text>
+    <text x="339" y="84" text-anchor="middle" class="fam-box-s">独享独立请求 Batch B..N 的 KV</text>
+    <text x="339" y="99" text-anchor="middle" class="fam-mono-dim">大并发下显存效率拉满</text>
+
+    <!-- All-to-All Dispatch 汇总条 -->
+    <rect x="26" y="118" width="412" height="28" rx="5" fill="var(--hue-orange)" fill-opacity="0.16" stroke="var(--hue-orange)"/>
+    <text x="232" y="136" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">All-to-All Dispatch（全局 Token 按路由分发到所属专家卡）</text>
+
+    <rect x="26" y="156" width="194" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="123" y="176" text-anchor="middle" class="fam-box-t">GPU 0 · MoE EP 分片 0</text>
+    <text x="123" y="192" text-anchor="middle" class="fam-box-s">聚集全网命中 E0..Ek 的 Token</text>
+    <text x="123" y="207" text-anchor="middle" class="fam-mono-dim">大幅拉高单专家 GEMM Batch！</text>
+
+    <rect x="240" y="156" width="198" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="339" y="176" text-anchor="middle" class="fam-box-t">GPU 1..N · MoE EP 分片</text>
+    <text x="339" y="192" text-anchor="middle" class="fam-box-s">各存 1/N 专家 · 完后 Combine</text>
+    <text x="339" y="207" text-anchor="middle" class="fam-mono-dim">DeepEP / Ascend MC2 高速分发</text>
+
+    <!-- 上半区右：EPLB 专家负载均衡 -->
+    <rect x="466" y="12" width="342" height="218" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-opacity="0.7"/>
+    <text x="480" y="35" class="fam-vendor" fill="var(--hue-violet)">② EPLB 路由热点冗余均衡</text>
+
+    <rect x="480" y="48" width="314" height="72" rx="6" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.7"/>
+    <text x="492" y="67" class="fam-box-t" fill="var(--hue-red)">无均衡：热门专家 E7 挤爆 GPU 0</text>
+    <rect x="492" y="78" width="220" height="12" rx="2" fill="var(--hue-red)" fill-opacity="0.7"/>
+    <text x="720" y="88" class="fam-mono-dim">GPU0 过载</text>
+    <rect x="492" y="96" width="56" height="12" rx="2" fill="var(--hue-blue)" fill-opacity="0.5"/>
+    <text x="556" y="106" class="fam-mono-dim">其余卡空等 Combine！</text>
+
+    <rect x="480" y="132" width="314" height="82" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="492" y="151" class="fam-box-t" fill="var(--hue-green)">开启 EPLB：给热门 E7 挂冗余物理副本</text>
+    <rect x="492" y="162" width="110" height="12" rx="2" fill="var(--hue-green)" fill-opacity="0.7"/>
+    <text x="610" y="172" class="fam-mono-dim">GPU0 (E7 副本 A)</text>
+    <rect x="492" y="180" width="110" height="12" rx="2" fill="var(--hue-green)" fill-opacity="0.7"/>
+    <text x="610" y="190" class="fam-mono-dim">GPU1 (E7 副本 B)</text>
+    <text x="492" y="206" class="fam-box-s">在线统计路由频次，周期性低开销热迁移重排</text>
+
+    <!-- 下半区：TBO 双微批通算掩盖 (y: 244..428) -->
+    <rect x="12" y="244" width="796" height="184" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <text x="26" y="268" class="fam-vendor" fill="var(--hue-cyan)">③ Two-Batch Overlap（TBO 双微批通算掩盖：把 All-to-All 通信藏进计算流背后）</text>
+
+    <!-- 无重叠串行 -->
+    <text x="26" y="302" class="fam-mono-dim">无重叠串行</text>
+    <rect x="116" y="286" width="108" height="24" rx="4" fill="var(--hue-blue)" fill-opacity="0.65"/>
+    <text x="170" y="302" text-anchor="middle" class="fam-mono">Attn 计算</text>
+    <rect x="228" y="286" width="116" height="24" rx="4" fill="var(--hue-red)" fill-opacity="0.3" stroke="var(--hue-red)"/>
+    <text x="286" y="302" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">Dispatch 空等</text>
+    <rect x="348" y="286" width="116" height="24" rx="4" fill="var(--hue-orange)" fill-opacity="0.65"/>
+    <text x="406" y="302" text-anchor="middle" class="fam-mono">MoE 计算</text>
+    <rect x="468" y="286" width="116" height="24" rx="4" fill="var(--hue-red)" fill-opacity="0.3" stroke="var(--hue-red)"/>
+    <text x="526" y="302" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">Combine 空等</text>
+    <text x="598" y="302" class="fam-box-s">计算与通信串行，耗时累加</text>
+
+    <!-- TBO 微批 A (计算流) & 微批 B (通信流) 交错 -->
+    <text x="26" y="346" class="fam-mono" fill="var(--hue-blue)">TBO 微批 A</text>
+    <rect x="116" y="330" width="96" height="24" rx="4" fill="var(--hue-blue)" fill-opacity="0.72"/>
+    <text x="164" y="346" text-anchor="middle" class="fam-mono">Attn A</text>
+    <rect x="216" y="330" width="104" height="24" rx="4" fill="var(--hue-cyan)" fill-opacity="0.25" stroke="var(--hue-cyan)"/>
+    <text x="268" y="346" text-anchor="middle" class="fam-mono">Dispatch A</text>
+    <rect x="324" y="330" width="104" height="24" rx="4" fill="var(--hue-orange)" fill-opacity="0.72"/>
+    <text x="376" y="346" text-anchor="middle" class="fam-mono">MoE A</text>
+    <rect x="432" y="330" width="104" height="24" rx="4" fill="var(--hue-cyan)" fill-opacity="0.25" stroke="var(--hue-cyan)"/>
+    <text x="484" y="346" text-anchor="middle" class="fam-mono">Combine A</text>
+
+    <text x="26" y="382" class="fam-mono" fill="var(--hue-green)">TBO 微批 B</text>
+    <rect x="216" y="366" width="104" height="24" rx="4" fill="var(--hue-blue)" fill-opacity="0.72"/>
+    <text x="268" y="382" text-anchor="middle" class="fam-mono">Attn B（掩盖 A）</text>
+    <rect x="324" y="366" width="104" height="24" rx="4" fill="var(--hue-cyan)" fill-opacity="0.25" stroke="var(--hue-cyan)"/>
+    <text x="376" y="382" text-anchor="middle" class="fam-mono">Dispatch B</text>
+    <rect x="432" y="366" width="104" height="24" rx="4" fill="var(--hue-orange)" fill-opacity="0.72"/>
+    <text x="484" y="382" text-anchor="middle" class="fam-mono">MoE B（掩盖 A）</text>
+    <rect x="540" y="366" width="94" height="24" rx="4" fill="var(--hue-cyan)" fill-opacity="0.25" stroke="var(--hue-cyan)"/>
+    <text x="587" y="382" text-anchor="middle" class="fam-mono">Combine B</text>
+
+    <text x="646" y="356" class="fam-mono" fill="var(--hue-green)">总耗时大幅压缩！</text>
+    <text x="646" y="376" class="fam-box-s">通信流与计算流双轨并发</text>
+
+    <text x="26" y="414" class="fam-box-s">关键前提：批次总 token 数需够拆成两个仍有计算密度的微批；小并发低延迟场景则依赖低延迟定制通信核（卷 7 展开）。</text>
+    <text x="14" y="446" class="fam-legend">工程核心：大 MoE 集群性能取决于「DP+EP 降显存 + EPLB 削尾延迟 + TBO 藏通信」三板斧的协同。</text>
+  </svg>
+</figure>
+{% elif kind == 'long_ctx' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="long_ctx" aria-label="超长上下文服务治理：Context Parallel 上下文并行与稀疏索引两段式调度图">
+  <figcaption>128K–1M 长上下文服务治理：PCP / DCP 上下文并行分片归约与稀疏注意力两段式调度</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="左栏展示 PCP 预填充上下文并行与 DCP 解码上下文并行的序列切分和 LSE 合并，右栏展示两段式稀疏索引调度与 KV 池协同">
+    <!-- 左栏：Context Parallel (PCP / DCP) -->
+    <rect x="12" y="12" width="424" height="394" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <text x="28" y="36" class="fam-vendor" fill="var(--hue-blue)">① Context Parallel（按序列长度 S 切分到多卡）</text>
+    <text x="28" y="54" class="fam-sub">解决单卡算不动 1M Prompt、也装不下超长单请求 KV</text>
+
+    <!-- PCP: Prefill Context Parallel -->
+    <rect x="26" y="68" width="396" height="156" rx="8" fill="var(--panel)" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <text x="38" y="88" class="fam-box-t" fill="var(--hue-blue)">PCP（Prefill 上下文并行 · ZigZag 负载均衡切分）</text>
+    <text x="38" y="106" class="fam-box-s">因果掩码下前半段算力轻、后半段重 ➔ 首尾配对（ZigZag）分给各卡：</text>
+
+    <rect x="38" y="118" width="116" height="44" rx="5" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="96" y="137" text-anchor="middle" class="fam-mono">GPU 0</text>
+    <text x="96" y="153" text-anchor="middle" class="fam-box-s">段 0 + 段 5</text>
+
+    <rect x="166" y="118" width="116" height="44" rx="5" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="224" y="137" text-anchor="middle" class="fam-mono">GPU 1</text>
+    <text x="224" y="153" text-anchor="middle" class="fam-box-s">段 1 + 段 4</text>
+
+    <rect x="294" y="118" width="116" height="44" rx="5" fill="var(--hue-blue)" fill-opacity="0.16" stroke="var(--hue-blue)"/>
+    <text x="352" y="137" text-anchor="middle" class="fam-mono">GPU 2</text>
+    <text x="352" y="153" text-anchor="middle" class="fam-box-s">段 2 + 段 3</text>
+
+    <rect x="38" y="172" width="372" height="40" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="224" y="190" text-anchor="middle" class="fam-mono">Ring 传递 K/V 块  或  Ulysses All-to-All 切头</text>
+    <text x="224" y="205" text-anchor="middle" class="fam-box-s">每张卡负载严格均等 · 压低 1M Prompt 的 TTFT</text>
+
+    <!-- DCP: Decode Context Parallel -->
+    <rect x="26" y="236" width="396" height="156" rx="8" fill="var(--panel)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
+    <text x="38" y="256" class="fam-box-t" fill="var(--hue-orange)">DCP（Decode 上下文并行 · 多卡并行扫历史 KV）</text>
+    <text x="38" y="274" class="fam-box-s">单条 1M 历史 KV 拆散存在多卡 HBM，每步广播 q_t 并行算局部：</text>
+
+    <rect x="38" y="286" width="116" height="44" rx="5" fill="var(--hue-orange)" fill-opacity="0.15" stroke="var(--hue-orange)"/>
+    <text x="96" y="305" text-anchor="middle" class="fam-mono">GPU 0 局部</text>
+    <text x="96" y="321" text-anchor="middle" class="fam-box-s">(O₀, LSE₀)</text>
+
+    <rect x="166" y="286" width="116" height="44" rx="5" fill="var(--hue-orange)" fill-opacity="0.15" stroke="var(--hue-orange)"/>
+    <text x="224" y="305" text-anchor="middle" class="fam-mono">GPU 1 局部</text>
+    <text x="224" y="321" text-anchor="middle" class="fam-box-s">(O₁, LSE₁)</text>
+
+    <rect x="294" y="286" width="116" height="44" rx="5" fill="var(--hue-orange)" fill-opacity="0.15" stroke="var(--hue-orange)"/>
+    <text x="352" y="305" text-anchor="middle" class="fam-mono">GPU 2 局部</text>
+    <text x="352" y="321" text-anchor="middle" class="fam-box-s">(O₂, LSE₂)</text>
+
+    <rect x="38" y="340" width="372" height="40" rx="5" fill="var(--panel2)" stroke="var(--hue-orange)"/>
+    <text x="224" y="358" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Online Softmax LSE 跨卡归约合并 ➔ 精确全局 O</text>
+    <text x="224" y="373" text-anchor="middle" class="fam-box-s">聚合多卡 HBM 带宽扫 1M KV，直接打破单卡 KV 带宽墙</text>
+
+    <!-- 右栏：稀疏索引调度与超长序列内存治理 -->
+    <rect x="450" y="12" width="358" height="394" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
+    <text x="466" y="36" class="fam-vendor" fill="var(--hue-green)">② 稀疏索引调度与超长显存治理</text>
+    <text x="466" y="54" class="fam-sub">对齐 DSA / CSA2 / QSA / IndexShare 生产落地</text>
+
+    <rect x="466" y="68" width="326" height="106" rx="8" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="480" y="90" class="fam-box-t" fill="var(--hue-cyan)">两段式稀疏 Attention 调度</text>
+    <text x="480" y="110" class="fam-box-s">1. 轻量 Indexer 扫全量压缩索引缓存 ➔ 挑 Top-K 物理页</text>
+    <text x="480" y="128" class="fam-box-s">2. 稀疏 Attention 仅把命中的 Top-K 页读入片上精算</text>
+    <text x="480" y="146" class="fam-box-s">3. 跨层复用（IndexShare/CSA2 Reuse）跳过后续层检索</text>
+    <text x="480" y="164" class="fam-mono" fill="var(--hue-cyan)">把 1M 长度下的实际 KV 搬运量常数封顶！</text>
+
+    <rect x="466" y="186" width="326" height="100" rx="8" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="480" y="208" class="fam-box-t" fill="var(--hue-violet)">Indexer Cache 与主 KV 协同分页</text>
+    <text x="480" y="228" class="fam-box-s">• 主 KV 池与低维 Indexer 缓存共享 BlockTable 生命周期</text>
+    <text x="480" y="246" class="fam-box-s">• GLM IndexPool 池化压缩索引页，防 1M 索引反客为主</text>
+    <text x="480" y="264" class="fam-box-s">• Prefix Caching 命中时，主 KV 与索引页必须原子级同步</text>
+
+    <rect x="466" y="298" width="326" height="94" rx="8" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="480" y="320" class="fam-box-t" fill="var(--hue-green)">长短请求混跑隔离（防长尾饿死短请求）</text>
+    <text x="480" y="340" class="fam-box-s">• 1M 请求进 Chunked Prefill 必须严控单步 Chunk 预算</text>
+    <text x="480" y="358" class="fam-box-s">• 集群侧常设「短请求快车道池」与「超长上下文专线池」</text>
+    <text x="480" y="376" class="fam-mono-dim">结合异步 DRAM/SSD Prefix 池免除重复 1M 预填充</text>
+
+    <text x="14" y="432" class="fam-legend">核心结论：冲 1M 实用服务靠三层合力——CP 并行扩算力与带宽、稀疏索引封顶访存量、长短池隔离保线上 SLA。</text>
+  </svg>
+</figure>
+{% elif kind == 'quant_system' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="quant_sys" aria-label="系统视角量化全链路：离线重排、在线执行与精度显存吞吐权衡矩阵">
+  <figcaption>系统视角量化优化全链路：离线压缩与硬件重排 ➔ 线上执行路径选择 ➔ 精度/显存/吞吐三维权衡</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="上方展示从离线校准与加载期 Marlin/NZ 布局重排到在线 W8A8/W4A16/FP4/KV 量化执行，下方给出四种主流生产方案的场景选型矩阵">
+    <defs>
+      <marker id="qs-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上半区：离线 -> 加载重排 -> 线上执行三阶段 -->
+    <rect x="12" y="12" width="236" height="172" rx="9" fill="var(--bg)" stroke="var(--hue-blue)"/>
+    <rect x="12" y="12" width="236" height="28" rx="9" fill="var(--hue-blue)" fill-opacity="0.16"/>
+    <text x="130" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">① 离线准备 / 量化格式</text>
+    <text x="26" y="60" class="fam-box-s">• PTQ 校准（AWQ / SmoothQuant /</text>
+    <text x="34" y="76" class="fam-box-s">GPTQ）或原生 FP8 / QAT 训出权重</text>
+    <text x="26" y="98" class="fam-box-s">• 敏感层白名单回退高精度：</text>
+    <text x="34" y="114" class="fam-mono-dim">Embedding / Router / LM Head</text>
+    <text x="26" y="136" class="fam-box-s">• 按粒度存缩放因子（Scale）：</text>
+    <text x="34" y="152" class="fam-mono" fill="var(--hue-blue)">Per-Channel / Group-128 / Block</text>
+
+    <line x1="248" y1="98" x2="274" y2="98" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#qs-arr)"/>
+
+    <rect x="278" y="12" width="256" height="172" rx="9" fill="var(--bg)" stroke="var(--hue-violet)"/>
+    <rect x="278" y="12" width="256" height="28" rx="9" fill="var(--hue-violet)" fill-opacity="0.16"/>
+    <text x="406" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">② 启动加载期权重重排（零线上耗时）</text>
+    <text x="292" y="60" class="fam-box-s">推理启动时一次性调用：</text>
+    <text x="292" y="78" class="fam-mono" fill="var(--hue-violet)">process_weights_after_loading()</text>
+    <rect x="292" y="90" width="228" height="36" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="302" y="106" class="fam-box-s">GPU：Marlin / CUTLASS 位打包重排</text>
+    <text x="302" y="120" class="fam-mono-dim">让 INT4/FP4 反量化完美对齐 Tensor Core</text>
+    <rect x="292" y="134" width="228" height="38" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="302" y="150" class="fam-box-s">昇腾：转私有分形 NZ 内存布局</text>
+    <text x="302" y="164" class="fam-mono-dim">消除在线格式转换，直接喂满达芬奇 Cube</text>
+
+    <line x1="534" y1="98" x2="560" y2="98" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#qs-arr)"/>
+
+    <rect x="564" y="12" width="244" height="172" rx="9" fill="var(--bg)" stroke="var(--hue-orange)"/>
+    <rect x="564" y="12" width="244" height="28" rx="9" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="686" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ 线上执行与动态开销控制</text>
+    <text x="578" y="60" class="fam-box-s">• 激活在线量化必须与前序算子融合：</text>
+    <text x="586" y="76" class="fam-mono" fill="var(--hue-orange)">RMSNorm + DynamicQuant</text>
+    <text x="578" y="98" class="fam-box-s">• 避免单独跑量化核增加 HBM 读写！</text>
+    <text x="578" y="120" class="fam-box-s">• KV Cache 写入时顺带转 FP8 / FP4</text>
+    <text x="578" y="142" class="fam-box-s">• Decode 省搬运，Prefill 吃低精度算力</text>
+    <text x="578" y="164" class="fam-mono-dim">算力+带宽+显存三路收益按场景分化</text>
+
+    <!-- 下半区：四大生产量化路线选型矩阵 (y: 202..418) -->
+    <rect x="12" y="202" width="796" height="214" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+    <text x="26" y="226" class="fam-vendor" fill="var(--hue-green)">④ 生产主流定量选型矩阵：什么时候该用哪一套方案？</text>
+
+    <!-- 4 张精简选型卡片 -->
+    <rect x="26" y="240" width="184" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="38" y="262" class="fam-box-t" fill="var(--hue-blue)">FP8（W8A8 / Block）</text>
+    <text x="38" y="282" class="fam-mono">显存 ↓2× · 算力 ↑2×</text>
+    <text x="38" y="302" class="fam-box-s">• H100/B200 原生首选</text>
+    <text x="38" y="320" class="fam-box-s">• 1×128 块量化几乎无损</text>
+    <text x="38" y="338" class="fam-box-s">• Prefill 与 Decode 通吃</text>
+    <text x="38" y="364" class="fam-mono-dim">适用：大集群高吞吐主力</text>
+    <text x="38" y="382" class="fam-mono-dim">（DeepSeek / GLM / M2.5）</text>
+
+    <rect x="220" y="240" width="184" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="232" y="262" class="fam-box-t" fill="var(--hue-violet)">INT8 W8A8_DYNAMIC</text>
+    <text x="232" y="282" class="fam-mono">显存 ↓2× · Cube ↑2×</text>
+    <text x="232" y="302" class="fam-box-s">• 昇腾 NPU 生态绝对主力</text>
+    <text x="232" y="320" class="fam-box-s">• 每 token 动态量化抗离群值</text>
+    <text x="232" y="338" class="fam-box-s">• 配合 NZ 布局与融合核</text>
+    <text x="232" y="364" class="fam-mono-dim">适用：昇腾 910B/C 集群</text>
+    <text x="232" y="382" class="fam-mono-dim">高并发全场景部署</text>
+
+    <rect x="414" y="240" width="184" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="426" y="262" class="fam-box-t" fill="var(--hue-orange)">W4A16（AWQ / GPTQ）</text>
+    <text x="426" y="282" class="fam-mono">显存 ↓4× · 带宽 ↑4×</text>
+    <text x="426" y="302" class="fam-box-s">• 仅压缩权重，计算走 FP16</text>
+    <text x="426" y="320" class="fam-box-s">• 低/中 Batch Decode 极快</text>
+    <text x="426" y="338" class="fam-box-s">• 大 Batch 反量化反拖算力</text>
+    <text x="426" y="364" class="fam-mono-dim">适用：卡数受限 / 私有化</text>
+    <text x="426" y="382" class="fam-mono-dim">中小并发降延迟首选</text>
+
+    <rect x="608" y="240" width="186" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="620" y="262" class="fam-box-t" fill="var(--hue-green)">FP4 / W4A8 + KV C8/C4</text>
+    <text x="620" y="282" class="fam-mono">权重 ↓4× · KV ↓2–4×</text>
+    <text x="620" y="302" class="fam-box-s">• NVFP4/MXFP4 与昇腾 W4A8</text>
+    <text x="620" y="320" class="fam-box-s">• 叠加 FP8/FP4 KV 破并发墙</text>
+    <text x="620" y="338" class="fam-box-s">• 需严格守住数学/代码精度</text>
+    <text x="620" y="364" class="fam-mono-dim">适用：新一代 Blackwell 与</text>
+    <text x="620" y="382" class="fam-mono-dim">1M 超长上下文极致省本</text>
+
+    <text x="14" y="436" class="fam-legend">选型铁律：大并发吞吐选 W8A8/FP8，卡少低并发降 TPOT 选 W4A16，长上下文并发撞显存墙优先加开 FP8/FP4 KV（C8/C4）。</text>
+  </svg>
+</figure>
+{% elif kind == 'spec_decode' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="spec_decode" aria-label="投机解码系统流水线：起草、目标模型单次并行验证、拒绝采样与 KV 回滚架构图">
+  <figcaption>投机解码系统机制：用 1 次目标模型权重读取并行验证 k+1 个位置，实现严格无损的 Decode 提速</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="展示 Draft/MTP/Eagle 起草 k 个草稿 token、Target 大模型单次并行验证、零同步拒绝采样及已分配 KV 物理页精准截断回滚的全过程">
+    <defs>
+      <marker id="sd-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 阶段 1: Draft 起草 -->
+    <rect x="12" y="14" width="230" height="238" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <rect x="12" y="14" width="230" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
+    <text x="127" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">① 极轻起草（Draft k 步）</text>
+
+    <text x="26" y="60" class="fam-box-s">主流三类草稿源（成本极低）：</text>
+    <rect x="26" y="70" width="202" height="36" rx="5" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="36" y="86" class="fam-mono">MTP / DFly2 原生草稿头</text>
+    <text x="36" y="100" class="fam-box-s">主模型自带，零词表对齐成本</text>
+
+    <rect x="26" y="114" width="202" height="36" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="36" y="130" class="fam-mono">EAGLE-2/3 特征层轻量头</text>
+    <text x="36" y="144" class="fam-box-s">复用主干隐状态，接收率极高</text>
+
+    <rect x="26" y="158" width="202" height="36" rx="5" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="36" y="174" class="fam-mono">N-gram / Prompt 检索起草</text>
+    <text x="36" y="188" class="fam-box-s">零算力，代码/改写命中率奇高</text>
+
+    <rect x="26" y="204" width="202" height="34" rx="5" fill="var(--hue-cyan)" fill-opacity="0.14" stroke="var(--hue-cyan)"/>
+    <text x="127" y="225" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">猜出 k=4 词：[d₁, d₂, d₃, d₄]</text>
+
+    <line x1="242" y1="132" x2="268" y2="132" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#sd-arr)"/>
+
+    <!-- 阶段 2: Target 单次并行验证 -->
+    <rect x="272" y="14" width="268" height="238" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.3"/>
+    <rect x="272" y="14" width="268" height="28" rx="10" fill="var(--hue-blue)" fill-opacity="0.18"/>
+    <text x="406" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">② 目标大模型单次并行验证</text>
+
+    <text x="286" y="62" class="fam-box-s">把 [上一步末词, d₁, d₂, d₃, d₄] 拼成长度</text>
+    <text x="286" y="78" class="fam-mono" fill="var(--hue-blue)">k+1 = 5 的小 Batch 一次送入主模型！</text>
+
+    <rect x="286" y="92" width="240" height="66" rx="6" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
+    <text x="406" y="114" text-anchor="middle" class="fam-box-t">Roofline 物理红利</text>
+    <text x="406" y="132" text-anchor="middle" class="fam-box-s">权重只从 HBM 读 1 次，算力却算 5 个位置</text>
+    <text x="406" y="148" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">耗时 ≈ 传统 Decode 1 步（几乎白嫖！）</text>
+
+    <rect x="286" y="170" width="240" height="68" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="406" y="191" text-anchor="middle" class="fam-box-t">产出目标分布 p(·) 并进入拒绝采样</text>
+    <text x="406" y="210" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">d₁ ✓ 接受 · d₂ ✓ 接受 · d₃ ✗ 拒绝</text>
+    <text x="406" y="226" text-anchor="middle" class="fam-box-s">在 d₃ 处用残差分布补采正确词 c₃（严格同分布）</text>
+
+    <line x1="540" y1="132" x2="566" y2="132" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#sd-arr)"/>
+
+    <!-- 阶段 3: KV 精准回滚与输出 -->
+    <rect x="570" y="14" width="238" height="238" rx="10" fill="var(--bg)" stroke="var(--hue-orange)"/>
+    <rect x="570" y="14" width="238" height="28" rx="10" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="689" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ 零同步提交与 KV 回滚</text>
+
+    <text x="584" y="62" class="fam-box-t" fill="var(--hue-green)">本步一次产出 3 个合法 Token：</text>
+    <rect x="584" y="74" width="210" height="34" rx="5" fill="var(--hue-green)" fill-opacity="0.16" stroke="var(--hue-green)"/>
+    <text x="689" y="95" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">[ d₁,  d₂,  c₃（修正词） ]</text>
+
+    <text x="584" y="128" class="fam-box-t" fill="var(--hue-orange)">KV Cache 精准截断回收：</text>
+    <rect x="584" y="138" width="210" height="52" rx="5" fill="var(--panel)" stroke="var(--hue-orange)"/>
+    <text x="594" y="156" class="fam-box-s">• 保留 d₁, d₂ 已算好的 KV 槽位</text>
+    <text x="594" y="172" class="fam-box-s">• 丢弃 d₃, d₄ 无效 KV，退回 seq_len</text>
+    <text x="594" y="185" class="fam-mono-dim">（若跨物理块，归还多余 Block）</text>
+
+    <rect x="584" y="200" width="210" height="38" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="689" y="218" text-anchor="middle" class="fam-mono">设备端 RejectionSampler</text>
+    <text x="689" y="232" text-anchor="middle" class="fam-box-s">零 CPU-GPU 同步 · 适配 CUDA Graph</text>
+
+    <!-- 下半区：投机解码生效边界（高并发为什么收益会衰减？） -->
+    <rect x="12" y="268" width="796" height="148" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-opacity="0.7"/>
+    <text x="26" y="292" class="fam-vendor" fill="var(--hue-violet)">④ 系统工程必知：投机解码的收益边界与自适应关闭</text>
+
+    <rect x="26" y="306" width="244" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="38" y="328" class="fam-box-t" fill="var(--hue-green)">低/中并发（Memory-bound）</text>
+    <text x="38" y="348" class="fam-box-s">• Tensor Core 大量空闲</text>
+    <text x="38" y="366" class="fam-box-s">• 并行验 k+1 词几乎不增耗时</text>
+    <text x="38" y="386" class="fam-mono" fill="var(--hue-green)">实测 TPOT 提速 1.8×–3.0×！</text>
+
+    <rect x="284" y="306" width="250" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.75"/>
+    <text x="296" y="328" class="fam-box-t" fill="var(--hue-red)">超高并发（接近 Compute-bound）</text>
+    <text x="296" y="348" class="fam-box-s">• B×(k+1) 直接顶穿 Roofline 拐点</text>
+    <text x="296" y="366" class="fam-box-s">• 被拒绝的草稿白白浪费昂贵算力</text>
+    <text x="296" y="386" class="fam-mono" fill="var(--hue-red)">高并发下反而拉低总吞吐！</text>
+
+    <rect x="548" y="306" width="246" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="560" y="328" class="fam-box-t" fill="var(--hue-violet)">混合架构与动态调度协同</text>
+    <text x="560" y="348" class="fam-box-s">• 随 Batch 增大动态缩短草稿步数 k</text>
+    <text x="560" y="366" class="fam-box-s">• 批超大时自动降级回普通 Decode</text>
+    <text x="560" y="386" class="fam-box-s">• GDN/SSM 模型需保留验证前状态快照</text>
+
+    <text x="14" y="435" class="fam-legend">物理本质：投机解码是用 Decode 阶段富余的「空闲算力」去换稀缺的「HBM 访存次数」，数学上严格无损同分布。</text>
+  </svg>
+</figure>
+{% elif kind == 'graph_compile' %}
+<figure class="learn-math learn-arch-svg" data-sys-diagram="graph_compile" aria-label="Piecewise CUDA Graph 与昇腾 ACL Graph 分段捕图及向算子层交棒架构图">
+  <figcaption>编译与图执行：为什么动态批推理必须采用 Piecewise CUDA Graph / ACL Graph 分段捕图？</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="对比纯 Eager 高额 Launch 气泡与 Piecewise 分段图如何绕开动态 Attention 元数据实现非 Attention 段零开销重放，并交棒给卷 7 算子后端">
+    <defs>
+      <marker id="gc-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 上半区：为什么全整图难捕？引出 Piecewise 分段捕图 -->
+    <rect x="12" y="12" width="796" height="248" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <text x="26" y="36" class="fam-vendor" fill="var(--hue-blue)">① vLLM V1 / vllm-ascend 核心执行范式：Piecewise CUDA Graph / ACL Graph 分段捕图</text>
+    <text x="26" y="54" class="fam-sub">把一层 Transformer 按「动态元数据敏感的 Attention」切开：前后静态形状段全部整图捕获 + 编译融合，Attention 走动态路由</text>
+
+    <!-- 分段流水线图 (y: 72..172) -->
+    <!-- Segment 1: Static Graph -->
+    <rect x="26" y="74" width="212" height="94" rx="8" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)" stroke-width="1.3"/>
+    <text x="132" y="96" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">Graph Segment A（静态图重放）</text>
+    <text x="132" y="116" text-anchor="middle" class="fam-mono">RMSNorm + QKV Linear</text>
+    <text x="132" y="134" text-anchor="middle" class="fam-mono">+ RoPE + DynamicQuant</text>
+    <text x="132" y="156" text-anchor="middle" class="fam-box-s">torch.compile 融合 · 1 次 Launch！</text>
+
+    <line x1="238" y1="121" x2="262" y2="121" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#gc-arr)"/>
+
+    <!-- Split Node: Dynamic Attention -->
+    <rect x="266" y="74" width="216" height="94" rx="8" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)" stroke-dasharray="4,2"/>
+    <text x="374" y="96" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">切分点 · Unified Attention</text>
+    <text x="374" y="116" text-anchor="middle" class="fam-mono">读取动态 AttentionMetadata</text>
+    <text x="374" y="134" text-anchor="middle" class="fam-box-s">变长 Chunked Prefill / 混批</text>
+    <text x="374" y="156" text-anchor="middle" class="fam-mono-dim">FlashAttn / FlashInfer / FIA</text>
+
+    <line x1="482" y1="121" x2="506" y2="121" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#gc-arr)"/>
+
+    <!-- Segment 2: Static Graph -->
+    <rect x="510" y="74" width="284" height="94" rx="8" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)" stroke-width="1.3"/>
+    <text x="652" y="96" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">Graph Segment B（静态图重放）</text>
+    <text x="652" y="116" text-anchor="middle" class="fam-mono">O-proj + AllReduce + AddRMSNorm</text>
+    <text x="652" y="134" text-anchor="middle" class="fam-mono">+ SwiGLU / MoE（或 MC2 融合）</text>
+    <text x="652" y="156" text-anchor="middle" class="fam-box-s">按档位 Padding 查表重放（8/16/32/64...）</text>
+
+    <!-- 底部解释条 -->
+    <rect x="26" y="182" width="768" height="64" rx="7" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="40" y="203" class="fam-box-t" fill="var(--hue-blue)">为什么 Piecewise 比传统“仅纯 Decode 捕获完整图”强得多？</text>
+    <text x="40" y="222" class="fam-box-s">• 传统 Full Graph 遇到 Chunked Prefill 混批就不得不回退慢速 Eager；Piecewise 让**混批也能 95% 以上算子跑在静态图里**！</text>
+    <text x="40" y="238" class="fam-box-s">• 仅针对有限档位（如 1, 2, 4, 8, 16, 32, 64, 128, 256...）预捕获，运行时把当前 token 数向上 Padding 到最近档位即可零开销重放。</text>
+
+    <!-- 下半区：双生态编译路径对比 + 交棒卷 7 -->
+    <rect x="12" y="274" width="388" height="142" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <text x="26" y="298" class="fam-vendor" fill="var(--hue-cyan)">② NVIDIA / vLLM 编译与融合栈</text>
+    <text x="26" y="320" class="fam-box-s">1. TorchDynamo 捕获纯函数 FX 图并按自定义算子切段</text>
+    <text x="26" y="340" class="fam-box-s">2. Functional IR Pass 自动匹配融合：</text>
+    <text x="36" y="358" class="fam-mono" fill="var(--hue-cyan)">AllReduce + RMSNorm + FP8 Quant</text>
+    <text x="26" y="378" class="fam-box-s">3. TorchInductor 生成 Triton 融合核 + Piecewise CUDA Graph</text>
+    <text x="26" y="398" class="fam-mono-dim">特点：小核自动拼装融合，编译器主导模式优化</text>
+
+    <rect x="416" y="274" width="392" height="142" rx="10" fill="var(--bg)" stroke="var(--hue-violet)"/>
+    <text x="430" y="298" class="fam-vendor" fill="var(--hue-violet)">③ 昇腾 / vllm-ascend 图执行与融合栈</text>
+    <text x="430" y="320" class="fam-box-s">1. AscendForwardContext 显式传递动态元数据与通信状态</text>
+    <text x="430" y="340" class="fam-box-s">2. 依赖 CANN 粗粒度超级融合大算子减少碎核派发：</text>
+    <text x="440" y="358" class="fam-mono" fill="var(--hue-violet)">FIA · npu_mla_prolog · MC2 MatMul+AR</text>
+    <text x="430" y="378" class="fam-box-s">3. ACL Graph 分段捕获/重放，大幅压低 Host-Device 派发开销</text>
+    <text x="430" y="398" class="fam-mono-dim">特点：大融合算子 + 显式上下文 + ACL Graph 重放</text>
+
+    <text x="14" y="436" class="fam-legend">交棒卷 7：图执行消除了框架与派发气泡之后，决定最终速度的就只剩「每个核本身跑多快」——下一卷正式钻进核心算子与双硬件后端！</text>
+  </svg>
+</figure>
+{% endif %}

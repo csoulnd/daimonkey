@@ -1,0 +1,2776 @@
+/* 学习页统一原生交互图脚本：覆盖线性代数、张量、概率采样、数值量化与硬件架构；无 JS 时保留默认完整静态视图。 */
+(function () {
+  "use strict";
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = String(text);
+    return node;
+  }
+
+  function setTabs(buttons, attr, activeVal) {
+    buttons.forEach(function (btn) {
+      var active = btn.getAttribute(attr) === activeVal;
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+      btn.classList.toggle("is-active", active);
+    });
+  }
+
+  function addBadge(parent, label, code, cls) {
+    var b = el("span", "learn-tensor-badge" + (cls ? " " + cls : ""));
+    if (label) b.appendChild(document.createTextNode(label));
+    if (code !== undefined) b.appendChild(el("code", "", code));
+    parent.appendChild(b);
+  }
+
+  /* =========================================================
+     1. 线性代数：矩阵乘法 / Attention 配对 / 权重切分
+     ========================================================= */
+  document.querySelectorAll('[data-linear-diagram="matmul"]').forEach(function (figure) {
+    var tabs = figure.querySelectorAll("[data-matmul-col]");
+    var nextBtn = figure.querySelector("[data-math-next]");
+    var progress = figure.querySelector("[data-math-progress]");
+    var calculation = figure.querySelector("[data-math-calculation]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !calculation) return;
+    var terms = [
+      "第 1 列：1 × 1 + 2 × 2 = 5",
+      "第 2 列：1 × 0 + 2 × 1 = 2",
+      "第 3 列：1 × 2 + 2 × (−1) = 0"
+    ];
+    var col = 0;
+
+    function update() {
+      setTabs(tabs, "data-matmul-col", String(col));
+      figure.querySelectorAll("[data-math-weight] .learn-matrix-cell").forEach(function (cell) {
+        var on = Number(cell.dataset.col) === col;
+        cell.classList.toggle("is-part-a", on);
+        cell.classList.toggle("is-highlight", false);
+      });
+      figure.querySelectorAll("[data-math-output] .learn-matrix-cell").forEach(function (cell) {
+        var on = Number(cell.dataset.col) === col;
+        cell.classList.toggle("is-highlight", on);
+        cell.classList.toggle("is-acc-cell", on);
+      });
+      calculation.textContent = terms[col];
+      if (progress) progress.textContent = "输出分量 " + (col + 1) + " / " + terms.length;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        col = Number(btn.getAttribute("data-matmul-col"));
+        update();
+      });
+    });
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function () {
+        col = (col + 1) % terms.length;
+        update();
+      });
+    }
+    figure.querySelectorAll("[data-math-weight], [data-math-output]").forEach(function (box) {
+      box.addEventListener("click", function (ev) {
+        var cell = ev.target.closest("[data-col]");
+        if (!cell) return;
+        col = Number(cell.dataset.col);
+        update();
+      });
+    });
+    update();
+  });
+
+  document.querySelectorAll('[data-linear-diagram="attention"]').forEach(function (figure) {
+    var qBtns = figure.querySelectorAll("[data-attn-q]");
+    var kBtns = figure.querySelectorAll("[data-attn-k]");
+    var sBox = figure.querySelector("[data-math-attn-s]");
+    var scoreFormula = figure.querySelector("[data-attn-score-formula]");
+    var outFormula = figure.querySelector("[data-attn-out-formula]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!qBtns.length || !kBtns.length || !sBox) return;
+    var sub = ["₁", "₂", "₃"];
+    var curQ = 0;
+    var curK = 1;
+
+    function update() {
+      qBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-attn-q")) === curQ); });
+      kBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-attn-k")) === curK); });
+      figure.querySelectorAll("[data-math-attn-q] .learn-matrix-cell").forEach(function (c) {
+        c.classList.toggle("is-part-a", Number(c.dataset.row) === curQ);
+        c.classList.toggle("is-highlight", false);
+      });
+      figure.querySelectorAll("[data-math-attn-k] .learn-matrix-cell").forEach(function (c) {
+        c.classList.toggle("is-part-b", Number(c.dataset.col) === curK);
+      });
+      figure.querySelectorAll("[data-math-attn-s] .learn-matrix-cell").forEach(function (c) {
+        var hit = Number(c.dataset.row) === curQ && Number(c.dataset.col) === curK;
+        c.classList.toggle("is-highlight", hit);
+        c.classList.toggle("is-acc-cell", hit);
+      });
+      figure.querySelectorAll("[data-math-attn-h] .learn-matrix-cell").forEach(function (c) {
+        c.classList.toggle("is-part-a", Number(c.dataset.row) === curQ);
+        c.classList.toggle("is-highlight", false);
+      });
+      figure.querySelectorAll("[data-math-attn-v] .learn-matrix-cell").forEach(function (c) {
+        c.classList.toggle("is-part-b", Number(c.dataset.col) === 0);
+        c.classList.toggle("is-highlight", false);
+      });
+      figure.querySelectorAll("[data-math-attn-o] .learn-matrix-cell").forEach(function (c) {
+        var hit = Number(c.dataset.row) === curQ && Number(c.dataset.col) === 0;
+        c.classList.toggle("is-highlight", hit);
+        c.classList.toggle("is-acc-cell", hit);
+      });
+      var qs = sub[curQ], ks = sub[curK];
+      if (scoreFormula) {
+        scoreFormula.textContent = "s" + qs + ks + " = q" + qs + " · k" + ks + " = q" + qs + "₁k" + ks + "₁ + q" + qs + "₂k" + ks + "₂（第 " + (curQ + 1) + " 个 query 与第 " + (curK + 1) + " 个 key 的匹配分）";
+      }
+      if (outFormula) {
+        outFormula.textContent = "o" + qs + "₁ = h" + qs + "₁v₁₁ + h" + qs + "₂v₂₁ + h" + qs + "₃v₃₁";
+      }
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    qBtns.forEach(function (b) { b.addEventListener("click", function () { curQ = Number(b.getAttribute("data-attn-q")); update(); }); });
+    kBtns.forEach(function (b) { b.addEventListener("click", function () { curK = Number(b.getAttribute("data-attn-k")); update(); }); });
+    sBox.addEventListener("click", function (ev) {
+      var cell = ev.target.closest("[data-row][data-col]");
+      if (!cell) return;
+      curQ = Number(cell.dataset.row);
+      curK = Number(cell.dataset.col);
+      update();
+    });
+    update();
+  });
+
+  document.querySelectorAll('[data-linear-diagram="sharding"]').forEach(function (figure) {
+    var tabs = figure.querySelectorAll("[data-shard-mode]");
+    var grid = figure.querySelector("[data-shard-grid]");
+    var lanes = figure.querySelectorAll("[data-shard-lane]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !grid) return;
+    function setMode(mode) {
+      setTabs(tabs, "data-shard-mode", mode);
+      grid.classList.toggle("is-single-lane", mode !== "both");
+      lanes.forEach(function (lane) {
+        var key = lane.getAttribute("data-shard-lane");
+        lane.hidden = mode !== "both" && mode !== key;
+      });
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { setMode(btn.getAttribute("data-shard-mode")); }); });
+    setMode("both");
+  });
+
+  /* =========================================================
+     2. 张量：逻辑视图与存储 / 多头拆轴 / 推理操作存储
+     ========================================================= */
+  document.querySelectorAll('[data-tensor-diagram="storage"]').forEach(function (figure) {
+    var modes = {
+      orig: {
+        name: "A", title: "逻辑视图 A（view shape [2, 3]）", shape: "[2,3]",
+        rows: 2, cols: 3, stride: [3, 1], offset: 0,
+        storageId: "storage #1", storageLabel: "底层 1D storage #1（初始连续分配，6 槽）",
+        storage: [0, 1, 2, 3, 4, 5], used: [0, 1, 2, 3, 4, 5], contig: true,
+        shareText: "storage #1（原始块）", order: "0 → 1 → 2 → 3 → 4 → 5",
+        orderNote: "逐槽递增 → 标准连续",
+        caption: "初始连续张量：按行主序遍历逻辑矩阵，恰好顺着底层 storage #1 依次读取。"
+      },
+      slice: {
+        name: "S", title: "逻辑视图 S = A[1:, :]（view shape [1, 3]）", shape: "[1,3]",
+        rows: 1, cols: 3, stride: [3, 1], offset: 3,
+        storageId: "storage #1", storageLabel: "底层 1D storage #1（槽 0~2 虽不在切片内，整块仍被持有）",
+        storage: [0, 1, 2, 3, 4, 5], used: [3, 4, 5], contig: true,
+        shareText: "storage #1（零拷贝共享）", order: "3 → 4 → 5",
+        orderNote: "从 offset=3 起逐槽递增 → 依然连续",
+        caption: "整行切片只把 offset 推到 3，不发生拷贝；但哪怕只切了 1 行，底层整块 6 槽 storage 仍无法提前释放。"
+      },
+      trans: {
+        name: "T", title: "逻辑视图 T = A.T（view shape [3, 2]）", shape: "[3,2]",
+        rows: 3, cols: 2, stride: [1, 3], offset: 0,
+        storageId: "storage #1", storageLabel: "底层 1D storage #1（与 A 共享同一块内存，未搬动）",
+        storage: [0, 1, 2, 3, 4, 5], used: [0, 1, 2, 3, 4, 5], contig: false,
+        shareText: "storage #1（零拷贝共享）", order: "0 → 3 → 1 → 4 → 2 → 5",
+        orderNote: "跳跃访问 → 非连续",
+        caption: "转置只交换 shape 与 stride，不搬动底层存储；逻辑行主序与物理存储顺序由此分离。"
+      },
+      contig: {
+        name: "C", title: "逻辑视图 C = T.contiguous()（view shape [3, 2]）", shape: "[3,2]",
+        rows: 3, cols: 2, stride: [2, 1], offset: 0,
+        storageId: "storage #2", storageLabel: "底层 1D storage #2（新分配拷贝，物理顺序已按逻辑序重写）",
+        storage: [0, 3, 1, 4, 2, 5], used: [0, 1, 2, 3, 4, 5], contig: true,
+        shareText: "storage #2（独立新拷贝）", order: "0 → 1 → 2 → 3 → 4 → 5",
+        orderNote: "逐槽递增 → 恢复标准连续",
+        caption: "转置 + contiguous() 保持逻辑矩阵 C 与 T 逐项相等，但新分配了 storage #2 并把物理顺序改写为 [0,3,1,4,2,5]。"
+      }
+    };
+
+    var tabs = figure.querySelectorAll("[data-storage-mode]");
+    var stepBtn = figure.querySelector("[data-storage-step]");
+    var viewTitle = figure.querySelector("[data-storage-view-title]");
+    var matrixBox = figure.querySelector("[data-storage-matrix]");
+    var stripLabel = figure.querySelector("[data-storage-strip-label]");
+    var stripBox = figure.querySelector("[data-storage-strip]");
+    var orderBox = figure.querySelector("[data-storage-order]");
+    var metaBox = figure.querySelector("[data-storage-meta]");
+    var formulaBox = figure.querySelector("[data-storage-formula]");
+    var captionBox = figure.querySelector("[data-storage-caption]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!matrixBox || !stripBox || !formulaBox) return;
+
+    var curMode = "trans";
+    var curIndex = 1;
+
+    function render() {
+      var m = modes[curMode];
+      var total = m.rows * m.cols;
+      if (curIndex >= total) curIndex = 0;
+      var selR = Math.floor(curIndex / m.cols);
+      var selC = curIndex % m.cols;
+      var selPhys = m.offset + selR * m.stride[0] + selC * m.stride[1];
+      var selVal = m.storage[selPhys];
+
+      setTabs(tabs, "data-storage-mode", curMode);
+      viewTitle.textContent = m.title;
+      matrixBox.className = "learn-matrix learn-matrix-cols-" + m.cols;
+      matrixBox.textContent = "";
+      for (var r = 0; r < m.rows; r++) {
+        for (var c = 0; c < m.cols; c++) {
+          var idx = r * m.cols + c;
+          var phys = m.offset + r * m.stride[0] + c * m.stride[1];
+          var btn = el("button", "learn-matrix-cell learn-tensor-cell" + (idx === curIndex ? " is-highlight" : ""));
+          btn.type = "button";
+          btn.dataset.idx = String(idx);
+          btn.appendChild(el("b", "", m.storage[phys]));
+          btn.appendChild(el("small", "", "(" + r + "," + c + ")"));
+          matrixBox.appendChild(btn);
+        }
+      }
+
+      stripLabel.textContent = m.storageLabel;
+      stripBox.textContent = "";
+      m.storage.forEach(function (val, slotIdx) {
+        var unused = m.used.indexOf(slotIdx) === -1;
+        var cls = "learn-tensor-slot";
+        if (slotIdx === selPhys) cls += " is-highlight";
+        else if (unused) cls += " is-unused";
+        else if (curMode === "contig") cls += " is-part-c";
+        var slot = el("span", cls);
+        slot.appendChild(el("small", "", "槽" + slotIdx));
+        slot.appendChild(el("b", "", val));
+        stripBox.appendChild(slot);
+      });
+
+      orderBox.textContent = "";
+      orderBox.appendChild(document.createTextNode("逻辑行主序读取物理槽："));
+      orderBox.appendChild(el("code", "", m.order));
+      orderBox.appendChild(document.createTextNode("（" + m.orderNote + "）"));
+
+      metaBox.textContent = "";
+      addBadge(metaBox, "view shape: ", m.shape, "");
+      addBadge(metaBox, "stride: ", "(" + m.stride.join(",") + ")", "");
+      addBadge(metaBox, "offset: ", String(m.offset), "");
+      addBadge(metaBox, m.contig ? "标准连续" : "非连续", undefined, m.contig ? "" : "is-warn");
+      addBadge(metaBox, m.shareText, undefined, "");
+
+      formulaBox.textContent =
+        m.name + "[" + selR + ", " + selC + "] → offset(" + m.offset + ") + " +
+        selR + "×" + m.stride[0] + " + " + selC + "×" + m.stride[1] +
+        " = " + m.storageId + "[" + selPhys + "]（值为 " + selVal + "）";
+      captionBox.textContent = m.caption;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var nextMode = tab.getAttribute("data-storage-mode");
+        if (!modes[nextMode]) return;
+        curMode = nextMode;
+        curIndex = (curMode === "trans" || curMode === "contig") ? 1 : 0;
+        render();
+      });
+    });
+    matrixBox.addEventListener("click", function (ev) {
+      var btn = ev.target.closest("button[data-idx]");
+      if (!btn) return;
+      curIndex = Number(btn.dataset.idx);
+      render();
+    });
+    if (stepBtn) {
+      stepBtn.addEventListener("click", function () {
+        var m = modes[curMode];
+        curIndex = (curIndex + 1) % (m.rows * m.cols);
+        render();
+      });
+    }
+    render();
+  });
+
+  document.querySelectorAll('[data-tensor-diagram="heads"]').forEach(function (figure) {
+    var rawStorage = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    var contigStorage = [0, 1, 4, 5, 8, 9, 2, 3, 6, 7, 10, 11];
+    var steps = {
+      input: {
+        shape: "[1,3,4]", stride: "(12,4,1)", contig: true,
+        storage: rawStorage, storageLabel: "底层 1D storage #1（12 槽 · 原始输入）",
+        share: "storage #1（原始块）",
+        note: "每个 token 有 4 个特征：前两列（蓝）归 Head 0，后两列（橙）归 Head 1。",
+        panels: [{ title: "输入 X（S=3 × D=4）", cols: 4, sub: "每行 1 个 token", vals: rawStorage }]
+      },
+      bsnd: {
+        shape: "[1,3,2,2]", stride: "(12,4,2,1)", contig: true,
+        storage: rawStorage, storageLabel: "底层 1D storage #1（12 槽 · 零拷贝共享）",
+        share: "storage #1（零拷贝）",
+        note: "x.reshape(1, 3, 2, 2)：仅把末轴 4 拆成 H=2、d=2，元素逻辑顺序和物理顺序不变。",
+        panels: [
+          { title: "token 0（H=2 × d=2）", cols: 2, sub: "行0=H0 · 行1=H1", vals: [0, 1, 2, 3] },
+          { title: "token 1（H=2 × d=2）", cols: 2, sub: "行0=H0 · 行1=H1", vals: [4, 5, 6, 7] },
+          { title: "token 2（H=2 × d=2）", cols: 2, sub: "行0=H0 · 行1=H1", vals: [8, 9, 10, 11] }
+        ]
+      },
+      bnsd: {
+        shape: "[1,2,3,2]", stride: "(12,2,4,1)", contig: false,
+        storage: rawStorage, storageLabel: "底层 1D storage #1（12 槽 · 仍与输入共享）",
+        share: "storage #1（零拷贝）",
+        note: "permute(0, 2, 1, 3)：Head 0 全蓝、Head 1 全橙，逻辑正确；因未搬动存储，stride 变为 (12,2,4,1) 非连续。",
+        panels: [
+          { title: "Head 0（3×2）", cols: 2, sub: "token 0/1/2 · 全蓝", vals: [0, 1, 4, 5, 8, 9] },
+          { title: "Head 1（3×2）", cols: 2, sub: "token 0/1/2 · 全橙", vals: [2, 3, 6, 7, 10, 11] }
+        ]
+      },
+      contig: {
+        shape: "[1,2,3,2]", stride: "(12,6,2,1)", contig: true,
+        storage: contigStorage, storageLabel: "底层 1D storage #2（新分配拷贝 · 蓝块与橙块各自紧邻）",
+        share: "storage #2（独立新拷贝）",
+        note: "heads.contiguous()：逻辑视图与 BNSD 完全一致，但物理存储已按头重排为先 6 个蓝槽、再 6 个橙槽。",
+        panels: [
+          { title: "Head 0（3×2）", cols: 2, sub: "物理槽 0~5 · 连续", vals: [0, 1, 4, 5, 8, 9] },
+          { title: "Head 1（3×2）", cols: 2, sub: "物理槽 6~11 · 连续", vals: [2, 3, 6, 7, 10, 11] }
+        ]
+      },
+      wrong: {
+        shape: "[1,2,3,2]", stride: "(12,6,2,1)", contig: true, error: true,
+        storage: rawStorage, storageLabel: "底层 1D storage #1（直接按顺序硬切，未换轴）",
+        share: "storage #1（零拷贝但语义错）",
+        note: "错误写法 x.reshape(1, 2, 3, 2)：shape 合法且连续，但 Head 0 混入了蓝橙两类特征——shape 对 ≠ 元素对！",
+        panels: [
+          { title: "错误的“Head 0”（3×2）", cols: 2, sub: "蓝橙混杂 · 跨头串味", vals: [0, 1, 2, 3, 4, 5] },
+          { title: "错误的“Head 1”（3×2）", cols: 2, sub: "蓝橙混杂 · 跨头串味", vals: [6, 7, 8, 9, 10, 11] }
+        ]
+      }
+    };
+
+    var tabs = figure.querySelectorAll("[data-heads-step]");
+    var viewBox = figure.querySelector("[data-heads-view]");
+    var stripLabel = figure.querySelector("[data-heads-storage-label]");
+    var stripBox = figure.querySelector("[data-heads-storage]");
+    var metaBox = figure.querySelector("[data-heads-meta]");
+    var noteBox = figure.querySelector("[data-heads-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!viewBox || !stripBox || !noteBox) return;
+
+    function colorOf(v) { return (v % 4) < 2 ? "is-part-a" : "is-part-b"; }
+
+    function render(stepKey) {
+      var st = steps[stepKey];
+      setTabs(tabs, "data-heads-step", stepKey);
+      viewBox.textContent = "";
+      var pair = el("div", "learn-tensor-pair");
+      st.panels.forEach(function (p) {
+        var item = el("div", "learn-math-item");
+        item.appendChild(el("strong", "", p.title));
+        var mat = el("div", "learn-matrix learn-matrix-cols-" + p.cols);
+        p.vals.forEach(function (v) { mat.appendChild(el("span", "learn-matrix-cell " + colorOf(v), v)); });
+        item.appendChild(mat);
+        item.appendChild(el("small", "", p.sub));
+        pair.appendChild(item);
+      });
+      viewBox.appendChild(pair);
+
+      stripLabel.textContent = st.storageLabel;
+      stripBox.textContent = "";
+      st.storage.forEach(function (v, idx) {
+        var slot = el("span", "learn-tensor-slot " + colorOf(v));
+        slot.appendChild(el("small", "", idx));
+        slot.appendChild(el("b", "", v));
+        stripBox.appendChild(slot);
+      });
+
+      metaBox.textContent = "";
+      addBadge(metaBox, "view shape: ", st.shape, "");
+      addBadge(metaBox, "stride: ", st.stride, "");
+      addBadge(metaBox, st.contig ? "标准连续" : "非连续", undefined, st.contig ? "" : "is-warn");
+      addBadge(metaBox, st.share, undefined, st.error ? "is-err" : "");
+      if (st.error) addBadge(metaBox, "元素错位！", undefined, "is-err");
+      noteBox.textContent = st.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var key = tab.getAttribute("data-heads-step");
+        if (steps[key]) render(key);
+      });
+    });
+    render("bnsd");
+  });
+
+  document.querySelectorAll('[data-tensor-diagram="ops"]').forEach(function (figure) {
+    var tabs = figure.querySelectorAll("[data-op-tab]");
+    var panels = figure.querySelectorAll("[data-op-panel]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !panels.length) return;
+    function activate(key) {
+      setTabs(tabs, "data-op-tab", key);
+      panels.forEach(function (p) { p.hidden = p.getAttribute("data-op-panel") !== key; });
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (tab) { tab.addEventListener("click", function () { activate(tab.getAttribute("data-op-tab")); }); });
+    activate("qkv");
+  });
+
+  /* =========================================================
+     3. 概率基础：后处理采样实验室 / 投机解码拒绝采样
+     ========================================================= */
+  document.querySelectorAll('[data-prob-diagram="sampling"]').forEach(function (figure) {
+    var presets = {
+      balanced: [
+        { tok: "的", z: 3.2 }, { tok: "模型", z: 2.6 }, { tok: "系统", z: 2.0 },
+        { tok: "张量", z: 1.3 }, { tok: "算子", z: 0.4 }, { tok: "苹果", z: -0.8 }
+      ],
+      sharp: [
+        { tok: "的", z: 5.4 }, { tok: "模型", z: 2.3 }, { tok: "系统", z: 1.5 },
+        { tok: "张量", z: 0.8 }, { tok: "算子", z: 0.1 }, { tok: "苹果", z: -1.2 }
+      ],
+      flat: [
+        { tok: "的", z: 2.2 }, { tok: "模型", z: 2.0 }, { tok: "系统", z: 1.85 },
+        { tok: "张量", z: 1.65 }, { tok: "算子", z: 1.4 }, { tok: "苹果", z: 0.9 }
+      ]
+    };
+
+    var presetBtns = figure.querySelectorAll("[data-prob-preset]");
+    var tempBtns = figure.querySelectorAll("[data-prob-temp]");
+    var topkBtns = figure.querySelectorAll("[data-prob-topk]");
+    var toppBtns = figure.querySelectorAll("[data-prob-topp]");
+    var minpBtns = figure.querySelectorAll("[data-prob-minp]");
+    var repBtn = figure.querySelector("[data-prob-rep]");
+    var barsBox = figure.querySelector("[data-prob-bars]");
+    var metaBox = figure.querySelector("[data-prob-meta]");
+    var noteBox = figure.querySelector("[data-prob-note]");
+    if (!barsBox || !metaBox) return;
+
+    figure.querySelectorAll(".learn-math-control, .learn-prob-controls").forEach(function (c) { c.hidden = false; });
+
+    var state = { preset: "balanced", temp: 1.0, topk: 0, topp: 1.0, minp: 0, rep: false };
+
+    function render() {
+      presetBtns.forEach(function (b) { b.classList.toggle("is-active", b.getAttribute("data-prob-preset") === state.preset); });
+      tempBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-prob-temp")) === state.temp); });
+      topkBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-prob-topk")) === state.topk); });
+      toppBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-prob-topp")) === state.topp); });
+      minpBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-prob-minp")) === state.minp); });
+      if (repBtn) {
+        repBtn.classList.toggle("is-active", state.rep);
+        repBtn.setAttribute("aria-pressed", state.rep ? "true" : "false");
+      }
+
+      // 1. 重复惩罚（在 logits 阶段施加于 "的"）
+      var items = presets[state.preset].map(function (it, idx) {
+        var penalized = state.rep && idx === 0;
+        var zAdj = penalized ? (it.z > 0 ? it.z / 1.5 : it.z * 1.5) : it.z;
+        return { tok: it.tok, z: zAdj, penalized: penalized };
+      });
+      items.sort(function (a, b) { return b.z - a.z; });
+
+      var probs, kept, reasons;
+      if (state.temp === 0) {
+        probs = items.map(function (_, i) { return i === 0 ? 1.0 : 0.0; });
+        kept = items.map(function (_, i) { return i === 0; });
+        reasons = items.map(function (_, i) { return i === 0 ? "贪心选中" : "贪心丢弃"; });
+      } else {
+        var m = items[0].z;
+        var exps = items.map(function (it) { return Math.exp((it.z - m) / state.temp); });
+        var sumE = exps.reduce(function (a, b) { return a + b; }, 0);
+        probs = exps.map(function (e) { return e / sumE; });
+        kept = items.map(function () { return true; });
+        reasons = items.map(function () { return "保留"; });
+
+        if (state.topk > 0) {
+          for (var i = state.topk; i < items.length; i++) {
+            kept[i] = false;
+            reasons[i] = "Top-k 截断";
+          }
+        }
+        if (state.topp < 1.0) {
+          var cum = 0;
+          for (var j = 0; j < items.length; j++) {
+            if (!kept[j]) continue;
+            if (j > 0 && cum >= state.topp) {
+              kept[j] = false;
+              reasons[j] = "Top-p 截断";
+            } else {
+              cum += probs[j];
+            }
+          }
+        }
+        if (state.minp > 0) {
+          var pMax = probs[0];
+          var thr = state.minp * pMax;
+          for (var k = 1; k < items.length; k++) {
+            if (kept[k] && probs[k] < thr) {
+              kept[k] = false;
+              reasons[k] = "Min-p 截断";
+            }
+          }
+        }
+      }
+
+      var keptMass = 0;
+      for (var t = 0; t < items.length; t++) if (kept[t]) keptMass += probs[t];
+      var finalProbs = items.map(function (_, idx) { return kept[idx] ? (probs[idx] / (keptMass || 1)) : 0; });
+
+      var entropy = 0;
+      var keptCount = 0;
+      finalProbs.forEach(function (fp, idx) {
+        if (kept[idx]) keptCount++;
+        if (fp > 1e-12) entropy -= fp * Math.log(fp);
+      });
+      var ppl = Math.exp(entropy);
+
+      barsBox.textContent = "";
+      items.forEach(function (it, idx) {
+        var row = el("div", "learn-prob-row" + (kept[idx] ? "" : " is-cut"));
+        var tokSpan = el("span", "learn-prob-tok");
+        tokSpan.appendChild(el("b", "", it.tok));
+        tokSpan.appendChild(el("small", "", "z=" + it.z.toFixed(1)));
+        row.appendChild(tokSpan);
+
+        var track = el("span", "learn-prob-track");
+        var fillCls = "learn-prob-fill " + (!kept[idx] ? "is-unused-fill" : (it.penalized ? "is-part-b" : "is-part-a"));
+        var fill = el("span", fillCls);
+        fill.style.width = (finalProbs[idx] * 100).toFixed(1) + "%";
+        track.appendChild(fill);
+        row.appendChild(track);
+
+        row.appendChild(el("span", "learn-prob-val", (finalProbs[idx] * 100).toFixed(1) + "%"));
+        row.appendChild(el("span", "learn-prob-tag", reasons[idx]));
+        barsBox.appendChild(row);
+      });
+
+      metaBox.textContent = "";
+      addBadge(metaBox, "有效候选: ", keptCount + " / " + items.length, "");
+      addBadge(metaBox, "最高概率 p_max: ", (finalProbs[0] * 100).toFixed(1) + "%", "");
+      addBadge(metaBox, "截断前保留质量: ", (keptMass * 100).toFixed(1) + "%", keptMass < 0.999 ? "is-warn" : "");
+      addBadge(metaBox, "等效困惑度 exp(H): ", ppl.toFixed(2), "");
+
+      if (state.temp === 0) {
+        noteBox.textContent = "τ = 0 走贪心（argmax）路径：100% 选中最高分候选「" + items[0].tok + "」，等效困惑度退化为 1.00。";
+      } else {
+        var parts = ["τ = " + state.temp];
+        if (state.rep) parts.push("对“的”施加 1.5× 重复惩罚（排名可能下移）");
+        if (state.topk > 0) parts.push("Top-k=" + state.topk);
+        if (state.topp < 1) parts.push("Top-p=" + state.topp);
+        if (state.minp > 0) parts.push("Min-p=" + state.minp + " (阈值=" + (state.minp * probs[0] * 100).toFixed(1) + "%)");
+        noteBox.textContent = "当前管线：" + parts.join(" · ") + " → 重归一化后保留 " + keptCount + " 个候选。";
+      }
+    }
+
+    presetBtns.forEach(function (b) { b.addEventListener("click", function () { state.preset = b.getAttribute("data-prob-preset"); render(); }); });
+    tempBtns.forEach(function (b) { b.addEventListener("click", function () { state.temp = Number(b.getAttribute("data-prob-temp")); render(); }); });
+    topkBtns.forEach(function (b) { b.addEventListener("click", function () { state.topk = Number(b.getAttribute("data-prob-topk")); render(); }); });
+    toppBtns.forEach(function (b) { b.addEventListener("click", function () { state.topp = Number(b.getAttribute("data-prob-topp")); render(); }); });
+    minpBtns.forEach(function (b) { b.addEventListener("click", function () { state.minp = Number(b.getAttribute("data-prob-minp")); render(); }); });
+    if (repBtn) repBtn.addEventListener("click", function () { state.rep = !state.rep; render(); });
+    render();
+  });
+
+  document.querySelectorAll('[data-prob-diagram="speculative"]').forEach(function (figure) {
+    var tokens = [
+      { tok: "推理", p: 0.45, q: 0.30, r: 0.60 },
+      { tok: "加速", p: 0.20, q: 0.40, r: 0.00 },
+      { tok: "矩阵", p: 0.20, q: 0.15, r: 0.20 },
+      { tok: "带宽", p: 0.10, q: 0.05, r: 0.20 },
+      { tok: "苹果", p: 0.05, q: 0.10, r: 0.00 }
+    ];
+    var tabs = figure.querySelectorAll("[data-spec-tok]");
+    var cols = figure.querySelectorAll("[data-spec-col]");
+    var metaBox = figure.querySelector("[data-spec-meta]");
+    var noteBox = figure.querySelector("[data-spec-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !metaBox) return;
+
+    function select(idx) {
+      var t = tokens[idx];
+      setTabs(tabs, "data-spec-tok", String(idx));
+      cols.forEach(function (c) { c.classList.toggle("is-selected", Number(c.getAttribute("data-spec-col")) === idx); });
+      var acc = Math.min(1.0, t.p / t.q);
+      var rej = 1.0 - acc;
+      metaBox.textContent = "";
+      addBadge(metaBox, 'Target p("' + t.tok + '"): ', t.p.toFixed(2), "");
+      addBadge(metaBox, 'Draft q("' + t.tok + '"): ', t.q.toFixed(2), "");
+      addBadge(metaBox, "接受概率 min(1, p/q): ", (acc * 100).toFixed(1) + "%", rej > 0 ? "is-warn" : "");
+      addBadge(metaBox, "拒绝转残差重采样: ", (rej * 100).toFixed(1) + "%", "");
+      if (rej === 0) {
+        noteBox.textContent = "Draft 对「" + t.tok + "」比大模型更保守（q=" + t.q.toFixed(2) + " ≤ p=" + t.p.toFixed(2) + "）：直接 100% 接受，零浪费！";
+      } else {
+        noteBox.textContent = "Draft 对「" + t.tok + "」过于乐观（q=" + t.q.toFixed(2) + " > p=" + t.p.toFixed(2) + "）：以 p/q = " + (acc * 100).toFixed(0) + "% 概率接受；若拒绝，则从残差分布（推理 60% / 矩阵 20% / 带宽 20%）补抽一个 token。";
+      }
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { select(Number(btn.getAttribute("data-spec-tok"))); }); });
+    cols.forEach(function (col) { col.addEventListener("click", function () { select(Number(col.getAttribute("data-spec-col"))); }); });
+    select(1);
+  });
+
+  /* =========================================================
+     4. 数值格式：位宽布局 / 量化映射 / W-A-C 方案对照
+     ========================================================= */
+  document.querySelectorAll('[data-num-diagram="bits"]').forEach(function (figure) {
+    var fmts = {
+      fp32: { w: "32 bit (4 B)", layout: "1S + 8E + 23M", max: "≈ 3.40 × 10³⁸", role: "累加器 / Norm / Softmax", cells: [["S", 1, "is-part-d"], ["E", 8, "is-part-a"], ["M", 12, "is-part-b", "23M (示意12格)"]], note: "FP32 兼具超大动态范围与约 7 位十进制精度，是矩阵乘内部累加与数值稳定计算的黄金基准。" },
+      fp16: { w: "16 bit (2 B)", layout: "1S + 5E + 10M", max: "65504", role: "半精度权重/激活（防溢出）", cells: [["S", 1, "is-part-d"], ["E", 5, "is-part-a"], ["M", 10, "is-part-b"]], note: "FP16 尾数比 BF16 更细（10 位），但指数只有 5 位：激活或点积超过 65504 就会直接溢出为 Inf。" },
+      bf16: { w: "16 bit (2 B)", layout: "1S + 8E + 7M", max: "≈ 3.39 × 10³⁸", role: "主流权重与激活存储", cells: [["S", 1, "is-part-d"], ["E", 8, "is-part-a"], ["M", 7, "is-part-b"]], note: "BF16 与 FP32 拥有相同的 8 位指数，因此几乎不会溢出；代价是尾数缩减到 7 位（约 2~3 位有效十进制数字）。" },
+      fp8e4m3: { w: "8 bit (1 B)", layout: "1S + 4E + 3M", max: "448", role: "前向推理权重/激活/KV", cells: [["S", 1, "is-part-d"], ["E", 4, "is-part-a"], ["M", 3, "is-part-b"]], note: "FP8 E4M3 把更多比特留给尾数，相对精度优于 E5M2，搭配外置 per-tensor/per-group scale 是当前 FP8 推理主力。" },
+      fp8e5m2: { w: "8 bit (1 B)", layout: "1S + 5E + 2M", max: "57344", role: "大动态范围张量 / 梯度", cells: [["S", 1, "is-part-d"], ["E", 5, "is-part-a"], ["M", 2, "is-part-b"]], note: "FP8 E5M2 指数位与 FP16 相同、动态范围很大，但尾数仅 2 位，相邻可表示数步长较粗。" },
+      int8: { w: "8 bit (1 B)", layout: "8 bit 定点整数", max: "[-128, 127]", role: "W8A8 / KV8 线性量化", cells: [["I", 8, "is-part-c"]], note: "INT8 没有指数位，256 个刻度等距分布；必须配合外置浮点 scale 才能表示小数或大数。" },
+      int4: { w: "4 bit (0.5 B)", layout: "4 bit 定点整数", max: "仅 16 个刻度", role: "W4A16 / W4A8 极致权重压缩", cells: [["I", 4, "is-part-c"]], note: "INT4 只有 16 个离散值（2 个数打包进 1 字节），几乎必须采用 Per-Group（如每 128 元素一组 scale）才能保住精度。" }
+    };
+    var tabs = figure.querySelectorAll("[data-bit-fmt]");
+    var strip = figure.querySelector("[data-bit-strip]");
+    var meta = figure.querySelector("[data-bit-meta]");
+    var note = figure.querySelector("[data-bit-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !strip) return;
+
+    function render(key) {
+      var f = fmts[key];
+      setTabs(tabs, "data-bit-fmt", key);
+      strip.setAttribute("aria-label", key.toUpperCase() + " 比特位分布");
+      strip.textContent = "";
+      f.cells.forEach(function (seg) {
+        for (var i = 0; i < seg[1]; i++) {
+          strip.appendChild(el("span", "learn-bit-cell " + seg[2], seg[0]));
+        }
+        if (seg[3]) strip.appendChild(el("span", "learn-tensor-badge", seg[3]));
+      });
+      meta.textContent = "";
+      addBadge(meta, "位宽: ", f.w, "");
+      addBadge(meta, "构成: ", f.layout, "");
+      addBadge(meta, "最大有限值: ", f.max, "");
+      addBadge(meta, "典型角色: ", f.role, "");
+      note.textContent = f.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { render(btn.getAttribute("data-bit-fmt")); }); });
+    render("bf16");
+  });
+
+  document.querySelectorAll('[data-num-diagram="quant"]').forEach(function (figure) {
+    var modes = {
+      sym_bal: {
+        range: "[-1.20, +1.20]", grid: "INT8 [-127, 127]", scale: "0.00945", zp: "0", util: "100%", warn: false,
+        rows: [
+          ["-1.20", "-127", "-1.200", "0.000"], ["-0.45", "-48", "-0.454", "0.004"],
+          ["0.00", "0", "0.000", "0.000"], ["0.62", "66", "0.624", "0.004"], ["1.20", "127", "1.200", "0.000"]
+        ],
+        note: "对称量化（居中分布）：scale = max(|r|) / 127，zp = 0；整数网格全部用满，且矩阵乘直接满足 r̂₁·r̂₂ = (s₁s₂)·(q₁q₂)，无额外零点交叉项。"
+      },
+      sym_skew: {
+        range: "[0.00, +4.00]", grid: "INT8 [-127, 127]", scale: "0.03150", zp: "0", util: "50% (负半轴闲置)", warn: true,
+        rows: [
+          ["0.00", "0", "0.000", "0.000"], ["0.35", "11", "0.346", "0.004"],
+          ["1.25", "40", "1.260", "0.010"], ["2.70", "86", "2.709", "0.009"], ["4.00", "127", "4.000", "0.000"]
+        ],
+        note: "对称量化遇到全非负偏斜分布（如 ReLU 激活）：强制映射 [-4, +4]，导致 [-127, -1] 一半整数刻度完全浪费，步长被迫放大 2×！"
+      },
+      asym_skew: {
+        range: "[0.00, +4.00]", grid: "UINT8 [0, 255]", scale: "0.01569", zp: "0 (对齐 0.0)", util: "100% (步长缩半)", warn: false,
+        rows: [
+          ["0.00", "0", "0.000", "0.000"], ["0.35", "22", "0.345", "0.005"],
+          ["1.25", "80", "1.255", "0.005"], ["2.70", "172", "2.698", "0.002"], ["4.00", "255", "4.000", "0.000"]
+        ],
+        note: "非对称量化把 [0.0, 4.0] 拉满整段 255 格：scale 从 0.0315 减半到 0.0157，最大误差降一半；代价是矩阵乘展开多出零点交叉修正项。"
+      },
+      outlier: {
+        range: "含离群值 12.0", grid: "INT4 [-7, 7]", scale: "Per-Tensor=1.71 vs Group=0.14", zp: "0", util: "离群值挤压普通值", warn: true,
+        rows: [
+          ["0.15", "0 (塌陷!)", "0.00", "0.150", true], ["0.42", "0 (塌陷!)", "0.00", "0.420", true],
+          ["0.80", "0 (塌陷!)", "0.00", "0.800", true], ["1.00", "1", "1.71", "0.710", true], ["12.0", "7 (离群)", "12.00", "0.000", false]
+        ],
+        note: "INT4 下一个离群值 12.0 会把 Per-Tensor scale 拉到 1.71，导致 [0.15~0.80] 普通值全部塌缩成 0！拆成 Per-Group（每 128 项独立 scale）可隔离离群值。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-q-mode]");
+    var grid = figure.querySelector("[data-q-grid]");
+    var meta = figure.querySelector("[data-q-meta]");
+    var note = figure.querySelector("[data-q-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !grid) return;
+
+    function render(key) {
+      var m = modes[key];
+      setTabs(tabs, "data-q-mode", key);
+      grid.textContent = "";
+      m.rows.forEach(function (r) {
+        var card = el("div", "learn-quant-card" + (r[4] ? " is-err-card" : ""));
+        card.appendChild(el("small", "", "原浮点 r"));
+        card.appendChild(el("b", "", r[0]));
+        card.appendChild(el("span", "learn-quant-arrow", "↓ 量化"));
+        card.appendChild(el("code", r[4] ? "is-err-text" : "is-part-c", "q = " + r[1]));
+        card.appendChild(el("span", "learn-quant-arrow", "↓ 反量化"));
+        card.appendChild(el("small", "", "r̂ = " + r[2]));
+        card.appendChild(el("em", "dim", "误差 " + r[3]));
+        grid.appendChild(card);
+      });
+      meta.textContent = "";
+      addBadge(meta, "原始区间: ", m.range, "");
+      addBadge(meta, "目标网格: ", m.grid, "");
+      addBadge(meta, "scale: ", m.scale, "");
+      addBadge(meta, "zero_point: ", m.zp, "");
+      addBadge(meta, "状态: ", m.util, m.warn ? "is-warn" : "");
+      note.textContent = m.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { render(btn.getAttribute("data-q-mode")); }); });
+    render("sym_bal");
+  });
+
+  document.querySelectorAll('[data-num-diagram="schemes"]').forEach(function (figure) {
+    var schemes = {
+      w16a16: {
+        boxes: [["W · 权重存储", "BF16 / FP16", "2 B / 元素（基线）", "is-part-a"], ["A · 激活输入", "BF16 / FP16", "2 B / 元素（基线）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "2 B / 元素（基线）", "is-part-c"], ["计算与累加器", "16-bit 矩阵单元", "FP32 累加 → 输出 BF16", "is-part-d"]],
+        badges: [["权重显存: ", "1.0×"], ["KV 显存: ", "1.0×"], ["Prefill 算力: ", "基线"], ["Decode 带宽: ", "基线"]],
+        note: "W16A16（BF16 基线）：精度最稳、无需校准，但 70B 模型光权重就需要 ~140 GB 显存，Decode 阶段 HBM 带宽压力最大。"
+      },
+      w4a16: {
+        boxes: [["W · 权重存储", "INT4 (+Group Scale)", "0.5 B / 元素（省 ~4× 权重显存）", "is-part-a"], ["A · 激活输入", "BF16 / FP16", "保持 16-bit（不量化激活）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "默认保持 16-bit", "is-part-c"], ["计算与累加器", "片上反量化→16-bit GEMM", "INT4 读入片上解包为 FP16/BF16 计算", "is-part-d"]],
+        badges: [["权重显存: ", "~0.28×"], ["KV 显存: ", "1.0×"], ["Prefill 算力: ", "持平/略降"], ["Decode 带宽: ", "权重读取降 ~4×（极高收益）"]],
+        note: "W4A16（如 AWQ / GPTQ）：专为显存紧张与低并发 Decode 设计——减少 HBM 权重搬运近 4 倍，但 Prefill 计算单元仍是 16-bit。"
+      },
+      w8a8: {
+        boxes: [["W · 权重存储", "INT8 / FP8", "1 B / 元素（省 ~2× 权重显存）", "is-part-a"], ["A · 激活输入", "INT8 / FP8", "1 B / 元素（动态/静态量化）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "默认保持 16-bit", "is-part-c"], ["计算与累加器", "8-bit Tensor/Cube", "直接 8-bit 矩阵乘 · INT32/FP32 累加", "is-part-d"]],
+        badges: [["权重显存: ", "~0.5×"], ["KV 显存: ", "1.0×"], ["Prefill 算力: ", "理论翻倍（高收益）"], ["Decode 带宽: ", "权重读取减半"]],
+        note: "W8A8（FP8 或 INT8）：权重与激活直入 8-bit 矩阵计算单元，Prefill 算力与 Decode 权重带宽双双受益，是大吞吐线上服务主力。"
+      },
+      w8a8c8: {
+        boxes: [["W · 权重存储", "INT8 / FP8", "1 B / 元素（省 ~2× 权重显存）", "is-part-a"], ["A · 激活输入", "INT8 / FP8", "1 B / 元素（动态/静态量化）", "is-part-b"], ["C · KV Cache", "INT8 / FP8", "1 B / 元素（省 ~2× KV 显存）", "is-part-c"], ["计算与累加器", "8-bit 矩阵单元 + KV8 Attn", "INT32 / FP32 累加 → 反量化输出 BF16", "is-part-d"]],
+        badges: [["权重显存: ", "~0.5×"], ["KV 显存: ", "~0.5×（并发翻倍）"], ["Prefill 算力: ", "高收益"], ["Decode 带宽: ", "权重 + KV 双降"]],
+        note: "W8A8C8：权重、激活与 KV Cache 全走 8-bit；长上下文高并发场景同时缓解算力、权重带宽与 KV 容量三类压力。"
+      },
+      w4a8: {
+        boxes: [["W · 权重存储", "INT4 / FP4", "0.5 B / 元素（极致压缩权重）", "is-part-a"], ["A · 激活输入", "FP8 / INT8", "1 B / 元素", "is-part-b"], ["C · KV Cache", "FP8 / BF16", "可独立选配 C8 或 C16", "is-part-c"], ["计算与累加器", "片上反量化→8-bit 矩阵单元", "4-bit 解包至 8-bit 再跑高吞吐 8-bit GEMM", "is-part-d"]],
+        badges: [["权重显存: ", "~0.28×"], ["KV 显存: ", "按需配 C8/C16"], ["Prefill 算力: ", "8-bit 高算力"], ["Decode 带宽: ", "权重读取降 ~4×"]],
+        note: "W4A8：兼顾 W4A16 的极致权重压缩与 W8A8 的 8-bit 矩阵算力，适合超大参数模型的高并发部署。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-sch-key]");
+    var flow = figure.querySelector("[data-sch-flow]");
+    var meta = figure.querySelector("[data-sch-meta]");
+    var note = figure.querySelector("[data-sch-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !flow) return;
+
+    function render(key) {
+      var s = schemes[key];
+      setTabs(tabs, "data-sch-key", key);
+      flow.textContent = "";
+      s.boxes.forEach(function (b) {
+        var box = el("div", "learn-scheme-box " + b[3]);
+        box.appendChild(el("small", "", b[0]));
+        box.appendChild(el("strong", "", b[1]));
+        box.appendChild(el("span", "", b[2]));
+        flow.appendChild(box);
+      });
+      meta.textContent = "";
+      s.badges.forEach(function (bg) { addBadge(meta, bg[0], bg[1], ""); });
+      note.textContent = s.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { render(btn.getAttribute("data-sch-key")); }); });
+    render("w8a8c8");
+  });
+
+  /* =========================================================
+     5. 硬件基础：推理流水线协同 / 存储层级与芯片架构
+     ========================================================= */
+  document.querySelectorAll('[data-hw-diagram="pipeline"]').forEach(function (figure) {
+    var stages = {
+      load: {
+        states: { ssd: ["is-hot-node", "顺序读百 GB safetensors 权重"], dram: ["is-active-node", "页缓存与锁页中转缓冲"], cpu: ["is-active-node", "解析权重元数据与切分"], link: ["is-hot-node", "PCIe 通道向各卡 H2D 灌入"], hbm: ["is-active-node", "接收并常驻模型权重"], core: ["is-idle", "等待权重加载完成"] },
+        badges: [["主瓶颈: ", "SSD 读速 & PCIe H2D 带宽", "is-warn"], ["核心指标: ", "服务冷启动 / 扩容耗时", ""], ["常见优化: ", "safetensors / 并发加载 / 本地 NVMe", ""]],
+        note: "冷启动阶段：140 GB BF16 权重必须从 SSD 经 DRAM 与 PCIe 灌进多卡 HBM，磁盘顺序读与 PCIe 带宽决定启动时间。"
+      },
+      sched: {
+        states: { ssd: ["is-idle", "仅持久化缓存命中时介入"], dram: ["is-active-node", "保存请求队列、词表与元数据"], cpu: ["is-hot-node", "Tokenizer / 批调度 / 块表 / 下发"], link: ["is-active-node", "PCIe 下发小块元信息与命令"], hbm: ["is-idle", "等待新一批计算任务"], core: ["is-idle", "若 CPU 慢于设备会出现空转气泡"] },
+        badges: [["主瓶颈: ", "CPU 单核调度与 Python 开销", "is-warn"], ["核心指标: ", "GPU/NPU 空转气泡占比", ""], ["常见优化: ", "CUDA/ACL Graph · 异步调度 · 零拷贝", ""]],
+        note: "调度与前后处理阶段：CPU 负责分词、Continuous Batching 组批和 PagedAttention 块表更新；小模型高 QPS 下极易变成 CPU-bound。"
+      },
+      prefill: {
+        states: { ssd: ["is-idle", "空闲（Prefix 缓存未命中时）"], dram: ["is-idle", "仅异步接收新请求"], cpu: ["is-active-node", "异步准备下一批调度"], link: ["is-active-node", "多卡 TP 通过 NVLink/HCCS 同步"], hbm: ["is-active-node", "读一次权重服务整批数百~数千 token"], core: ["is-hot-node", "Tensor Core / Cube 满载计算 GEMM"] },
+        badges: [["主瓶颈: ", "矩阵计算算力（Compute-bound）", "is-warn"], ["核心指标: ", "TTFT（首 token 延迟）", ""], ["常见优化: ", "FP8/W8A8 · FlashAttention · Chunked Prefill", ""]],
+        note: "Prefill 阶段：一次输入数百到数千个 token（M 很大），同一份权重高度复用，算术强度跨过 Roofline 拐点，矩阵计算单元吃满。"
+      },
+      decode: {
+        states: { ssd: ["is-idle", "超长上下文三级 KV 卸载兜底"], dram: ["is-active-node", "二级 KV 卸载池 · 锁页缓冲"], cpu: ["is-active-node", "调度 · 块表 · 异步下发"], link: ["is-active-node", "KV 换入换出 · TP AllReduce"], hbm: ["is-hot-node", "每步搬运全部权重 + 历史 KV"], core: ["is-active-node", "Tensor/Cube 算力难以吃满"] },
+        badges: [["主瓶颈: ", "HBM 显存带宽 / 容量", "is-warn"], ["核心指标: ", "TPOT（逐 token 延迟）", ""], ["常见优化: ", "合批 / 量化 / Paged KV / 投机解码", ""]],
+        note: "Decode 每步只新生成 1 个 token，却要把整套权重和全部历史 KV 从 HBM 搬进片上；显存吃紧时还需经 PCIe 向 DRAM/SSD 卸载 KV Cache。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-hw-stage]");
+    var nodes = figure.querySelectorAll("[data-hw-node]");
+    var meta = figure.querySelector("[data-hw-meta]");
+    var note = figure.querySelector("[data-hw-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !nodes.length) return;
+
+    function render(key) {
+      var st = stages[key];
+      setTabs(tabs, "data-hw-stage", key);
+      nodes.forEach(function (n) {
+        var id = n.getAttribute("data-hw-node");
+        var info = st.states[id];
+        n.classList.remove("is-active-node", "is-hot-node", "is-idle");
+        n.classList.add(info[0]);
+        var sp = n.querySelector("span");
+        if (sp) sp.textContent = info[1];
+      });
+      meta.textContent = "";
+      st.badges.forEach(function (b) { addBadge(meta, b[0], b[1], b[2]); });
+      note.textContent = st.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { render(btn.getAttribute("data-hw-stage")); }); });
+    render("decode");
+  });
+
+  document.querySelectorAll('[data-hw-diagram="hierarchy"]').forEach(function (figure) {
+    var tabs = figure.querySelectorAll("[data-hier-tab]");
+    var panels = figure.querySelectorAll("[data-hier-panel]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !panels.length) return;
+    function activate(key) {
+      setTabs(tabs, "data-hier-tab", key);
+      panels.forEach(function (p) { p.hidden = p.getAttribute("data-hier-panel") !== key; });
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { activate(btn.getAttribute("data-hier-tab")); }); });
+    activate("pyramid");
+  });
+
+  /* =========================================================
+     6. 推理软件栈：双生态地图 / GPU 编程层级与 SIMT-SIMD / 执行模式时间轴
+     ========================================================= */
+  document.querySelectorAll('[data-stack-diagram="ecosystem"]').forEach(function (figure) {
+    var envs = {
+      cuda: [
+        { title: "1. 模型定义与资源", sub: "Safetensors 权重 · config.json · Tokenizer", cls: "is-part-d",
+          kv: [["核心内容", "模型结构定义、权重分片（BF16/FP8/INT4）、词表与 Chat Template"],
+               ["核心职责", "提供模型数学拓扑、量化 scale 元数据与分词规则，不含设备执行逻辑"],
+               ["向下交付", "模型配置对象 + 权重文件映射（供推理框架并行切分加载）"],
+               ["典型故障", "权重文件残缺、config 字段与框架版本不兼容、Tokenizer 特殊 token 错配"]] },
+        { title: "2. 推理框架与引擎（NVIDIA）", sub: "vLLM / SGLang / TensorRT-LLM · 调度 · KV 管理", cls: "is-part-a",
+          kv: [["代表组件", "vLLM / SGLang / TensorRT-LLM"],
+               ["核心职责", "请求接入、Continuous Batching 调度、PagedAttention 块表管理、多卡并行编排与采样"],
+               ["向下交付", "本轮组批后的输入张量、序列长度、KV 块表与并行通信调用"],
+               ["典型故障", "KV Cache 块池耗尽触发抢占、批调度排队抖动、长上下文 OOM"]] },
+        { title: "3. 模型执行与适配", sub: "PyTorch ATen · Dispatcher · torch.compile", cls: "is-part-a",
+          kv: [["代表组件", "PyTorch（ATen 张量库 + Dispatcher + TorchDynamo/Inductor）"],
+               ["核心职责", "按 device / dtype / stride / 量化方案分派算子；管理缓存显存分配器与图编译"],
+               ["向下交付", "标准/自定义算子调用、Triton 融合 Kernel 与 Stream 异步入队命令"],
+               ["典型故障", "shape/stride 不兼容报错、Graph Break 导致编译回退、跨流复用覆写"]] },
+        { title: "4. 硬件使能（NVIDIA CUDA 四大件）", sub: "CUDA Runtime · cuBLAS/FlashAttn · Triton · NCCL", cls: "is-part-b",
+          kv: [["运行时 Runtime", "CUDA Runtime (cudart)：显存分配、Stream 队列、Event 同步、CUDA Graph"],
+               ["算子与通信库", "cuBLAS / cuDNN / FlashAttention / FlashInfer · 集合通信 NCCL"],
+               ["编译器与 DSL", "NVCC / NVRTC / Triton（把计算描述编译成 PTX/SASS 机器码）"],
+               ["典型故障信号", "CUDA version mismatch、undefined symbol、illegal memory access、NCCL timeout"]] },
+        { title: "5. 操作系统与驱动", sub: "Linux Kernel · nvidia.ko · libcuda.so", cls: "is-part-c",
+          kv: [["代表组件", "Linux（Ubuntu 等）+ NVIDIA Kernel Driver（nvidia.ko / libcuda.so）"],
+               ["核心职责", "进程/主机内存与 PCIe 设备管理、驱动层上下文与硬件队列提交、容器设备透传"],
+               ["向下交付", "通过 PCIe/硬件命令队列驱动 GPU 物理引擎"],
+               ["典型故障", "nvidia-smi 不可见、驱动版本低于 CUDA Runtime 最低要求、容器未挂载设备"]] },
+        { title: "6. 计算硬件（NVIDIA GPU）", sub: "Tensor/CUDA Core · SFU · SRAM · HBM · NVLink", cls: "",
+          kv: [["核心单元", "Tensor Core（矩阵）、CUDA Core（标量/逐元素）、SFU（超越函数）、LD/ST·TMA"],
+               ["存储与互联", "片上 Shared SRAM / L2 · 片外 HBM · 卡间 NVLink / 跨机 InfiniBand"],
+               ["执行特点", "大量 SM 靠 SIMT Warp（32 线程）硬件切换隐藏 HBM 访存延迟"],
+               ["典型瓶颈", "Prefill 卡 Tensor Core 算力；Decode 卡 HBM 显存带宽与容量"]] }
+      ],
+      ascend: [
+        { title: "1. 模型定义与资源", sub: "Safetensors 权重 · config.json · Tokenizer", cls: "is-part-d",
+          kv: [["核心内容", "与生态无关的模型权重、结构配置、Tokenizer 与量化参数"],
+               ["核心职责", "同一份开源模型权重经由推理框架加载并按昇腾算子布局切分/转换"],
+               ["向下交付", "权重分片与量化 scale（供 vLLM-Ascend / MindIE 加载）"],
+               ["典型故障", "权重格式未对齐量化配置、词表与 Chat Template 缺失"]] },
+        { title: "2. 推理框架与引擎（昇腾）", sub: "vLLM-Ascend / MindIE · 调度 · KV 块表", cls: "is-part-a",
+          kv: [["代表组件", "vLLM-Ascend（基于 vLLM 插件机制）/ 昇腾 MindIE"],
+               ["核心职责", "请求批调度、PagedAttention 块表、TND/BNSD 布局组织、ACL Graph 分桶重放"],
+               ["向下交付", "符合昇腾算子契约的打包张量、序列长度元数据与算子选择路径"],
+               ["典型故障", "后端布局（TND vs BNSD）契约不匹配、分桶图元数据未原地刷新"]] },
+        { title: "3. 模型执行与适配", sub: "PyTorch + torch_npu / MindSpore", cls: "is-part-a",
+          kv: [["代表组件", "PyTorch + torch_npu（PTA 插件）/ MindSpore"],
+               ["核心职责", "将 PyTorch Dispatcher 的 NPU 分派路由到昇腾算子、缓存分配器与 ACL Graph 接口"],
+               ["向下交付", "aclnn / ATB 算子调用、图捕获/重放命令与 NPU Stream 入队"],
+               ["典型故障", "PyTorch 与 torch_npu 版本不匹配、未注册算子回退到 CPU 执行"]] },
+        { title: "4. 硬件使能（昇腾 CANN 四大件）", sub: "AscendCL · CANN Ops/ATB · Ascend C/GE · HCCL", cls: "is-part-b",
+          kv: [["运行时 Runtime", "AscendCL (ACL)：NPU 显存管理、Stream/Event 同步、ACL Graph 捕获重放"],
+               ["算子与通信库", "CANN Ops (aclnn) / ATB（大模型加速库） · 集合通信 HCCL"],
+               ["编译器与 DSL", "Ascend C / BiSheng 编译器 / GE（Graph Engine 图编译优化）"],
+               ["典型故障信号", "CANN 环境变量未 source、aclnn 参数校验失败、HCCL 建链超时"]] },
+        { title: "5. 操作系统与驱动", sub: "openEuler / Ubuntu · Ascend HDK Driver", cls: "is-part-c",
+          kv: [["代表组件", "Linux（openEuler / Ubuntu 等）+ 昇腾 HDK 驱动与固件（npu-smi）"],
+               ["核心职责", "管理 NPU 物理设备、内存映射、片间 HCCS 链路状态与容器设备挂载"],
+               ["向下交付", "向达芬奇硬件任务调度器提交设备指令"],
+               ["典型故障", "npu-smi 异常、驱动/固件与 CANN 版本不配套、HCCS 链路告警"]] },
+        { title: "6. 计算硬件（昇腾 NPU）", sub: "Cube · Vector · Scalar · MTE · UB/L1 · HBM · HCCS", cls: "",
+          kv: [["核心单元", "Cube（大块矩阵乘）、Vector（宽向量/Softmax/Norm）、Scalar（控制）、MTE（搬运）"],
+               ["存储与互联", "片上 L1/L0/UB 显式双缓冲 · 片外 HBM · 机内 HCCS / 跨机 RoCE"],
+               ["执行特点", "SPMD 多 AI Core 并行，单核靠显式 Tiling 与 MTE/Cube/Vector 流水重叠"],
+               ["典型瓶颈", "Prefill 卡 Cube 算力；Decode 卡 HBM 带宽与片上流水线切分效率"]] }
+      ]
+    };
+    var envTabs = figure.querySelectorAll("[data-eco-env]");
+    var layerBox = figure.querySelector("[data-eco-layers]");
+    var detailBox = figure.querySelector("[data-eco-detail]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!envTabs.length || !layerBox || !detailBox) return;
+
+    var curEnv = "cuda";
+    var curIdx = 3;
+
+    function render() {
+      var list = envs[curEnv];
+      setTabs(envTabs, "data-eco-env", curEnv);
+      layerBox.textContent = "";
+      list.forEach(function (item, idx) {
+        var btn = el("button", "learn-stack-row" + (item.cls ? " " + item.cls : "") + (idx === curIdx ? " is-selected" : ""));
+        btn.type = "button";
+        btn.dataset.ecoLayer = String(idx);
+        btn.appendChild(el("b", "", item.title));
+        btn.appendChild(el("span", "", item.sub));
+        layerBox.appendChild(btn);
+      });
+      var sel = list[curIdx];
+      detailBox.textContent = "";
+      var hd = el("div", "learn-stack-inspector-head");
+      hd.appendChild(el("strong", "", sel.title));
+      detailBox.appendChild(hd);
+      sel.kv.forEach(function (pair) {
+        var row = el("div", "learn-stack-kv");
+        row.appendChild(el("span", "", pair[0]));
+        row.appendChild(el("code", "", pair[1]));
+        detailBox.appendChild(row);
+      });
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    envTabs.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        curEnv = btn.getAttribute("data-eco-env");
+        render();
+      });
+    });
+    layerBox.addEventListener("click", function (ev) {
+      var row = ev.target.closest("[data-eco-layer]");
+      if (!row) return;
+      curIdx = Number(row.dataset.ecoLayer);
+      render();
+    });
+    render();
+  });
+
+  document.querySelectorAll('[data-stack-diagram="gpu"]').forEach(function (figure) {
+    var topTabs = figure.querySelectorAll("[data-gpu-tab]");
+    var panels = figure.querySelectorAll("[data-gpu-panel]");
+    var tierBtns = figure.querySelectorAll("[data-tier]");
+    var tierMeta = figure.querySelector("[data-tier-meta]");
+    var tierNote = figure.querySelector("[data-tier-note]");
+    var simtBtns = figure.querySelectorAll("[data-simt-mode]");
+    var simtLanes = figure.querySelector("[data-simt-lanes]");
+    var simtMeta = figure.querySelector("[data-simt-meta]");
+    var simtNote = figure.querySelector("[data-simt-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!topTabs.length) return;
+
+    var tiers = {
+      grid: {
+        badges: [["对应硬件: ", "整张 GPU（跨全部 SM）"], ["可见存储: ", "Global Memory (HBM)"], ["同步机制: ", "通常依赖 Kernel 边界结束同步"], ["启动方式: ", "<<<gridDim, blockDim>>>"]],
+        note: "Grid（网格）对应一次 Kernel Launch：例如矩阵乘输出被切成几百个 Tile，Grid 里就启动对应数量的 Block 铺满整张卡。"
+      },
+      block: {
+        badges: [["对应硬件: ", "单个 SM（流多处理器）"], ["共享存储: ", "Shared Memory (片上 SRAM)"], ["同步机制: ", "__syncthreads() 块内屏障"], ["块间关系: ", "彼此独立（可任意并发调度）"]],
+        note: "Block（线程块）是分块算子的核心协作单位：例如 FlashAttention 中一个 Block 负责若干 query 行，把 K/V 分块搬进 Shared Memory 供块内所有 Warp 反复复用。"
+      },
+      warp: {
+        badges: [["对应硬件: ", "SM Warp Scheduler（固定 32 线程）"], ["通信方式: ", "Warp Shuffle 寄存器直连"], ["访存优化: ", "32 线程相邻地址自动合并访存"], ["核心风险: ", "分支发散（Warp Divergence）", "is-warn"]],
+        note: "Warp（32 线程束）是 GPU 真正的硬件执行单元：SM 在几十个驻留 Warp 间单周期零开销切换，用大量并发 Warp 掩盖 HBM 访存延迟。"
+      },
+      thread: {
+        badges: [["对应硬件: ", "单个计算通道（Lane）"], ["独占存储: ", "私有高速 Register（寄存器）"], ["坐标寻址: ", "blockIdx × blockDim + threadIdx"], ["编程视角: ", "写单线程标量逻辑"]],
+        note: "Thread（单线程）拥有最快但容量有限的私有寄存器；若单线程占用寄存器过多，会导致 SM 能同时驻留的 Warp 变少（Occupancy 下降）。"
+      }
+    };
+
+    var simtModes = {
+      simd: {
+        lanes: [0,1,2,3,4,5,6,7].map(function (i) { return ["Lane " + i, "v[" + i + "]×2", "is-part-a"]; }),
+        badges: [["编程视角: ", "显式向量指令（1 指令打包 N 槽）"], ["控制流: ", "单一 PC · 显式向量掩码"], ["通道利用率: ", "100%（1 拍完成）"]],
+        note: "SIMD（如 CPU AVX / NPU Vector）：单条宽向量指令同时对打包好的连续数组槽位做相同运算，向量宽度直接暴露给编译器/程序员。"
+      },
+      simt_ok: {
+        lanes: [0,1,2,3,4,5,6,7].map(function (i) { return ["T" + i, "x[" + i + "]×2", "is-part-a"]; }),
+        badges: [["编程视角: ", "单线程逻辑（硬件打包为 Warp）"], ["分支状态: ", "所有线程走同一路径"], ["Warp 利用率: ", "100%（1 拍完成）"]],
+        note: "SIMT 无分支发散：Warp 内全部线程（此处以 8 线程示意 32 线程 Warp）执行相同指令，所有通道满载，访存地址连续还能触发合并访存。"
+      },
+      simt_div: {
+        lanes: [
+          ["T0 · 第1拍", "if 路径", "is-part-a"], ["T1 · 第1拍", "if 路径", "is-part-a"],
+          ["T2 · 第1拍", "if 路径", "is-part-a"], ["T3 · 第1拍", "if 路径", "is-part-a"],
+          ["T4 · 第2拍", "else (第1拍空转)", "is-part-b"], ["T5 · 第2拍", "else (第1拍空转)", "is-part-b"],
+          ["T6 · 第2拍", "else (第1拍空转)", "is-part-b"], ["T7 · 第2拍", "else (第1拍空转)", "is-part-b"]
+        ],
+        badges: [["分支状态: ", "同 Warp 内 if / else 分裂", "is-warn"], ["硬件执行: ", "第 1 拍算蓝 + 屏蔽橙；第 2 拍算橙 + 屏蔽蓝", "is-warn"], ["有效吞吐: ", "50%（耗时翻倍！）", "is-err"]],
+        note: "SIMT 分支发散（Warp Divergence）：同一 Warp 里一半走 if、一半走 else 时，硬件只能两轮串行执行并用掩码关闭另一半线程，吞吐瞬间减半！"
+      }
+    };
+
+    function activateTop(key) {
+      setTabs(topTabs, "data-gpu-tab", key);
+      panels.forEach(function (p) { p.hidden = p.getAttribute("data-gpu-panel") !== key; });
+    }
+
+    function renderTier(key) {
+      var t = tiers[key];
+      tierBtns.forEach(function (b) { b.classList.toggle("is-selected", b.getAttribute("data-tier") === key); });
+      tierMeta.textContent = "";
+      t.badges.forEach(function (bg) { addBadge(tierMeta, bg[0], bg[1], bg[2] || ""); });
+      tierNote.textContent = t.note;
+    }
+
+    function renderSimt(key) {
+      var m = simtModes[key];
+      simtBtns.forEach(function (b) { b.classList.toggle("is-active", b.getAttribute("data-simt-mode") === key); });
+      simtLanes.textContent = "";
+      m.lanes.forEach(function (ln) {
+        var slot = el("div", "learn-tensor-slot " + ln[2]);
+        slot.appendChild(el("small", "", ln[0]));
+        slot.appendChild(el("b", "", ln[1]));
+        simtLanes.appendChild(slot);
+      });
+      simtMeta.textContent = "";
+      m.badges.forEach(function (bg) { addBadge(simtMeta, bg[0], bg[1], bg[2] || ""); });
+      simtNote.textContent = m.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    topTabs.forEach(function (btn) { btn.addEventListener("click", function () { activateTop(btn.getAttribute("data-gpu-tab")); }); });
+    tierBtns.forEach(function (btn) { btn.addEventListener("click", function () { renderTier(btn.getAttribute("data-tier")); }); });
+    simtBtns.forEach(function (btn) { btn.addEventListener("click", function () { renderSimt(btn.getAttribute("data-simt-mode")); }); });
+    activateTop("hier");
+    renderTier("block");
+    renderSimt("simd");
+  });
+
+  document.querySelectorAll('[data-stack-diagram="exec"]').forEach(function (figure) {
+    var modes = {
+      eager: {
+        steps: [
+          ["步骤 1", "Python 逐行执行", "每次算子调用走一遍解释器", "is-part-d"],
+          ["步骤 2", "Dispatcher 逐次分派", "检查 dtype/device/stride 选 kernel", "is-part-a"],
+          ["步骤 3", "逐个入队 Stream", "小算子发射耗时可能盖过计算", "is-part-b"],
+          ["步骤 4", "反复读写 HBM", "每个小算子的中间结果都落回 HBM", "is-part-c"]
+        ],
+        host: [["Launch K1", 20, "is-part-a"], ["Launch K2", 20, "is-part-b"], ["Launch K3", 20, "is-part-c"], ["Launch K4", 20, "is-part-d"]],
+        dev: [["", 6, "gap"], ["K1", 10, "is-part-a"], ["空泡", 10, "bubble"], ["K2", 11, "is-part-b"], ["空泡", 9, "bubble"], ["K3", 10, "is-part-c"], ["空泡", 10, "bubble"], ["K4", 12, "is-part-d"]],
+        badges: [["核心优点: ", "最灵活、原生支持任意动态 shape、好调试", ""], ["主要瓶颈: ", "CPU 发射空泡 + 中间张量反复写 HBM", "is-warn"], ["适用场景: ", "调试精度、Prefill 大算子、极端动态分支", ""]],
+        note: "Eager 模式：小 batch Decode 下每个 kernel 仅跑数微秒，CPU 逐次发射跟不上设备速度，Device 轨道出现大片空闲气泡！"
+      },
+      compile: {
+        steps: [
+          ["步骤 1", "TorchDynamo 抓图", "拦截 Python 字节码提取 FX 计算图", "is-part-d"],
+          ["步骤 2", "AOTAutograd 规整", "算子分解与标准化（推理仅保留前向）", "is-part-a"],
+          ["步骤 3", "Inductor 算子融合", "把多个逐元素/Norm 合并为单次 HBM 读写", "is-part-b"],
+          ["步骤 4", "生成融合 Kernel", "编译输出 Triton / C++ 机器码并缓存", "is-part-c"]
+        ],
+        host: [["Launch Fused-1", 26, "is-part-a"], ["Launch GEMM", 22, "is-part-b"], ["Launch Fused-2", 22, "is-part-c"]],
+        dev: [["", 6, "gap"], ["Fused(Norm+Res+Quant)", 24, "is-part-a"], ["GEMM", 28, "is-part-b"], ["Fused(SiLU+Mul)", 22, "is-part-c"]],
+        badges: [["核心收益: ", "算子融合 · 砍掉中间张量 HBM 读写", ""], ["Kernel 数量: ", "大幅减少", ""], ["主要代价: ", "首次编译耗时 · 防 Graph Break", "is-warn"]],
+        note: "torch.compile 改变了设备端真正跑的算子——把 Norm、残差加、激活与量化融进同一个片上循环，直接省下多次 HBM 搬运。"
+      },
+      graph: {
+        steps: [
+          ["步骤 1", "Warmup 预热", "初始化算子库句柄与缓存池", "is-part-d"],
+          ["步骤 2", "分桶 Capture 捕获", "按 bs=1,2,4,8… 录制静态算子序列与地址", "is-part-a"],
+          ["步骤 3", "原地更新缓冲", "把新 token / KV 长度 / 块表写进固定显存", "is-part-b"],
+          ["步骤 4", "单指令 Replay 重放", "CPU 仅发 1 次图命令，设备无缝连续跑完", "is-part-c"]
+        ],
+        host: [["原地写输入", 14, "is-part-d"], ["Graph Launch (×1)", 24, "is-part-a"], ["CPU 空闲可调度下轮", 40, "gap-label"]],
+        dev: [["", 18, "gap"], ["K1", 12, "is-part-a"], ["K2", 14, "is-part-b"], ["K3", 14, "is-part-c"], ["K4", 14, "is-part-d"]],
+        badges: [["核心收益: ", "彻底消除 CPU 逐算子发射空泡（Decode 标配）", ""], ["HBM 读写变化: ", "不改变算子本身的计算量与访存", "is-warn"], ["硬性约束: ", "固定 shape 与显存地址（需分桶捕获）", ""]],
+        note: "CUDA Graph / Ascend ACL Graph 把数百次 CPU 下发压成 1 次 Graph Replay，设备轨道紧贴无缝衔接；若与 torch.compile 融合叠加效果最佳！"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-exec-mode]");
+    var stepsBox = figure.querySelector("[data-exec-steps]");
+    var tlBox = figure.querySelector("[data-exec-timeline]");
+    var metaBox = figure.querySelector("[data-exec-meta]");
+    var noteBox = figure.querySelector("[data-exec-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !stepsBox || !tlBox) return;
+
+    function buildRow(label, items) {
+      var row = el("div", "learn-tl-row");
+      row.appendChild(el("span", "learn-tl-label", label));
+      var track = el("div", "learn-tl-track");
+      items.forEach(function (it) {
+        var cls = it[2] === "gap" ? "learn-tl-gap" : (it[2] === "bubble" ? "learn-tl-bubble" : (it[2] === "gap-label" ? "learn-tl-note" : "learn-tl-block " + it[2]));
+        var blk = el("span", cls, it[0]);
+        blk.style.width = it[1] + "%";
+        track.appendChild(blk);
+      });
+      row.appendChild(track);
+      return row;
+    }
+
+    function render(key) {
+      var m = modes[key];
+      setTabs(tabs, "data-exec-mode", key);
+      stepsBox.textContent = "";
+      m.steps.forEach(function (s) {
+        var box = el("div", "learn-scheme-box " + s[3]);
+        box.appendChild(el("small", "", s[0]));
+        box.appendChild(el("strong", "", s[1]));
+        box.appendChild(el("span", "", s[2]));
+        stepsBox.appendChild(box);
+      });
+      tlBox.textContent = "";
+      tlBox.appendChild(buildRow("Host CPU 发射", m.host));
+      tlBox.appendChild(buildRow("Device 执行", m.dev));
+      metaBox.textContent = "";
+      m.badges.forEach(function (b) { addBadge(metaBox, b[0], b[1], b[2] || ""); });
+      noteBox.textContent = m.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { render(btn.getAttribute("data-exec-mode")); }); });
+    render("compile");
+  });
+
+  /* =========================================================
+     7. 模型结构导读：主干形状追踪 / 三种 Transformer 骨架掩码
+     ========================================================= */
+  document.querySelectorAll('[data-arch-diagram="flow"]').forEach(function (figure) {
+    var data = {
+      prefill: {
+        tok: {
+          io: "文本 + System/Tool 模板 → IDs [B, 512]",
+          inner: "Special Tokens + 角色边界",
+          state: "CPU 侧处理 · 决定 Prefix Cache 命中", warn: false,
+          chap: "Tokenizer 与 Chat Template",
+          note: "Prefill 阶段先按 Chat Template 把 System Prompt、工具定义与历史对话序列化为整数序列；哪怕前缀改动一个空格，都会让已有 Prefix KV Cache 失效。"
+        },
+        emb: {
+          io: "IDs [B, 512] → Hidden [B, 512, D]",
+          inner: "1-gram 词表 [V, D]（可选 + Engram N-gram 查表）",
+          state: "静态查表（N-gram 表可主机预取）", warn: false,
+          chap: "词嵌入与输出头",
+          note: "Embedding 本质是按整数下标 O(1) 抽行；若集成 DeepSeek Engram 等 N-gram 条件记忆，可在早期层直接注入静态事实向量、减轻后续层记忆负担。"
+        },
+        attn: {
+          io: "[B, 512, D] → [B, 512, D]",
+          inner: "Q:[B,Hq,512,d] · KV:[B,Hkv,512,d] · S:[B,Hq,512,512]",
+          state: "写入 512 步初始 KV Cache", warn: true,
+          chap: "位置编码 / 注意力变体 / 长上下文",
+          note: "Attention 是唯一跨 token 交换信息的模块：Prefill 时整段 512 个 token 并行打分并写入初始 KV Cache；超长上下文下可通过 MLA 或 Lightning Indexer 稀疏索引压缩代价。"
+        },
+        ffn: {
+          io: "[B, 512, D] → [B, 512, D]",
+          inner: "门控 SwiGLU [B,512,I] 或 MoE Top-k 路由专家",
+          state: "临时激活（算完即释放）", warn: false,
+          chap: "FFN、Norm 与残差 / MoE",
+          note: "FFN / MoE 逐 token 独立做非线性特征变换，不跨序列位置交互；Prefill 时 512 个 token 高度复用同一份权重，通常落在计算受限（Compute-bound）区。"
+        },
+        norm: {
+          io: "[B, 512, D] → [B, 512, D]",
+          inner: "沿末轴 D 统计均方根（RMSNorm）+ 残差直连",
+          state: "极少量缩放参数 γ [D]", warn: false,
+          chap: "FFN、Norm 与残差",
+          note: "Pre-Norm + 残差主干保证了深层网络梯度与数值尺度稳定；工程上常与残差相加、量化融合进同一个 Kernel 以减少 HBM 往返。"
+        },
+        head: {
+          io: "取末位 [B, 1, D] → Logits [B, 1, V]",
+          inner: "LM Head [D, V]（可选 + MTP 多预测头）",
+          state: "输出首 token 分布（无需物化全 512 位置）", warn: false,
+          chap: "词嵌入与输出头 / 概率基础",
+          note: "Prefill 只需对每条序列最后一个有效位置算 LM Head 即可开始采样首个输出 token；若带 MTP 头，还能同步产出草稿供投机解码。"
+        }
+      },
+      decode: {
+        tok: {
+          io: "上一轮采样出的 1 个新 token → ID [B, 1]",
+          inner: "检查是否命中 EOS / Tool 停止标记",
+          state: "每步增量 1 个 token", warn: false,
+          chap: "Tokenizer 与 Chat Template",
+          note: "Decode 每轮只需把上一步刚采出的单个 token ID 送回模型，并由流式解析器实时检测停止标记、<think> 边界或 Tool Call 结构。"
+        },
+        emb: {
+          io: "ID [B, 1] → Hidden [B, 1, D]",
+          inner: "仅查 1 行向量（N-gram 查当前末尾 n-gram）",
+          state: "查表访存极小", warn: false,
+          chap: "词嵌入与输出头",
+          note: "Decode 单步仅对新 token 做一次查表；即使挂载大体积 N-gram 静态表，由于下一轮地址可提前确定，仍可做异步预取隐藏延迟。"
+        },
+        attn: {
+          io: "[B, 1, D] → [B, 1, D]",
+          inner: "Q:[B,Hq,1,d] · 读历史 KV:[B,Hkv,513,d] · S:[B,Hq,1,513]",
+          state: "追加 1 步并读取全部 513 步 KV", warn: true,
+          chap: "位置编码 / 注意力变体 / 长上下文",
+          note: "Decode 时 query 长度恒为 1，但每步都要把全部历史 KV（513 步）从 HBM 搬进片上与 Q 点积——这正是 GQA、MLA、KV8 与 Lightning Indexer 最发力的战场！"
+        },
+        ffn: {
+          io: "[B, 1, D] → [B, 1, D]",
+          inner: "M=B 很小 · 读取整份 FFN / 激活专家权重",
+          state: "典型 HBM 带宽受限（Memory-bound）", warn: true,
+          chap: "FFN、Norm 与残差 / MoE",
+          note: "低并发 Decode 时矩阵乘的 M 很小，权重复用率极低，速度卡在 HBM 读权重带宽；MoE 与 W4A16/FP8 量化能直接砍掉每步搬运的权重字节数。"
+        },
+        norm: {
+          io: "[B, 1, D] → [B, 1, D]",
+          inner: "单 token 逐元素归约 · 极易受 CPU 发射开销影响",
+          state: "依赖融合 Kernel + CUDA/ACL Graph", warn: false,
+          chap: "FFN、Norm 与残差 / 推理软件栈",
+          note: "Decode 单步的 Norm 和残差算子在设备端仅耗时数微秒，必须靠算子融合和 CUDA/ACL Graph 重放消除 CPU 发射气泡。"
+        },
+        head: {
+          io: "[B, 1, D] → Logits [B, 1, V]",
+          inner: "大词表 V（128K~256K）投影 + 后处理采样",
+          state: "经温度 / Top-p / Min-p 选出下一 token", warn: false,
+          chap: "词嵌入与输出头 / 概率基础",
+          note: "当词表高达 150K+ 且单步 batch 较小时，LM Head 权重 [D, V] 的读取开销不可忽视；算出的 logits 随即进入后处理采样管线。"
+        }
+      }
+    };
+    var phaseBtns = figure.querySelectorAll("[data-arch-phase]");
+    var stepBtns = figure.querySelectorAll("[data-arch-step]");
+    var metaBox = figure.querySelector("[data-arch-meta]");
+    var noteBox = figure.querySelector("[data-arch-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!phaseBtns.length || !stepBtns.length) return;
+
+    var phase = "prefill";
+    var step = "attn";
+
+    function render() {
+      var info = data[phase][step];
+      setTabs(phaseBtns, "data-arch-phase", phase);
+      stepBtns.forEach(function (b) { b.classList.toggle("is-selected", b.getAttribute("data-arch-step") === step); });
+      metaBox.textContent = "";
+      addBadge(metaBox, "输入/输出: ", info.io, "");
+      addBadge(metaBox, "内部关键 shape: ", info.inner, "");
+      addBadge(metaBox, "状态特征: ", info.state, info.warn ? "is-warn" : "");
+      addBadge(metaBox, "对应章节: ", info.chap, "");
+      noteBox.textContent = info.note;
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    phaseBtns.forEach(function (b) { b.addEventListener("click", function () { phase = b.getAttribute("data-arch-phase"); render(); }); });
+    stepBtns.forEach(function (b) { b.addEventListener("click", function () { step = b.getAttribute("data-arch-step"); render(); }); });
+    render();
+  });
+
+  document.querySelectorAll('[data-arch-diagram="skeleton"]').forEach(function (figure) {
+    var modes = {
+      decoder: {
+        title: "因果下三角掩码（Causal Self-Attention）",
+        axis: "列 = Key 位置（k0 → k3）",
+        mask: [[1,0,0,0],[1,1,0,0],[1,1,1,0],[1,1,1,1]],
+        cls: "is-part-a",
+        head: "Causal Decoder-only（当前大语言模型绝对主流）",
+        kv: [
+          ["可见性规则", "每个位置只能看当前及过去 token（下三角可见，未来位置屏蔽为 −∞）"],
+          ["KV Cache 行为", "历史 K/V 永不因新 token 改变，只需随 Decode 逐步追加（Prefix Cache 可复用）"],
+          ["代表模型与任务", "Qwen / DeepSeek / GLM / LLaMA / Kimi · 通用对话、代码、推理与 Agent"]
+        ]
+      },
+      encoder: {
+        title: "全可见双向掩码（Bidirectional Self-Attention）",
+        axis: "列 = 全部输入 Key（k0 → k3）",
+        mask: [[1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1]],
+        cls: "is-part-c",
+        head: "Encoder-only（语义理解、检索向量与重排模型）",
+        kv: [
+          ["可见性规则", "任意位置都能双向看到前后全部有效 token（仅屏蔽 padding 位）"],
+          ["KV Cache 行为", "一次性前向编码整段输入，通常不做逐 token 自回归生成，无增量 KV 追加"],
+          ["代表模型与任务", "BERT / BGE / RoBERTa · 向量 Embedding、Reranker、分类与打分"]
+        ]
+      },
+      encdec: {
+        title: "交叉注意力（Decoder Q → Encoder K/V 全可见）",
+        axis: "列 = Encoder 输出位置（src0 → src3）",
+        mask: [[1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1]],
+        cls: "is-part-b",
+        head: "Encoder-Decoder（编码输入 + 条件自回归生成）",
+        kv: [
+          ["可见性规则", "Encoder 侧双向编码源序列；Decoder 侧既做因果自注意力，又通过 Cross-Attention 全看 Encoder 输出"],
+          ["KV Cache 行为", "存在两套缓存：Cross-Attention 的源侧 K/V 算完一次恒定不变，Self-Attention 的目标侧 K/V 逐步追加"],
+          ["代表模型与任务", "T5 / Whisper / 传统神经机器翻译 · 语音识别与条件序列转换"]
+        ]
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-skel-mode]");
+    var titleEl = figure.querySelector("[data-skel-title]");
+    var axisEl = figure.querySelector("[data-skel-axis]");
+    var matBox = figure.querySelector("[data-skel-matrix]");
+    var detailBox = figure.querySelector("[data-skel-detail]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !matBox || !detailBox) return;
+
+    function render(key) {
+      var m = modes[key];
+      setTabs(tabs, "data-skel-mode", key);
+      titleEl.textContent = m.title;
+      axisEl.textContent = m.axis;
+      matBox.textContent = "";
+      m.mask.forEach(function (row) {
+        row.forEach(function (v) {
+          matBox.appendChild(el("span", "learn-matrix-cell " + (v ? m.cls : "is-unused"), v ? "✓" : "×"));
+        });
+      });
+      detailBox.textContent = "";
+      var hd = el("div", "learn-stack-inspector-head");
+      hd.appendChild(el("strong", "", m.head));
+      detailBox.appendChild(hd);
+      m.kv.forEach(function (pair) {
+        var r = el("div", "learn-stack-kv");
+        r.appendChild(el("span", "", pair[0]));
+        r.appendChild(el("code", "", pair[1]));
+        detailBox.appendChild(r);
+      });
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (btn) { btn.addEventListener("click", function () { render(btn.getAttribute("data-skel-mode")); }); });
+    render("decoder");
+  });
+
+  /* =========================================================
+     8. 模型结构卷（Tokenizer / Embedding / RoPE / Attn / FFN / MoE / Long-Context）
+     ========================================================= */
+  document.querySelectorAll('[data-arch1-diagram="tok_template"]').forEach(function (figure) {
+    var modes = {
+      chat: {
+        tokens: [["<|im_start|>system","is-part-d"],["你是技术助手","is-part-a"],["<|im_end|>","is-part-d"],["<|im_start|>user","is-part-d"],["解释一下 KV Cache","is-part-c"],["<|im_end|>","is-part-d"],["<|im_start|>assistant","is-part-d"],["KV Cache 缓存历史 K/V…","is-part-b"],["<|im_end|>","is-part-d"]],
+        meta: [["Prefix Cache 命中: ","System + 历史对话轮次"],["解析器: ","普通流式文本解码"],["停止条件: ","命中 <|im_end|> 结束"]],
+        note: "普通多轮对话：角色特殊标记划分每一轮边界；多轮续写时前面所有已算轮次都可命中 Prefix KV Cache。"
+      },
+      agent: {
+        tokens: [["<|im_start|>system","is-part-d"],["你是推理助手 + tools=[search, calc]","is-part-a"],["<|im_end|>","is-part-d"],["<|im_start|>user","is-part-d"],["查一下 HBM3e 带宽","is-part-c"],["<|im_end|>","is-part-d"],["<|im_start|>assistant","is-part-d"],["<tool_call>","is-part-d"],['{"name":"search","args":{"q":"HBM3e"}}',"is-part-b"],["</tool_call>","is-part-d"],["<|im_end|>","is-part-d"]],
+        meta: [["Prefix Cache 命中: ","System + Tools（首段可复用）"],["推理侧解析器: ","Tool Call Parser 拦截 <tool_call>"],["停止条件: ","命中 <|im_end|> 交回外部执行工具"]],
+        note: "Agent 工具调用本质是模板协议：System 段注入工具 Schema，模型吐出 <tool_call> 后停止，宿主执行工具再拼回 <tool_response> 继续续写。"
+      },
+      think: {
+        tokens: [["<|im_start|>system","is-part-d"],["启用逐步推理","is-part-a"],["<|im_end|>","is-part-d"],["<|im_start|>user","is-part-d"],["算一下 128K 注意力倍数","is-part-c"],["<|im_end|>","is-part-d"],["<|im_start|>assistant","is-part-d"],["<think>","is-part-d"],["32 倍长度对应 32²=1024 倍…","is-part-b"],["</think>","is-part-d"],["计算量增长 1024 倍。","is-part-c"],["<|im_end|>","is-part-d"]],
+        meta: [["Prefix Cache 命中: ","System + 前序问答"],["推理侧解析器: ","Reasoning Parser 拆分 <think> 进 reasoning_content"],["停止条件: ","</think> 切回正文，<|im_end|> 结束"]],
+        note: "深度思考模型同样靠特殊标记划分思维链与最终答案，服务侧 Reasoning Parser 实时拆流，且下一轮常剔除历史 <think> 以节省上下文。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-tpl-mode]");
+    var brkBtn = figure.querySelector("[data-tpl-break]");
+    var stream = figure.querySelector("[data-tpl-stream]");
+    var meta = figure.querySelector("[data-tpl-meta]");
+    var note = figure.querySelector("[data-tpl-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !stream) return;
+    var cur = "agent", broken = false;
+
+    function render() {
+      var m = modes[cur];
+      setTabs(tabs, "data-tpl-mode", cur);
+      if (brkBtn) { brkBtn.classList.toggle("is-active", broken); brkBtn.setAttribute("aria-pressed", broken ? "true" : "false"); }
+      stream.textContent = "";
+      m.tokens.forEach(function (tk, idx) {
+        var cls = tk[1];
+        var txt = tk[0];
+        if (broken && idx === 1) { cls = "is-err-pill"; txt = "⚡[多1个空格] " + txt; }
+        else if (broken && idx > 1 && cls === "is-part-a") { cls = "is-err-pill"; }
+        stream.appendChild(el("span", "learn-tok-pill " + cls, txt));
+      });
+      meta.textContent = "";
+      if (broken) {
+        addBadge(meta, "Prefix Cache 命中: ", "0%（首块哈希不匹配，整段重算 Prefill！）", "is-err");
+        addBadge(meta, "后果: ", "System + 上万 Token 工具定义每轮重算，TTFT 暴涨", "is-warn");
+        note.textContent = "Prefix Cache 失效警报：改动 System 前缀里哪怕 1 个空格、时间戳或工具顺序，都会让从分歧块起的后续所有 KV 缓存全部作废！";
+      } else {
+        m.meta.forEach(function (b) { addBadge(meta, b[0], b[1], ""); });
+        note.textContent = m.note;
+      }
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { cur = b.getAttribute("data-tpl-mode"); render(); }); });
+    if (brkBtn) brkBtn.addEventListener("click", function () { broken = !broken; render(); });
+    render();
+  });
+
+  document.querySelectorAll('[data-arch1-diagram="tok_bpe"]').forEach(function (figure) {
+    var samples = {
+      zh: { chunks: [["大模型","10421"],["推理","48209"],["加速","33105"],["的","9370"],["显存","87122"],["账本","61504"]], chars: "12 字符", cnt: "6 tokens", tip: "高频中文词直接合成单 Token", note: "高频词直接合并成单个 Token（如“大模型”“推理”），生僻词或跨语言片段会被拆成多个 UTF-8 字节级子词，直接拉长序列长度 S。" },
+      code: { chunks: [["def","755"],[" flash","_attn","9812"],["(","7"],["q",",","11"],[" k",",","11"],[" v","):", "982"],["\n    ","262"],["return","471"]], chars: "33 字符", cnt: "8 tokens", tip: "空格缩进与关键字高频合并", note: "代码类文本里 4 空格缩进与常用关键字会被 BPE 合并成单 Token，但长自定义变量名会被切成多段子词。" },
+      json: { chunks: [['{"',"4913"],["name","606"],['":"',"3309"],["search","1836"],['",',"497"],['"args":',"9104"],['{"q":',"8821"],['"HBM3e"}}',"7420"]], chars: "41 字符", cnt: "8~16 tokens", tip: "JSON 键名与花括号占额外 Token 预算", note: "Agent 工具调用里的 JSON 键名、引号和冗余缩进都会消耗真实 Token 预算；结构越冗长，Decode 步数越多、端到端越慢。" }
+    };
+    var tabs = figure.querySelectorAll("[data-bpe-sample]");
+    var box = figure.querySelector("[data-bpe-chunks]");
+    var meta = figure.querySelector("[data-bpe-meta]");
+    var note = figure.querySelector("[data-bpe-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !box) return;
+    function render(k) {
+      var s = samples[k];
+      setTabs(tabs, "data-bpe-sample", k);
+      box.textContent = "";
+      s.chunks.forEach(function (c, i) {
+        var sp = el("span", "learn-tok-pill " + (i % 2 ? "is-part-b" : "is-part-a"));
+        sp.appendChild(document.createTextNode(c[0]));
+        sp.appendChild(el("small", "", "ID: " + c[c.length - 1]));
+        box.appendChild(sp);
+      });
+      meta.textContent = "";
+      addBadge(meta, "原始长度: ", s.chars, "");
+      addBadge(meta, "切分 Token 数: ", s.cnt, "");
+      addBadge(meta, "推理特点: ", s.tip, "");
+      note.textContent = s.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-bpe-sample")); }); });
+    render("zh");
+  });
+
+  document.querySelectorAll('[data-arch1-diagram="emb_engram"]').forEach(function (figure) {
+    var modes = {
+      base: {
+        boxes: [["入口 · 1-gram 查表","Token Embedding","按单 token ID 从 [V,D] 抽 1 行（几乎零算力）","is-part-c"],["中间 · ×L 层","Transformer 主干","Attention + FFN/MoE 处理动态语义","is-part-a"],["出口 · 大 GEMM","LM Head [D, V]","对末位 token 投影到词表维 V 产出 logits","is-part-b"],["进阶 · 自投机","MTP 多预测头","推理期直接产出 t+2 草稿，零外挂小模型加速","is-part-d"]],
+        meta: [["入口原语: ","O(1) 抽行 Gather"],["出口原语: ","大词表 GEMM（V 常达 150K+）"],["显存优化: ","Prefill 仅对末位有效 token 算 LM Head"]],
+        note: "传统架构入口极轻、出口偏重；挂载 MTP 头后，输出端还能在推理期直接充当原生投机解码草稿头。"
+      },
+      engram: {
+        boxes: [["步骤 1 · 压缩","Tokenizer 规范化","折叠大小写与空白变体，浓缩语义 ID 空间","is-part-d"],["步骤 2 · 哈希","多头 N-gram 哈希","对当前及前 n−1 个 token 计算确定性索引","is-part-a"],["步骤 3 · O(1) 查表","静态记忆大表","不经矩阵乘直接取向量；支持主机 DRAM 预取","is-part-c"],["步骤 4 · 融合","上下文门控注入","按当前隐藏状态动态门控，加回残差主干","is-part-b"]],
+        meta: [["计算原语: ","O(1) 静态查表（非 GEMM）"],["与 MoE 关系: ","条件记忆 vs 条件计算（双轴正交稀疏）"],["显存优势: ","确定性地址 → 可放主机 DRAM 异步预取","is-warn"]],
+        note: "DeepSeek Engram 把“静态事实与固定搭配”卸载到 O(1) N-gram 查表记忆中，解放 Transformer 早期层去专注复杂推理与长程上下文！"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-emb-mode]");
+    var flow = figure.querySelector("[data-emb-flow]");
+    var meta = figure.querySelector("[data-emb-meta]");
+    var note = figure.querySelector("[data-emb-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !flow) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-emb-mode", k);
+      flow.textContent = "";
+      m.boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        flow.appendChild(bx);
+      });
+      meta.textContent = "";
+      m.meta.forEach(function (bg) { addBadge(meta, bg[0], bg[1], bg[2] || ""); });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-emb-mode")); }); });
+    render("engram");
+  });
+
+  document.querySelectorAll('[data-arch1-diagram="emb_vocab_tp"]').forEach(function (figure) {
+    var modes = {
+      wrong: {
+        boxes: [["Rank 0 各自 Softmax","[0.731, 0.269]","局部概率之和 = 1.00","is-part-a"],["Rank 1 各自 Softmax","[0.953, 0.047]","局部概率之和 = 1.00","is-part-b"],["直接拼接结果 ❌","总和 = 2.000！","非法分布：分片数 N 会把总和放大 N 倍！","is-err-box"]],
+        note: "错误做法：每张卡只看到半张词表，各自做 Softmax 后直接拼接会导致总和变成 2.0，且 Rank 0 最大项被严重虚高！"
+      },
+      right: {
+        boxes: [["Rank 0（前一半词表）","logits = [2.0, 1.0]","局部 max = 2.0","is-part-a"],["Rank 1（后一半词表）","logits = [3.0, 0.0]","局部 max = 3.0","is-part-b"],["轻量 AllReduce ✓","全局 max=3.0 · sum=1.55","仅通信 2 个标量，无需搬整张大词表 logits！","is-part-c"]],
+        note: "正确路径：两卡只需 AllReduce 极小的全局 max 与全局 exp 总和，即可算出完全精确的全局概率分布 [0.237, 0.087, 0.644, 0.032]（总和 = 1.000）。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-vtp-mode]");
+    var view = figure.querySelector("[data-vtp-view]");
+    var note = figure.querySelector("[data-vtp-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !view) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-vtp-mode", k);
+      view.textContent = "";
+      m.boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        view.appendChild(bx);
+      });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-vtp-mode")); }); });
+    render("right");
+  });
+
+  document.querySelectorAll('[data-arch1-diagram="rope_rot"]').forEach(function (figure) {
+    var mBtns = figure.querySelectorAll("[data-rope-m]");
+    var nBtns = figure.querySelectorAll("[data-rope-n]");
+    var flow = figure.querySelector("[data-rope-flow]");
+    var meta = figure.querySelector("[data-rope-meta]");
+    var note = figure.querySelector("[data-rope-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!mBtns.length || !flow) return;
+    var curM = 4, curN = 2;
+    function render() {
+      mBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-rope-m")) === curM); });
+      nBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-rope-n")) === curN); });
+      var dm = curM - curN;
+      var angM = curM * 15, angN = curN * 15, angD = dm * 15;
+      var cosVal = Math.cos(angD * Math.PI / 180).toFixed(3);
+      var boxes = [
+        ["Query 旋转角", "m · θ = " + curM + " × 15° = " + angM + "°", "对 (q₀, q₁) 二维平面逆时针旋转 " + angM + "°", "is-part-a"],
+        ["Key 旋转角", "n · θ = " + curN + " × 15° = " + angN + "°", "对 (k₀, k₁) 二维平面逆时针旋转 " + angN + "°", "is-part-b"],
+        ["点积相对夹角", "(m − n) · θ = " + (angD >= 0 ? "+" : "") + angD + "°", "内积只依赖相对距离 Δ = " + dm, "is-part-c"],
+        ["余弦调制 cos((m−n)θ)", "cos(" + angD + "°) = " + cosVal, "任何满足 m−n = " + dm + " 的位置对结果全同", "is-part-d"]
+      ];
+      flow.textContent = "";
+      boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        flow.appendChild(bx);
+      });
+      meta.textContent = "";
+      addBadge(meta, "绝对位置: ", "m=" + curM + ", n=" + curN, "");
+      addBadge(meta, "相对距离 Δ = m − n: ", (dm >= 0 ? "+" : "") + dm, dm < 0 ? "is-warn" : "");
+      addBadge(meta, "配对警示: ", "相邻配对 (2i,2i+1) ≠ 前后半切 (i, i+d/2)", "");
+      note.textContent = dm < 0
+        ? "注意：当前 m < n（Key 在 Query 之后），在自回归因果掩码下该位置会被屏蔽为 −∞。"
+        : "验证不变性：只要保持相对距离 m − n = " + dm + "，无论把句子整体往后平移多少位，旋转后的点积调制因子都是 " + cosVal + "！";
+    }
+    if (ctrl) ctrl.hidden = false;
+    mBtns.forEach(function (b) { b.addEventListener("click", function () { curM = Number(b.getAttribute("data-rope-m")); render(); }); });
+    nBtns.forEach(function (b) { b.addEventListener("click", function () { curN = Number(b.getAttribute("data-rope-n")); render(); }); });
+    render();
+  });
+
+  document.querySelectorAll('[data-arch1-diagram="rope_extrap"]').forEach(function (figure) {
+    var modes = {
+      mrope: {
+        boxes: [["时间轴 T 频段","视频帧 / 文本步号","分配给每头特征的前段维度对","is-part-a"],["高度轴 H 频段","图像 Patch 行号","文本 token 时 T=H=W 退化为标准 1D RoPE","is-part-b"],["宽度轴 W 频段","图像 Patch 列号","精准表达视觉二维空间邻接关系","is-part-c"],["推理元数据要求","3 组 position_ids","shape [3, S]；Decode 续写须接续最大坐标","is-part-d"]],
+        note: "mRoPE 把单头维度的旋转频段切给 (T, H, W) 三条轴：同一框架里同时统一纯文本、多图与视频输入，推理引擎必须按 [3, S] 传递位置元数据。"
+      },
+      pi: {
+        boxes: [["核心操作","m → m / s","把目标长度强行除以倍数 s 压缩回原窗口","is-part-a"],["低频表现","角度留在训练区","避免越界旋转崩塌","is-part-c"],["高频代价","相邻词分辨率变钝","秒针也被压慢，削弱局部语序敏感度","is-part-b"],["工程条件","通常需长文本微调","直接零微调外推易掉点","is-part-d"]],
+        note: "位置插值（PI）对所有维度一刀切压缩：保住了低频不越界，却牺牲了高频对相邻词的精细分辨力。"
+      },
+      yarn: {
+        boxes: [["高频段（秒针）","不插值（原速旋转）","完整保留相邻 token 的局部语序精度","is-part-c"],["中频段（过渡）","线性平滑混合","避免频段跳变引起的分布不连续","is-part-a"],["低频段（时针）","按比例插值 / 调大 base","平滑拉伸长程周期覆盖 128K+ 窗口","is-part-b"],["温度补偿","注意力 logits 缩放 √t","稳定外推后的 Softmax 熵，极少微调即生效","is-part-d"]],
+        note: "NTK / YaRN 的核心洞察：高频看局部不该压，低频看全局才插值——现代长上下文 LLM 的主流 RoPE 缩放方案。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-ext-mode]");
+    var flow = figure.querySelector("[data-ext-flow]");
+    var note = figure.querySelector("[data-ext-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !flow) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-ext-mode", k);
+      flow.textContent = "";
+      m.boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        flow.appendChild(bx);
+      });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-ext-mode")); }); });
+    render("mrope");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="attn_kv"]').forEach(function (figure) {
+    var modes = {
+      mha: {
+        boxes: [["Query 头","8 个 Q 头","每头独占 1 组 K/V","is-part-a"],["KV Cache 存储","8 组 K + 8 组 V","每 token 每层存 2×8×d 元素","is-part-b"],["相对体积","100%（基线）","长上下文极易爆显存与带宽","is-part-c"],["特点","原始多头基线","表达力强但 Decode 带宽代价高","is-part-d"]],
+        pct: 100, label: "MHA", ratio: "1.00×", tag: "基线",
+        note: "MHA（标准多头注意力）：每个 Q 头独享 K/V，参数与 KV Cache 最大，长上下文高并发时很快顶到 HBM 上限。"
+      },
+      gqa: {
+        boxes: [["Query 头","8 个 Q 头（分 2 组）","Q0~Q3 共享 KV0 · Q4~Q7 共享 KV1","is-part-a"],["KV Cache 存储","2 组 K + 2 组 V","每 token 每层存 2×2×d 元素","is-part-b"],["相对体积","25%（压缩 4×）","Decode 读 KV 带宽同步降至 1/4","is-part-c"],["特点","主流黄金甜点","几乎无损 MHA 表达力，Qwen/LLaMA 标配","is-part-d"]],
+        pct: 25, label: "GQA 4:1", ratio: "0.25×", tag: "省 75%",
+        note: "GQA（分组查询注意力）让每 4 个 Query 头共享 1 组 K/V：不减少 Query 计算能力，却把 KV Cache 显存和 Decode 读 KV 带宽砍掉 75%。"
+      },
+      mqa: {
+        boxes: [["Query 头","8 个 Q 头","全部 Q 头共享唯一 1 组 K/V","is-part-a"],["KV Cache 存储","1 组 K + 1 组 V","每 token 每层存 2×1×d 元素","is-part-b"],["相对体积","12.5%（压缩 8×）","极致省带宽","is-part-c"],["特点","激进压缩","部分模型训练稳定性与精度略逊于 GQA","is-part-d"]],
+        pct: 12.5, label: "MQA 8:1", ratio: "0.125×", tag: "省 87.5%",
+        note: "MQA（多查询注意力）把所有 Query 头压到唯一一套 KV 上：带宽极省，但今天大多模型更偏向 GQA 或 MLA 的折中方案。"
+      },
+      mla: {
+        boxes: [["Query 头","全部 Q 头（如 128 头）","Decode 时吸收 W_UK 直接对 c_KV 打分","is-part-a"],["KV Cache 存储","单份潜向量 c_KV + k_R","如 512 + 64 = 576 维（不再存每头 K/V）","is-part-b"],["相对体积","≈ 6%（压缩 15×+）","大幅释放长上下文并发空间","is-part-c"],["特点","DeepSeek-V2/V3 核心","低秩压缩 + 解耦 RoPE + 矩阵吸收","is-part-d"]],
+        pct: 7, label: "MLA", ratio: "~0.06×", tag: "省 93%+",
+        note: "MLA（多头潜在注意力）：只存极窄的联合压缩潜向量 c_KV 与解耦位置向量 k_R，兼顾超越 MHA 的表达力与比 MQA 更低的 KV 体积！"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-kv-mode]");
+    var flow = figure.querySelector("[data-kv-flow]");
+    var bars = figure.querySelector("[data-kv-bars]");
+    var note = figure.querySelector("[data-kv-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !flow) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-kv-mode", k);
+      flow.textContent = "";
+      m.boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        flow.appendChild(bx);
+      });
+      if (bars) {
+        var rows = bars.querySelectorAll(".learn-prob-row");
+        if (rows[1]) {
+          rows[1].querySelector(".learn-prob-tok small").textContent = m.label;
+          rows[1].querySelector(".learn-prob-fill").style.width = m.pct + "%";
+          rows[1].querySelector(".learn-prob-val").textContent = m.ratio;
+          rows[1].querySelector(".learn-prob-tag").textContent = m.tag;
+        }
+      }
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-kv-mode")); }); });
+    render("gqa");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="attn_mla"]').forEach(function (figure) {
+    var modes = {
+      naive: {
+        boxes: [["步骤 1 · 读缓存","读全部历史 c_KV","[Sk, dc]","is-part-a"],["步骤 2 · 展开大 K ❌","K = c_KV · W_UK","物化 [Sk, H×d] 巨型 K 矩阵！","is-err-box"],["步骤 3 · 展开大 V ❌","V = c_KV · W_UV","物化 [Sk, H×dv] 巨型 V 矩阵！","is-err-box"],["步骤 4 · 标准打分","Softmax(q·Kᵀ)·V","Decode 期 HBM 临时读写直接爆炸","is-part-b"]],
+        note: "朴素展开在 Prefill 大 Sq 时可用（配合 FlashAttention）；但在 Decode（Sq=1）下若把历史 10 万步 c_KV 展开成大 K/V，会把省下来的带宽全部吐回去！"
+      },
+      absorb: {
+        boxes: [["步骤 1 · 吸收 W_UK","q' = q · W_UKᵀ","把升维权重提前乘到单个 Query 上（几乎零开销）","is-part-a"],["步骤 2 · 直接打分","score = q' · c_KVᵀ","直接拿单份低秩潜向量 c_KV 点积，不解压大 K！","is-part-c"],["步骤 3 · 潜空间汇总","o_lat = softmax(s) · c_KV","直接在压缩潜空间里加权求和，不解压大 V！","is-part-b"],["步骤 4 · 吸收 W_UV","out = o_lat · (W_UV · W_O)","将 V 升维矩阵合并进输出投影，一次回到 D 维","is-part-d"]],
+        note: "代数结合律创造奇迹：(q · W_UKᵀ) · c_KVᵀ ≡ q · (c_KV · W_UK)ᵀ！Decode 单步 HBM 只需搬运极小的 c_KV（+ 解耦 k_R），无需展开巨型完整 K/V。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-mla-mode]");
+    var flow = figure.querySelector("[data-mla-flow]");
+    var note = figure.querySelector("[data-mla-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !flow) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-mla-mode", k);
+      flow.textContent = "";
+      m.boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        flow.appendChild(bx);
+      });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-mla-mode")); }); });
+    render("absorb");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="ffn_act"]').forEach(function (figure) {
+    var acts = {
+      relu: { label: "ReLU(x)", sub: "负区全 0（高稀疏）", vals: [["-2.0","0.00"],["-1.0","0.00"],["0.0","0.00"],["1.0","+1.00"],["2.0","+2.00"]], badges: [["公式: ","max(0, x)"],["稀疏性: ","负半轴全 0（天然稀疏）"],["量化特性: ","全非负偏斜 → 非对称量化更优","is-warn"],["代表: ","原始 Transformer / OPT"]], note: "ReLU 计算最简单、天然制造大量 0 激活，但负区梯度恒 0；输出全非负使对称量化浪费一半刻度。" },
+      relu2: { label: "ReLU²(x)", sub: "更强稀疏 + 放大强特征", vals: [["-2.0","0.00"],["-1.0","0.00"],["0.0","0.00"],["1.0","+1.00"],["2.0","+4.00"]], badges: [["公式: ","max(0, x)²"],["稀疏性: ","极高（弱正值压小、负值归零）"],["算子成本: ","无超越函数（仅比较与平方）"],["代表: ","Primer / 部分稀疏友好模型"]], note: "ReLU² 兼顾了 ReLU 的高稀疏无超越函数优势与更平滑的一阶导数，但在大数值端增长更快，需防 FP16 溢出。" },
+      gelu: { label: "GELU(x)", sub: "负区平滑微凹", vals: [["-2.0","-0.05"],["-1.0","-0.16"],["0.0","0.00"],["1.0","+0.84"],["2.0","+1.95"]], badges: [["公式: ","x · Φ(x)（常用 tanh 近似）"],["稀疏性: ","低（负区保留小幅非零）"],["算子成本: ","含超越函数（依赖 SFU/Vector 融合）"],["代表: ","BERT / GPT-2 / GPT-3"]], note: "GELU 按输入大小平滑加权通过，避免了 ReLU 在 0 点的硬折角，曾是 GPT-2/GPT-3 时代绝对主力。" },
+      silu: { label: "SiLU(x)", sub: "x · sigmoid(x)", vals: [["-2.0","-0.24"],["-1.0","-0.27"],["0.0","0.00"],["1.0","+0.73"],["2.0","+1.76"]], badges: [["公式: ","x / (1 + e⁻ˣ)"],["形态: ","平滑非单调（x≈−1.28 处达谷底）"],["工程用法: ","几乎总是与 gate×up 融合成 silu_and_mul"],["代表: ","现代 SwiGLU 内部激活"]], note: "SiLU（Swish）形态与 GELU 高度相似且计算更简洁，是现代门控 FFN（SwiGLU）的核心激活核。" },
+      swiglu: { label: "SiLU(x)", sub: "× up(x) 门控", vals: [["-2.0","-0.24"],["-1.0","-0.27"],["0.0","0.00"],["1.0","+0.73"],["2.0","+1.76"]], badges: [["公式: ","down(SiLU(xW_gate) ⊙ (xW_up))"],["矩阵数: ","3 矩阵（中间维常取 ≈ 8/3 D）"],["融合算子: ","gate+up 合并 GEMM + silu_and_mul","is-warn"],["代表模型: ","LLaMA / Qwen / DeepSeek / GLM"]], note: "SwiGLU 用一条平滑非线性门控支路（SiLU）逐元素调制另一条线性支路（up），表达力显著优于传统 2 矩阵 FFN，是现代 LLM 绝对主流。" }
+    };
+    var tabs = figure.querySelectorAll("[data-act-key]");
+    var grid = figure.querySelector("[data-act-grid]");
+    var meta = figure.querySelector("[data-act-meta]");
+    var note = figure.querySelector("[data-act-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !grid) return;
+    function render(k) {
+      var a = acts[k];
+      setTabs(tabs, "data-act-key", k);
+      grid.textContent = "";
+      a.vals.forEach(function (v) {
+        var card = el("div", "learn-quant-card");
+        card.appendChild(el("small", "", "输入 x"));
+        card.appendChild(el("b", "", v[0]));
+        card.appendChild(el("span", "learn-quant-arrow", "↓ " + a.label));
+        card.appendChild(el("code", "is-part-c", v[1]));
+        card.appendChild(el("small", "", a.sub));
+        grid.appendChild(card);
+      });
+      meta.textContent = "";
+      a.badges.forEach(function (bg) { addBadge(meta, bg[0], bg[1], bg[2] || ""); });
+      note.textContent = a.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-act-key")); }); });
+    render("swiglu");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="ffn_norm"]').forEach(function (figure) {
+    var modes = {
+      fuse: {
+        boxes: [["合并投影","gate_up_proj","把 W_gate 和 W_up 拼成 1 次 [T,D]@[D,2I] 大 GEMM","is-part-a"],["融合激活","silu_and_mul","片上切半同时算 SiLU(a)⊙b，省 1 次完整 HBM 读写","is-part-b"],["降维投影","down_proj","[T, I] @ [I, D] → 回到隐藏维 D","is-part-c"],["残差融合","fused_add_rmsnorm","残差相加与下层 RMSNorm 常融进同一个 Kernel","is-part-d"]],
+        note: "激活函数与 Norm 都是典型 Memory-bound 逐元素算子：vLLM 等框架通过 gate_up 合并、silu_and_mul 与 fused_add_rmsnorm 把 HBM 读写压到最低。"
+      },
+      rms: {
+        boxes: [["LayerNorm","减均值 + 除标准差","需统计均值与方差两次，多一组偏置参数 β","is-part-b"],["RMSNorm（主流）","只除均方根 √(mean(x²)+ε)","省去减均值与偏置 β，约减 1/3 归约开销","is-part-a"],["归约轴铁律","沿末轴 dim = −1","每 token 独立统计，绝不跨 token 防泄露未来","is-part-c"],["精度护栏","FP32 内部累加","平方和在 FP32 中累加防 BF16/FP16 溢出","is-part-d"]],
+        note: "现代 LLM 几乎全面使用 RMSNorm：精度不输 LayerNorm，算子更简单且极易与前序残差相加融合成单 Kernel。"
+      },
+      qknorm: {
+        boxes: [["Pre-Norm 主干","x = x + Sub(Norm(x))","保留贯穿首尾的无损恒等残差通路","is-part-a"],["Post-Norm（旧）","x = Norm(x + Sub(x))","深层梯度易爆炸或消失，训练难收敛","is-part-b"],["QK-Norm（新趋势）","Norm(Q) · Norm(K)ᵀ","在点积前对 Q/K 按头做轻量 RMSNorm","is-part-c"],["核心收益","防止注意力 Logits 暴涨","提升超深层、低精度与长上下文数值稳定性","is-part-d"]],
+        note: "Pre-Norm 稳定了主干残差流，而 QK-Norm（如 Qwen3 / Gemma）进一步管住了注意力打分自身的数值爆炸风险。"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-norm-tab]");
+    var flow = figure.querySelector("[data-norm-flow]");
+    var note = figure.querySelector("[data-norm-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !flow) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-norm-tab", k);
+      flow.textContent = "";
+      m.boxes.forEach(function (b) {
+        var bx = el("div", "learn-scheme-box " + b[3]);
+        bx.appendChild(el("small", "", b[0])); bx.appendChild(el("strong", "", b[1])); bx.appendChild(el("span", "", b[2]));
+        flow.appendChild(bx);
+      });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-norm-tab")); }); });
+    render("fuse");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="moe_route"]').forEach(function (figure) {
+    var modes = {
+      bal: {
+        nodes: [
+          ["共享专家（Always-on）","Shared Expert","全部 8 token 必经（承接通用知识）","is-active-node"],
+          ["路由专家 0","Expert 0（4 token）","t0 t2 t4 t6（均衡满载）","is-active-node"],
+          ["路由专家 1","Expert 1（4 token）","t0 t1 t5 t7（均衡满载）","is-active-node"],
+          ["路由专家 2","Expert 2（4 token）","t1 t3 t4 t7（均衡满载）","is-active-node"],
+          ["路由专家 3","Expert 3（4 token）","t2 t3 t5 t6（均衡满载）","is-active-node"],
+          ["All-to-All Combine","加权回写残差","各卡同步完成，几乎无等待空泡","is-active-node"]
+        ],
+        meta: [["总路由任务量: ","8 × Top-2 = 16 token-slots",""],["最慢专家负载: ","4 tokens（理想均衡 1.0×）",""],["吞吐状态: ","各卡同时收工，硬件利用率最高",""]],
+        note: "理想均衡场景：每个路由专家都恰好处理 4 个 token，EP 跨卡 Combine 同步几乎没有木桶等待！"
+      },
+      skew: {
+        nodes: [
+          ["共享专家（Always-on）","Shared Expert","全部 8 token 必经（承接通用知识）","is-active-node"],
+          ["路由专家 0 · 热点！","Expert 0（7 token）","t0 t1 t2 t3 t4 t5 t6 — 全组等它算完！","is-hot-node"],
+          ["路由专家 1","Expert 1（4 token）","t0 t2 t4 t7","is-active-node"],
+          ["路由专家 2","Expert 2（3 token）","t1 t5 t7","is-active-node"],
+          ["路由专家 3 · 偏冷","Expert 3（2 token）","t3 t6（早早算完空转等待）","is-idle"],
+          ["All-to-All Combine","加权回写残差","按 Router 权重加权合并回 [T, D]","is-active-node"]
+        ],
+        meta: [["总路由任务量: ","8 × Top-2 = 16 token-slots",""],["最慢专家负载: ","7 tokens（均衡时的 1.75×）","is-warn"],["关键瓶颈: ","EP 跨卡 All-to-All 通信 + 热点排队",""]],
+        note: "总计算量虽然一样，但在专家并行（EP）下 Combine 必须等最慢的那张热点卡算完——这就是为什么 MoE 既要看激活参数，更要盯专家负载均衡！"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-moe-mode]");
+    var grid = figure.querySelector("[data-moe-grid]");
+    var meta = figure.querySelector("[data-moe-meta]");
+    var note = figure.querySelector("[data-moe-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !grid) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-moe-mode", k);
+      grid.textContent = "";
+      m.nodes.forEach(function (n) {
+        var nd = el("div", "learn-hw-node " + n[3]);
+        nd.appendChild(el("small", "", n[0])); nd.appendChild(el("strong", "", n[1])); nd.appendChild(el("span", "", n[2]));
+        grid.appendChild(nd);
+      });
+      meta.textContent = "";
+      m.meta.forEach(function (bg) { addBadge(meta, bg[0], bg[1], bg[2]); });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-moe-mode")); }); });
+    render("skew");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="moe_engram"]').forEach(function (figure) {
+    var tabs = figure.querySelectorAll("[data-sp-mode]");
+    var grid = figure.querySelector("[data-sp-grid]");
+    var lanes = figure.querySelectorAll("[data-sp-lane]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !grid) return;
+    function setMode(mode) {
+      setTabs(tabs, "data-sp-mode", mode);
+      grid.classList.toggle("is-single-lane", mode !== "both");
+      lanes.forEach(function (l) { l.hidden = mode !== "both" && l.getAttribute("data-sp-lane") !== mode; });
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { setMode(b.getAttribute("data-sp-mode")); }); });
+    setMode("both");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="lc_sparse"]').forEach(function (figure) {
+    var modes = {
+      full: {
+        label: "当前 Query = t11 · 读取全部 12 个历史位置（无跳过）",
+        slots: [0,1,2,3,4,5,6,7,8,9,10,11].map(function (i) { return ["t" + i, "读", "is-part-a"]; }),
+        meta: [["复杂度: ","O(L²)（128K 以上极慢）","is-warn"],["召回能力: ","100% 全局精确可见",""],["系统特点: ","连续访存最规则，但带宽/算力爆炸",""]],
+        note: "Full Attention 对全部历史做稠密点积：精度上限最高，但长度拉到 128K–1M 时计算量按平方暴涨。"
+      },
+      swa: {
+        label: "当前 Query = t11 · 固定滑动窗口 W=4，只读最近 t8~t11",
+        slots: [0,1,2,3,4,5,6,7,8,9,10,11].map(function (i) { return ["t" + i, i >= 8 ? "窗内" : "跳过", i >= 8 ? "is-part-a" : "is-unused"]; }),
+        meta: [["复杂度: ","O(L·W)（环形缓存定长）",""],["召回能力: ","单层看不见远距离 t1/t4（靠多层慢传）","is-warn"],["系统特点: ","访存极规整，常与 Full Attention 交替混排",""]],
+        note: "Sliding Window（SWA）硬性只保留最近 W 个 token：极其省内存，但单层直接丢弃了远处的关键锚点信息。"
+      },
+      block: {
+        label: "当前 Query = t11 · 分块稀疏（NSA）：粗压缩块 + 选定关键块 [t0~t3] + 局部窗 [t8~t11]",
+        slots: [0,1,2,3,4,5,6,7,8,9,10,11].map(function (i) { return ["t" + i, i < 4 ? "选中块" : (i >= 8 ? "局部窗" : "粗压缩"), i < 4 ? "is-part-b" : (i >= 8 ? "is-part-a" : "is-unused")]; }),
+        meta: [["复杂度: ","O(L · (粗块 + 选中块 + 局部窗))",""],["召回能力: ","块级全局召回",""],["系统特点: ","按连续块访问，极契合 GPU Tensor Core",""]],
+        note: "分块稀疏注意力（如 NSA）把连续 token 打包成块做粗筛与块选，天然对齐硬件连续块访存。"
+      },
+      dsa: {
+        label: "当前 Query = t11 · 阶段 1：Lightning Indexer 粗扫全史打分 → 阶段 2：仅挑 Top-K = 4 槽送进主 MLA",
+        slots: [[0,"0.02","is-unused"],[1,"0.94","is-part-b"],[2,"0.05","is-unused"],[3,"0.03","is-unused"],[4,"0.88","is-part-b"],[5,"0.04","is-unused"],[6,"0.01","is-unused"],[7,"0.06","is-unused"],[8,"0.11","is-unused"],[9,"0.15","is-unused"],[10,"0.91","is-part-a"],[11,"0.99","is-part-a"]].map(function (s) { return ["t" + s[0], s[1], s[2]]; }),
+        meta: [["复杂度: ","O(L·K)（K 固定如 2048，摆脱 O(L²)）",""],["召回能力: ","动态全局检索（能直接抓回远处的 t1 / t4！）",""],["系统协同: ","不规则 Top-K 索引需定制 Kernel（如 FlashMLA）","is-warn"]],
+        note: "DeepSeek Lightning Indexer（DSA）像“高速速览目录”：先以极低代价给全历史打相关性分，只把 Top-K 最相关位置交给昂贵的主 Attention/MLA！"
+      }
+    };
+    var tabs = figure.querySelectorAll("[data-lc-mode]");
+    var lbl = figure.querySelector("[data-lc-strip-label]");
+    var strip = figure.querySelector("[data-lc-strip]");
+    var meta = figure.querySelector("[data-lc-meta]");
+    var note = figure.querySelector("[data-lc-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !strip) return;
+    function render(k) {
+      var m = modes[k];
+      setTabs(tabs, "data-lc-mode", k);
+      lbl.textContent = m.label;
+      strip.textContent = "";
+      m.slots.forEach(function (s) {
+        var sp = el("span", "learn-tensor-slot " + s[2]);
+        sp.appendChild(el("small", "", s[0])); sp.appendChild(el("b", "", s[1]));
+        strip.appendChild(sp);
+      });
+      meta.textContent = "";
+      m.meta.forEach(function (bg) { addBadge(meta, bg[0], bg[1], bg[2]); });
+      note.textContent = m.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-lc-mode")); }); });
+    render("dsa");
+  });
+
+  document.querySelectorAll('[data-arch2-diagram="lc_cost"]').forEach(function (figure) {
+    var lens = {
+      "4": { full: ["1×", 10, "基线"], kv: ["1×", 10, "基线"], dsa: ["1×", 10, "全量以内"], note: "4K 短上下文（基准 1×）：此时 Full Attention 占比尚小，往往无需启用复杂稀疏索引。" },
+      "32": { full: ["64×", 64, "平方增长"], kv: ["8×", 20, "线性 8×"], dsa: ["8×", 16, "省 87.5%"], note: "32K（长度 ×8）：KV 显存涨 8 倍，Full Attention 计算量已暴涨 64 倍；Top-K=2K 稀疏注意力可省下 87.5% 主注意力算力。" },
+      "128": { full: ["1024×", 100, "平方爆炸"], kv: ["32×", 28, "线性 32×"], dsa: ["32×", 8, "省 96.9%"], note: "上下文从 4K 拉长 32 倍到 128K 时：线性层和 KV 容量增长 32×，而 Full Attention 计算量暴涨 32² = 1024×！固定 Top-K = 2K 的 DSA 可砍掉 96.9% 主注意力算力。" },
+      "1024": { full: ["65536×", 100, "完全不可行"], kv: ["256×", 45, "线性 256×"], dsa: ["256×", 5, "省 99.6%"], note: "1M 超长上下文（长度 ×256）：Full Attention 暴涨 65,536 倍彻底击穿算力；必须结合 MLA/KV8 纵向压缩与 Lightning Indexer 横向稀疏！" }
+    };
+    var tabs = figure.querySelectorAll("[data-len-k]");
+    var bars = figure.querySelector("[data-len-bars]");
+    var note = figure.querySelector("[data-len-note]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    if (!tabs.length || !bars) return;
+    function render(k) {
+      var d = lens[k];
+      setTabs(tabs, "data-len-k", k);
+      var rows = bars.querySelectorAll(".learn-prob-row");
+      [d.full, d.kv, d.dsa].forEach(function (item, idx) {
+        if (!rows[idx]) return;
+        rows[idx].querySelector(".learn-prob-fill").style.width = item[1] + "%";
+        rows[idx].querySelector(".learn-prob-val").textContent = item[0];
+        rows[idx].querySelector(".learn-prob-tag").textContent = item[2];
+      });
+      note.textContent = d.note;
+    }
+    if (ctrl) ctrl.hidden = false;
+    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-len-k")); }); });
+    render("128");
+  });
+
+  /* =========================================================
+     9. 推理理论分析（Roofline 交互实验室 & 显存并发账本）
+     ========================================================= */
+  document.querySelectorAll('[data-theory-lab="roofline"]').forEach(function (figure) {
+    var hwBtns = figure.querySelectorAll("[data-rf-hw]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    var sliders = figure.querySelector("[data-rf-sliders]");
+    var bInput = figure.querySelector("[data-rf-b]");
+    var wSelect = figure.querySelector("[data-rf-w]");
+    var gSelect = figure.querySelector("[data-rf-g]");
+    var bVal = figure.querySelector("[data-rf-b-val]");
+    var wVal = figure.querySelector("[data-rf-w-val]");
+    var gVal = figure.querySelector("[data-rf-g-val]");
+    var plot = figure.querySelector("[data-rf-plot]");
+    var meta = figure.querySelector("[data-rf-meta]");
+    var note = figure.querySelector("[data-rf-note]");
+    if (!hwBtns.length || !plot || !bInput || !wSelect || !gSelect) return;
+
+    var SVG_NS = "http://www.w3.org/2000/svg";
+    var batches = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
+    var hws = {
+      h100_bf16: { name: "H100 BF16", peak: 989, bw: 3.35 },
+      h100_fp8: { name: "H100 FP8", peak: 1979, bw: 3.35 },
+      a910b_fp16: { name: "昇腾 910B FP16", peak: 320, bw: 1.60 }
+    };
+    var curHw = "h100_bf16";
+
+    function svgEl(tag, attrs, text) {
+      var n = document.createElementNS(SVG_NS, tag);
+      Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
+      if (text !== undefined) n.textContent = text;
+      return n;
+    }
+    function xOf(oi) {
+      var c = Math.max(0.75, Math.min(2000, oi));
+      return 90 + 185 * Math.log10(c);
+    }
+    function yOf(tf) {
+      var c = Math.max(1, Math.min(3000, tf));
+      return 248 - 63 * Math.log10(c);
+    }
+
+    function render() {
+      var hw = hws[curHw];
+      var B = batches[parseInt(bInput.value, 10) || 0];
+      var bwBytes = parseFloat(wSelect.value);
+      var g = parseFloat(gSelect.value);
+      var ridge = hw.peak / hw.bw;
+      var D = 4096;
+      var bAct = bwBytes === 1 ? 1 : 2;
+      var oiLin = (2 * B * D * D) / (bwBytes * D * D + 2 * B * D * bAct);
+      var tfLin = Math.min(hw.peak, oiLin * hw.bw);
+      var bKv = bwBytes === 1 ? 1 : 2;
+      var oiAtt = (2 * g) / bKv;
+      var tfAtt = Math.min(hw.peak, oiAtt * hw.bw);
+      var bStar = Math.ceil((ridge * bwBytes) / 2);
+
+      if (bVal) bVal.textContent = String(B);
+      if (wVal) wVal.textContent = bwBytes === 2 ? "BF16 (2B)" : (bwBytes === 1 ? "FP8 (1B)" : "W4A16 (0.5B)");
+      if (gVal) gVal.textContent = g === 1 ? "MHA (g=1)" : (g === 8 ? "GQA-8 (g=8)" : "MLA 吸收 (g≈64)");
+
+      plot.textContent = "";
+      var x0 = 66;
+      var oi0 = Math.pow(10, (x0 - 90) / 185);
+      var y0 = yOf(Math.min(hw.peak, oi0 * hw.bw));
+      var xR = xOf(ridge);
+      var yR = yOf(hw.peak);
+
+      plot.appendChild(svgEl("polyline", {
+        points: x0.toFixed(1) + "," + y0.toFixed(1) + " " + xR.toFixed(1) + "," + yR.toFixed(1) + " 782," + yR.toFixed(1),
+        fill: "none", stroke: "var(--hue-blue)", "stroke-width": "2.6"
+      }));
+      plot.appendChild(svgEl("line", {
+        x1: xR.toFixed(1), y1: yR.toFixed(1), x2: xR.toFixed(1), y2: "254",
+        stroke: "var(--dim)", "stroke-dasharray": "4,3"
+      }));
+      var rAnchor = xR > 580 ? "end" : "start";
+      var rTextX = xR > 580 ? xR - 8 : xR + 8;
+      plot.appendChild(svgEl("text", {
+        x: rTextX.toFixed(1), y: (yR + 18).toFixed(1), "text-anchor": rAnchor,
+        "class": "fam-mono", fill: "var(--hue-blue)"
+      }, "拐点 Ridge ≈ " + ridge.toFixed(0) + " FLOPs/B"));
+      plot.appendChild(svgEl("text", {
+        x: "774", y: Math.max(36, yR - 8).toFixed(1), "text-anchor": "end", "class": "fam-mono-dim"
+      }, hw.name + " 峰值 " + hw.peak + " TFLOPS"));
+
+      var xL = xOf(oiLin), yL = yOf(tfLin);
+      plot.appendChild(svgEl("circle", { cx: xL.toFixed(1), cy: yL.toFixed(1), r: "7", fill: "var(--hue-orange)" }));
+      var lAnchor = xL > 540 ? "end" : "start";
+      var lX = xL > 540 ? xL - 12 : xL + 12;
+      plot.appendChild(svgEl("text", {
+        x: lX.toFixed(1), y: Math.max(38, yL - 10).toFixed(1), "text-anchor": lAnchor,
+        "class": "fam-mono", fill: "var(--hue-orange)"
+      }, "线性层 (B=" + B + ", OI≈" + oiLin.toFixed(1) + ")"));
+
+      var xA = xOf(oiAtt), yA = yOf(tfAtt);
+      plot.appendChild(svgEl("circle", { cx: xA.toFixed(1), cy: yA.toFixed(1), r: "7", fill: "var(--hue-green)" }));
+      var aAnchor = xA > 520 ? "end" : "start";
+      var aX = xA > 520 ? xA - 12 : xA + 12;
+      plot.appendChild(svgEl("text", {
+        x: aX.toFixed(1), y: Math.min(246, yA + 18).toFixed(1), "text-anchor": aAnchor,
+        "class": "fam-mono", fill: "var(--hue-green)"
+      }, "Attention Decode (OI=" + oiAtt.toFixed(1) + ")"));
+
+      if (meta) {
+        meta.textContent = "";
+        addBadge(meta, "硬件拐点 Ridge: ", ridge.toFixed(1) + " FLOPs/B");
+        addBadge(meta, "线性层 OI: ", oiLin.toFixed(1) + " (" + (oiLin >= ridge ? "算力受限" : "访存受限") + ")");
+        addBadge(meta, "线性满载拐点 B*: ", "~" + bStar);
+        addBadge(meta, "Attention OI: ", oiAtt.toFixed(1) + " FLOPs/B（与 B 无关）", "is-warn");
+      }
+      if (note) {
+        note.textContent = oiLin >= ridge
+          ? "B=" + B + " 时线性层已跨过 " + hw.name + " 拐点（进入 Compute-bound，有效算力逼近 " + hw.peak + " TFLOPS）；但 Attention Decode 仍停留在 OI=" + oiAtt.toFixed(1) + "，受 KV 带宽钳制。"
+          : "当前 B=" + B + " 下，线性层处于斜坡左侧（仅用约 " + Math.round((tfLin / hw.peak) * 100) + "% 峰值算力）；继续调大 Batch（至 B*≈" + bStar + "）或压低权重位宽可把橙点推向拐点，而绿点只受 g 与 KV 精度控制。";
+      }
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    if (sliders) sliders.hidden = false;
+    hwBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        curHw = b.getAttribute("data-rf-hw");
+        setTabs(hwBtns, "data-rf-hw", curHw);
+        render();
+      });
+    });
+    bInput.addEventListener("input", render);
+    wSelect.addEventListener("change", render);
+    gSelect.addEventListener("change", render);
+    render();
+  });
+
+  document.querySelectorAll('[data-theory-lab="memory"]').forEach(function (figure) {
+    var tabs = figure.querySelectorAll("[data-mem-preset]");
+    var ctrl = figure.querySelector(".learn-math-control");
+    var subCtrl = figure.querySelector("[data-mem-controls]");
+    var sSel = figure.querySelector("[data-mem-s]");
+    var hbmSel = figure.querySelector("[data-mem-hbm]");
+    var sVal = figure.querySelector("[data-mem-s-val]");
+    var hbmVal = figure.querySelector("[data-mem-hbm-val]");
+    var bars = figure.querySelector("[data-mem-bars]");
+    var meta = figure.querySelector("[data-mem-meta]");
+    var note = figure.querySelector("[data-mem-note]");
+    if (!tabs.length || !sSel || !hbmSel || !bars) return;
+
+    var presets = {
+      "70b_gqa": { name: "70B Dense (GQA-8 · BF16)", wHbm: 140, wHost: 0, kvBytesPerTok: 327680, fixedMb: 0, desc: "经典 GQA-8 BF16（320 KB/tok），长上下文下 KV 迅速吃光剩余 HBM。" },
+      m25: { name: "MiniMax-M2.5 (229B FP8)", wHbm: 229, wHost: 0, kvBytesPerTok: 131072, fixedMb: 0, desc: "229B MoE 总参驻留 HBM（FP8 ≈ 229 GB），标准 GQA + FP8 缓存估算约 128 KB/tok。" },
+      qwen_next: { name: "Qwen3.8-Flash-Next (125B+51B)", wHbm: 125, wHost: 51, kvBytesPerTok: 16384, fixedMb: 36, desc: "51B N-gram 卸载至主机 DRAM；GDN 线性层占 O(1) 定长状态（~36 MB/req），仅周期 QSA 层随 S 增长。" },
+      ds_v41: { name: "DeepSeek-V4.1-Flash (FP4 KV)", wHbm: 552, wHost: 196, kvBytesPerTok: 890, fixedMb: 0, desc: "552B 主干放 HBM，196B Engram 卸载主机 DRAM；MLA + CSA2 + FP4 KV 压至仅 ~890 B/tok！" }
+    };
+    var cur = "70b_gqa";
+
+    function fmtS(s) { return s >= 1048576 ? "1M" : (Math.round(s / 1024) + "K"); }
+
+    function render() {
+      var p = presets[cur];
+      var S = parseInt(sSel.value, 10);
+      var hbm = parseFloat(hbmSel.value);
+      var reserve = Math.round(hbm * 0.10);
+      var kvPool = hbm - reserve - p.wHbm;
+      var perReqGb = (p.kvBytesPerTok * S) / (1024 * 1024 * 1024) + (p.fixedMb / 1024);
+      var maxB = kvPool > 0 ? Math.floor(kvPool / perReqGb) : 0;
+
+      if (sVal) sVal.textContent = fmtS(S);
+      if (hbmVal) hbmVal.textContent = hbm + " GB";
+
+      bars.textContent = "";
+      var bar = el("div", "learn-mem-bar");
+      if (kvPool <= 0) {
+        var over = el("div", "learn-mem-seg is-over", "权重 " + p.wHbm + " GB 已超过可用 HBM（需多卡 TP/PP/EP 切分！）");
+        over.style.width = "100%";
+        bar.appendChild(over);
+      } else {
+        var wPct = Math.max(8, (p.wHbm / hbm) * 100);
+        var rPct = Math.max(8, (reserve / hbm) * 100);
+        var kPct = Math.max(0, 100 - wPct - rPct);
+        var sW = el("div", "learn-mem-seg is-w", wPct >= 14 ? ("权重 " + p.wHbm + " GB") : "");
+        sW.style.width = wPct.toFixed(1) + "%"; sW.title = "权重 " + p.wHbm + " GB";
+        var sK = el("div", "learn-mem-seg is-kv", kPct >= 16 ? ("状态可用池 " + kvPool.toFixed(0) + " GB") : (kPct >= 8 ? (kvPool.toFixed(0) + "G") : ""));
+        sK.style.width = kPct.toFixed(1) + "%"; sK.title = "状态可用池 " + kvPool.toFixed(0) + " GB";
+        var sR = el("div", "learn-mem-seg is-res", rPct >= 10 ? ("预留 " + reserve + " GB") : "");
+        sR.style.width = rPct.toFixed(1) + "%"; sR.title = "预留 " + reserve + " GB";
+        bar.appendChild(sW); bar.appendChild(sK); bar.appendChild(sR);
+      }
+      bars.appendChild(bar);
+
+      if (meta) {
+        meta.textContent = "";
+        addBadge(meta, "HBM 权重: ", p.wHbm + " GB");
+        addBadge(meta, "主机 DRAM 卸载表: ", p.wHost + " GB");
+        addBadge(meta, "单请求 " + fmtS(S) + " 状态: ", perReqGb >= 1 ? (perReqGb.toFixed(2) + " GB") : ((perReqGb * 1024).toFixed(0) + " MB"));
+        addBadge(meta, "理论最大并发: ", kvPool <= 0 ? "0（HBM 不足，需切分）" : ("~" + maxB + " 路"), "is-warn");
+      }
+      if (note) {
+        note.textContent = kvPool <= 0
+          ? p.name + " 仅 HBM 主干权重就需要 " + p.wHbm + " GB，在 " + hbm + " GB 节点下无法单池装入——必须先扩容节点 HBM 或按下一篇《多卡切分》做 TP/PP/EP 切分。"
+          : p.desc + " 当前 " + hbm + " GB HBM 扣除权重与 10% 预留后剩 " + kvPool.toFixed(0) + " GB 状态池，按 " + fmtS(S) + " 长度可承载约 " + maxB + " 路并发。";
+      }
+    }
+
+    if (ctrl) ctrl.hidden = false;
+    if (subCtrl) subCtrl.hidden = false;
+    tabs.forEach(function (b) {
+      b.addEventListener("click", function () {
+        cur = b.getAttribute("data-mem-preset");
+        setTabs(tabs, "data-mem-preset", cur);
+        render();
+      });
+    });
+    sSel.addEventListener("change", render);
+    hbmSel.addEventListener("change", render);
+    render();
+  });
+
+  /* =========================================================
+     10. 模型家族交互架构浏览器（InfraTech 风格：整网层堆叠 + 可点击前向计算流）
+     ========================================================= */
+  var FAM_EXPLORER_DATA = {
+    glm: {
+      def: "glm53f",
+      models: {
+        glm5: {
+          tab: "① GLM-5 (744B/40B · 基座)",
+          macroTitle: "GLM-5 · 78 层旗舰基座",
+          macroSub: "MLA + DSA 稀疏注意力",
+          stack: [
+            ["输入 Embedding", "V = 154,880 · D = 6144", "blue"],
+            ["L0–L2 · 3 层 Dense", "浅层稠密热身 · 稳定路由", "orange"],
+            ["L3–L77 · 75 层 MoE", "MLA(DSA) + 256 选 8 + 1 共享", "blue"],
+            ["Final RMSNorm + LM Head", "128K–200K 上下文 + MTP", "violet"]
+          ],
+          specs: ["总参: 744B（驻留 HBM）", "激活: ~40B / token", "核心: MLA + DSA + 256E8"],
+          streams: 1, streamLabel: "Pre-Norm 单残差流",
+          steps: [
+            { t: "① 词嵌入与输入入口", s: "Token IDs ➔ 隐状态 [T, 6144]", shape: "[T] ➔ [T, 6144]", hw: "离散 Gather 访存", spec: "V=154,880 · D=6144",
+              note: "GLM-5 主干隐藏维 D=6144。前 3 层采用稠密 FFN 热身，第 3 层起全面切换为细粒度 MoE。" },
+            { t: "② RMSNorm + MLA 潜投影", s: "压出 c_KV (512) 与解耦 RoPE 维度", shape: "[T, 6144] ➔ c_KV [T, 512]", hw: "高算术强度 GEMM", spec: "MLA 压缩 KV 降 >90%",
+              note: "通过低秩潜投影把庞大的 K/V 压缩进仅 512 维的 c_KV + 64 维解耦 RoPE 向量，大幅削减长上下文 KV 显存。" },
+            { t: "③ MLA + DSA 稀疏注意力", s: "Lightning Indexer 挑 Top-K 物理块", shape: "Q·c_KVᵀ ➔ [T, 6144]", hw: "Decode 读潜向量带宽受限", spec: "DSA 动态 Top-K 稀疏",
+              side: ["Lightning Indexer", "每层独立选 Top-K 页", "cyan"],
+              note: "引入 DeepSeek 同源 DSA 动态稀疏索引器，按块快速筛选全局最相关历史 KV，避免长序列 O(L²) 算力失控。" },
+            { t: "④ O-proj + 残差汇合 + Norm", s: "多头输出投影回 D=6144 并相加", shape: "[T, 6144] ➔ [T, 6144]", hw: "GEMM + AddRMSNorm 融合", spec: "单流 Pre-Norm 残差",
+              note: "O 投影后经融合 Add+RMSNorm 回汇残差流，进入 MoE 门控与专家计算。" },
+            { t: "⑤ 256 选 8 MoE + 共享专家", s: "Sigmoid 路由挑 8 个细粒度 SwiGLU 专家", shape: "[T, 6144] ➔ 激活 ~40B", hw: "Grouped GEMM + EP All2All", spec: "256 路由 + 1 共享专家",
+              side: ["Shared Expert 旁路", "每 Token 必算 · 掩盖通信", "green"],
+              note: "75 层 MoE 均配置 256 选 8 路由专家与 1 个常驻共享专家；部署时可将共享专家置于独立流掩盖 EP 通信。" },
+            { t: "⑥ 残差输出 ➔ LM Head / MTP", s: "Final RMSNorm 映射至 154K 词表", shape: "[T, 6144] ➔ [B, 154880]", hw: "大词表投影 + 免排序采样", spec: "支持原生 MTP 投机头",
+              side: ["原生 MTP 预测头", "推理期自投机加速吐字", "violet"],
+              note: "主干输出经最终归一化与 LM Head 采样下个 Token，并可利用原生 MTP 头提升低并发 Decode 吞吐。" }
+          ]
+        },
+        glm53: {
+          tab: "② GLM-5.3 (753B/40B · 旗舰)",
+          macroTitle: "GLM-5.3 · 1M 旗舰架构",
+          macroSub: "DSA + IndexShare 跨层索引复用",
+          stack: [
+            ["输入 Embedding", "原生 1M 上下文扩展", "blue"],
+            ["浅层 Dense 热身", "稳定超长序列特征分布", "orange"],
+            ["MoE + DSA (Reindex 层)", "轻量索引器建 Top-K 索引表", "cyan"],
+            ["MoE + DSA (IndexShare 层)", "直接复用前层索引 · 零重算!", "green"],
+            ["LM Head + 编码/Agent 优化", "slime 异步 RL 后训练", "violet"]
+          ],
+          specs: ["总参: ~753B（旗舰集群）", "激活: ~40B / token", "核心: DSA + IndexShare"],
+          streams: 1, streamLabel: "Pre-Norm 单残差流",
+          steps: [
+            { t: "① 1M 长上下文输入嵌入", s: "支持超长代码仓与安全审计轨迹", shape: "[T] ➔ [T, D]", hw: "Gather + 长程 RoPE 缩放", spec: "原生 1M 上下文窗口",
+              note: "GLM-5.3 面向超长代码库、复杂多轮 Agent 与漏洞审计，在 753B/40B 旗舰规模上打通原生 1M 窗口。" },
+            { t: "② RMSNorm + MLA 压缩投影", s: "生成压缩潜向量与位置编码向量", shape: "[T, D] ➔ [c_KV, k_R]", hw: "FP8 / W8A8 量化 GEMM", spec: "MLA 极低单 Token KV",
+              note: "沿用高效 MLA 潜向量压缩机制，为 1M 长度下控制单请求 KV 体积打牢底座。" },
+            { t: "③ DSA + IndexShare 跨层复用", s: "仅关键层建索引，相邻层直接共享！", shape: "复用 Top-K 索引 ➔ 精算 MLA", hw: "大幅削减 1M 索引算力", spec: "跨层共享 Indexer 选词",
+              side: ["IndexShare 缓存", "相邻稀疏块零重算复用", "cyan"],
+              note: "GLM-5.3 最标志性的架构优化：相邻多个稀疏注意力层共享同一份 Indexer Top-K 选块结果，大幅省去 1M 长度下的重复检索开销。" },
+            { t: "④ 残差回汇与归一化", s: "O-proj + TP AllReduce + AddRMSNorm", shape: "[T, D] ➔ [T, D]", hw: "跨通信融合核 / MC2", spec: "机内 TP + 跨机 EP 协同",
+              note: "多卡集群部署时，O-proj 后紧接低延迟 AllReduce 或昇腾 MC2 通算融合核再回汇残差。" },
+            { t: "⑤ 旗舰大 MoE FFN（~40B 激活）", s: "细粒度多专家 SwiGLU + 共享专家", shape: "[T, D] ➔ [T, D]", hw: "FP8 Grouped GEMM + EPLB", spec: "753B 总参 · ~40B 激活",
+              side: ["Shared Expert", "常驻专家保障通用底座", "green"],
+              note: "庞大的 753B 专家池需大 EP 均分显存，配合 EPLB 热点均衡和 TBO 双微批掩盖 All-to-All 通信。" },
+            { t: "⑥ LM Head ➔ 长程 Agent 输出", s: "slime 异步强化学习强化工程闭环", shape: "[B, D] ➔ [B, V]", hw: "免排序 Top-K/P 采样", spec: "强编码 · 工具调用稳健",
+              note: "在复杂多步工具调用与代码修改任务中保持极高稳定性，适合作为高难度任务旗舰集群主力。" }
+          ]
+        },
+        glm53f: {
+          tab: "③ GLM-5.3-Flash (320B/18B · 重设计)",
+          macroTitle: "GLM-5.3-Flash · 混合高速底座",
+          macroSub: "Linear+Sparse · IndexPool · mHC",
+          stack: [
+            ["原生多模态输入", "文本 · 图像 · 视频统一交错", "violet"],
+            ["局部层 · Linear Attention", "定长递归状态 · 零 KV 膨胀", "green"],
+            ["全局层 · Sparse + IndexPool", "池化压缩索引缓存 · KV ↓4.44×", "blue"],
+            ["4 路 mHC + 18B 轻 MoE", "流形约束超连接 · 激活减半", "orange"],
+            ["LM Head（128K 长输出）", "FlashX 冲 200+ tok/s", "cyan"]
+          ],
+          specs: ["总参: 320B（较旗舰减半）", "激活: 仅 18B / token", "收益: 算力↓3.01× · KV↓4.44×"],
+          streams: 4, streamLabel: "mHC 多流超连接残差",
+          steps: [
+            { t: "① 原生多模态入口 + mHC 拓宽", s: "图文视频统一进多流残差轨道", shape: "[T] ➔ Multi-Stream [T, S, D]", hw: "ViT + 多流残差初始化", spec: "1M 输入 / 128K 长输出",
+              note: "GLM-5.3-Flash 不是简单剪枝版，而是重设计的原生多模态底座，并将单残差主干拓宽为流形约束多流超连接（mHC）。" },
+            { t: "② mHC 聚合 + 双轨序列投影", s: "局部层走线性投影，全局层走稀疏投影", shape: "mHC ➔ Q/K/V 或 Linear 门控", hw: "融合 Norm + 量化投影", spec: "Linear 与 Sparse 交替排布",
+              note: "按层类型分流：局部层准备线性递归门控与状态投影，全局层准备稀疏注意力查询与压缩索引键。" },
+            { t: "③ Linear + Sparse & IndexPool", s: "局部 O(1) 状态 + 全局池化索引稀疏", shape: "状态更新 / Top-K 稀疏计算", hw: "KV 降 ~4.44× · 算力降 ~3.01×", spec: "IndexPool 加权池化索引",
+              side: ["IndexPool 缓存", "加权池化压缩 1M 索引页", "cyan"],
+              note: "核心突破：多数层走 Linear Attention 彻底免除常规 KV 膨胀；少数全局稀疏层则用 IndexPool 对 1M 索引向量加权池化，大幅释放长上下文并发！" },
+            { t: "④ mHC 流形约束多流回汇", s: "双随机矩阵约束混合各条并行残差流", shape: "回写多流残差 [T, S, D]", hw: "片上融合多流加 + RMSNorm", spec: "防深层梯度与激活爆炸",
+              note: "mHC（Manifold-Constrained Hyper-Connections）通过流形约束确保多条残差流在超深层与长输出下保持严格数值稳定。" },
+            { t: "⑤ 轻激活 18B MoE FFN", s: "总参 320B，单步仅激活 18B 参数", shape: "[T, D] ➔ 18B Grouped GEMM", hw: "Decode 读权重极轻！", spec: "较 GLM-5.3 激活量减半以上",
+              side: ["320B 紧凑 HBM", "FP8 下单机 8 卡从容高并发", "green"],
+              note: "FP8 权重约 320 GB，单机 8 卡即可轻松驻留；仅 18B 的单步激活权重读取，让 FlashX 档位可冲刺 200+ tok/s。" },
+            { t: "⑥ 多流汇合 ➔ 128K 长输出解码", s: "支持超长思考链与多模态 Agent", shape: "[B, D] ➔ [B, V]", hw: "Piecewise Graph + 投机加速", spec: "高吞吐高并发线上主力",
+              note: "把 1M 输入、128K 输出、原生多模态与极低 KV 体积集于一身，是智谱高性价比线上 API 的核心底座。" }
+          ]
+        }
+      }
+    },
+
+    deepseek: {
+      def: "v41flash",
+      models: {
+        v4pro: {
+          tab: "① V4-Pro (1.6T/49B · 旗舰)",
+          macroTitle: "DeepSeek-V4-Pro · 1.6T 旗舰",
+          macroSub: "Hybrid (CSA+HCA) · MoE · mHC",
+          stack: [
+            ["输入 Embedding", "32T+ 语料预训练 · 1M 窗口", "blue"],
+            ["浅层 Dense 热身", "稳住 1.6T 超大主干特征", "orange"],
+            ["Hybrid CSA + HCA 层", "压缩稀疏 + 层次注意力混排", "cyan"],
+            ["超大细粒度 MoE + mHC", "1.6T 总参 / 49B 激活", "violet"],
+            ["LM Head + 原生 MTP", "高难推理 / SWE-bench 旗舰", "green"]
+          ],
+          specs: ["总参: ~1.6T（多机大 EP）", "激活: ~49B / token", "核心: CSA+HCA · mHC · Muon"],
+          streams: 4, streamLabel: "mHC 流形约束多流残差",
+          steps: [
+            { t: "① 输入嵌入 + mHC 多流初始化", s: "Muon 优化器与 mHC 护航 1.6T 扩展", shape: "[T] ➔ mHC 多流 [T, S, D]", hw: "Gather + 多流残差展宽", spec: "1M 上下文 · 1.6T 规模",
+              note: "DeepSeek-V4-Pro 达到 1.6T 级总参数，依靠流形约束超连接（mHC）稳住超深超宽网络的残差信息通量。" },
+            { t: "② RMSNorm + 潜向量压缩投影", s: "延续 MLA 极窄潜向量压缩主线", shape: "[T, D] ➔ 压缩 KV 潜向量", hw: "Block-wise FP8 DeepGEMM", spec: "单 token KV 极轻",
+              note: "所有线性投影全面运行在 Block-wise FP8（DeepGEMM）上，兼顾 2× 算力增益与近似 BF16 无损精度。" },
+            { t: "③ Hybrid Attention（CSA + HCA）", s: "压缩稀疏注意力 + 层次局部注意力协同", shape: "1M 稀疏全局 + 层次局部", hw: "FlashMLA / 稀疏块核", spec: "CSA + HCA 混合注意力栈",
+              side: ["CSA 压缩稀疏池", "跨层压缩筛选 1M 关键段", "cyan"],
+              note: "打破单一全局注意力范式，以 CSA 压缩稀疏注意力管全局 1M 召回、HCA 层次注意力管多尺度局部结构。" },
+            { t: "④ mHC 流形约束残差汇合", s: "多流残差加权融合 + Post-RMSNorm", shape: "mHC 汇合 ➔ [T, D]", hw: "融合 AddRMSNorm + FP8 Quant", spec: "零额外核心 GEMM 开销",
+              note: "O 投影经多流残差回汇，通过片上融合算子减少多流读写往返 HBM 的额外带宽压力。" },
+            { t: "⑤ 1.6T 细粒度 MoE（~49B 激活）", s: "多机宽 EP + DeepEP 异步分发", shape: "[T, D] ➔ 49B 激活计算", hw: "DeepGEMM + DeepEP + EPLB", spec: "1.6T 总参需多机大 EP 均分",
+              side: ["TBO 双微批掩盖", "Attention DP + 大 EP 标配", "green"],
+              note: "1.6T 权重必须走多机大 EP（配合 EPLB 专家均衡与 TBO 双微批重叠），在 Attention 侧走 DP 避免 KV 冗余复制。" },
+            { t: "⑥ LM Head + 原生 MTP 头", s: "支持自投机验证拉升单请求吐字", shape: "[B, D] ➔ [B, V]", hw: "零同步 RejectionSampler", spec: "旗舰编码与复杂推理标杆",
+              side: ["原生 MTP 头", "低并发 1 次读权重验多词", "violet"],
+              note: "在多机低并发请求下，原生 MTP 草稿头能显著摊薄 49B 激活权重的搬运延迟。" }
+          ]
+        },
+        v4flash: {
+          tab: "② V4-Flash (284B/13B · 通用主力)",
+          macroTitle: "DeepSeek-V4-Flash · 8 卡主力",
+          macroSub: "284B 总参 / 仅 13B 激活 · 1M",
+          stack: [
+            ["输入 Embedding", "原生 1M 上下文", "blue"],
+            ["浅层 Dense 热身", "紧凑高能效骨架", "orange"],
+            ["Hybrid CSA + HCA 层", "高性价比 1M 稀疏注意力", "cyan"],
+            ["284B MoE + mHC", "仅 13B 激活 · 单机 8 卡直跑", "green"],
+            ["LM Head + 投机加速", "高并发通用 API 主力", "violet"]
+          ],
+          specs: ["总参: ~284B（FP8 约 284GB）", "激活: 仅 ~13B / token", "部署: 单机 8 卡从容高并发"],
+          streams: 4, streamLabel: "mHC 多流超连接残差",
+          steps: [
+            { t: "① 输入嵌入 + mHC 多流残差", s: "与 V4-Pro 同源的现代多流骨架", shape: "[T] ➔ mHC 多流", hw: "Gather + 多流展宽", spec: "1M 上下文窗口",
+              note: "V4-Flash 继承了 V4 旗舰的核心结构基因（CSA+HCA+mHC），但将规模精准压进单机 8 卡甜蜜点。" },
+            { t: "② RMSNorm + 潜向量压缩投影", s: "极低单 Token KV 占用", shape: "[T, D] ➔ 潜向量", hw: "FP8 / W8A8 量化 GEMM", spec: "高并发 KV 池充裕",
+              note: "284B 权重在 FP8 下仅占 ~284 GB，在 8×80GB（640 GB）节点上能空出超过 290 GB 显存专供高并发 KV！" },
+            { t: "③ CSA + HCA 混合稀疏注意力", s: "兼顾 1M 长程召回与低算力开销", shape: "稀疏全局 + 局部层次", hw: "FlashMLA / 稀疏核", spec: "打破 1M O(L²) 墙",
+              side: ["CSA 稀疏索引", "长文本常数级访存封顶", "cyan"],
+              note: "即便面对几十万字输入，CSA 压缩稀疏注意力也能保持极快的 Prefill 与轻盈的 Decode 读带宽。" },
+            { t: "④ mHC 残差汇合 + 融合 Norm", s: "机内 NVLink / HCCS 极速同步", shape: "[T, D] ➔ [T, D]", hw: "custom_all_reduce / MC2", spec: "无需跨机网络通信！",
+              note: "因为单机 8 卡即可完整装下，所有通信全部留在高带宽机内 NVLink/HCCS 域，延迟极低。" },
+            { t: "⑤ 284B MoE（仅 13B 激活！）", s: "单步读权重极轻，Decode 飞快", shape: "[T, D] ➔ 13B Grouped GEMM", hw: "FP8 Grouped GEMM", spec: "284B 总参 / 13B 激活",
+              side: ["极低 Decode 墙", "13B 激活远轻于旗舰 49B", "green"],
+              note: "每吐 1 个 token 只搬运约 13B（FP8 仅 ~13 GB）激活权重，轻松压低 TPOT 并拉高单机总吞吐。" },
+            { t: "⑥ LM Head ➔ 高吞吐通用输出", s: "Piecewise CUDA / ACL Graph 全速重放", shape: "[B, D] ➔ [B, V]", hw: "零气泡 MRV2 执行核", spec: "单机高性价比全能主力",
+              note: "极适合作为企业私有化或大规模线上 API 的高吞吐通用底座。" }
+          ]
+        },
+        v41flash: {
+          tab: "③ V4.1-Flash (CED 8B/16B · FP4 KV · 196B Engram)",
+          macroTitle: "V4.1-Flash · 40 层 CED",
+          macroSub: "552B 主干 + 196B Engram · 1M",
+          stack: [
+            ["图文多模态输入", "1M 超长 Agent 重输入专精", "blue"],
+            ["前 20 层 · Causal Encoder", "Prefill 仅激活 8B！压低 TTFT", "green"],
+            ["后 20 层 · Decoder", "Decode 升至 16B 激活保质量", "orange"],
+            ["MLA + CSA2 + FP4 KV", "Full/Reindex/Reuse · ~890 B/tok!", "cyan"],
+            ["196B 外置 Engram 表", "主机 DRAM 确定性异步预取", "violet"]
+          ],
+          specs: ["权重: 552B HBM + 196B DRAM", "非对称激活: 8B(P) / 16B(D)", "极限 KV: ~890 B/tok (FP4)"],
+          streams: 4, streamLabel: "mHC 多流超连接残差",
+          steps: [
+            { t: "① CED 入口 + 确定性 Engram 寻址", s: "输入 Token ID 立刻并行触发主机预取", shape: "IDs ➔ 主干 [T, D] + 哈希查表", hw: "PCIe DMA 与主干计算重叠", spec: "196B Engram 放主机 DRAM",
+              side: ["196B Engram 预取", "仅靠 Token ID 提前异步拉取", "green"],
+              note: "V4.1-Flash 面向重输入 Agent 场景：196B 静态条件记忆表不占 HBM，仅依赖 Token ID 即可在浅层提前通过 PCIe 锁页内存异步预取！" },
+            { t: "② 前 20 层 Causal Encoder（8B 激活）", s: "专为十万字 Prompt 砍低 Prefill 算力", shape: "Prefill 仅动用 8B 激活路径", hw: "TTFT 算力腰斩 · 契合 PD 分离", spec: "CED 非对称编码器阶段",
+              note: "将 40 层拆成 20 层编码器 + 20 层解码器：读取海量代码仓库或工具日志时仅激活 8B，大幅压缩重输入场景的首字延迟。" },
+            { t: "③ MLA + CSA2 三态层 + FP4 KV", s: "Full ➔ Reindex ➔ Reuse 逐级收窄索引", shape: "全网 KV 仅 ~890 字节/token!", hw: "1M 上下文 KV 仅 ~0.83 GB!", spec: "FP4 (E2M1) KV + 分层索引",
+              side: ["FP4 KV + CSA2", "Reuse 层零重算复用索引", "cyan"],
+              note: "把 MLA 潜向量进一步量化到 FP4（E2M1），并按 Full/Reindex/Reuse 静态分层复用索引与主 KV，64 路 128K 并发总 KV 也才 ~6.95 GB！" },
+            { t: "④ 后 20 层 Decoder + mHC 汇合", s: "生成阶段激活升至 16B 守住代码/推理质量", shape: "Decode 路径 ➔ 16B 激活容量", hw: "PD 分离各自独立调优配比", spec: "编码 8B / 解码 16B 非对称",
+              note: "进入逐字生成后，20 层 Decoder 动用翻倍的 16B 激活容量保推理链与代码质量，天然契合 PD 分离按阶段差异化配卡。" },
+            { t: "⑤ 552B 主干 MoE + Engram 门控融合", s: "动态计算走 MoE，静态知识靠 Engram 汇入", shape: "MoE(HBM) + Engram(DRAM)", hw: "条件计算 × 条件记忆正交双轴", spec: "552B HBM + 196B DRAM",
+              side: ["Engram 门控汇入", "O(1) 静态查表零矩阵算力", "green"],
+              note: "把静态事实、常见短语与代码模板剥离进 196B Engram 大表，让 552B 主干 MoE 把宝贵的矩阵算力全部留给复杂逻辑推理。" },
+            { t: "⑥ LM Head ➔ 多模态 Agent 输出", s: "支持图文交错输入与高频工具调用", shape: "[B, D] ➔ [B, V]", hw: "极低 KV 带宽 ➔ 超高并发", spec: "重输入 Agent 架构新标杆",
+              note: "CED + CSA2 + FP4 KV + 196B Engram 四箭齐发，把传统 1M 上下文的“算力墙”与“KV 显存墙”同时击穿。" }
+          ]
+        }
+      }
+    },
+
+    qwen: {
+      def: "qwen38",
+      models: {
+        qwen35: {
+          tab: "① Qwen3.5 (397B/17B · 3×GDN+Full 基线)",
+          macroTitle: "Qwen3.5 · 混合线性先驱",
+          macroSub: "3×GDN 线性 + 1×Full Attention",
+          stack: [
+            ["多模态输入嵌入", "262K 原生上下文", "blue"],
+            ["3 × GDN 线性层", "Gated DeltaNet · O(1) 状态", "green"],
+            ["1 × Full GQA 层", "每 4 层保 1 次精准全局回忆", "blue"],
+            ["397B MoE（17B 激活）", "高性价比稀疏 FFN 主干", "orange"],
+            ["LM Head 输出", "奠定 Qwen 混合架构路线", "violet"]
+          ],
+          specs: ["总参: 397B（MoE）", "激活: 17B / token", "比例: 3×GDN + 1×Full"],
+          streams: 1, streamLabel: "Pre-Norm 单残差流",
+          steps: [
+            { t: "① 输入与多模态嵌入（mRoPE）", s: "支持图文视频交错长上下文", shape: "[T] ➔ [T, D]", hw: "Gather + mRoPE 位置编码", spec: "262K 上下文窗口",
+              note: "Qwen3.5 率先把线性注意力混合架构推向大规模生产，成为 Qwen3.8-Next 的直接前身。" },
+            { t: "② RMSNorm + 局部短卷积（GDN 层）", s: "经 causal_conv1d 提取局部时间特征", shape: "[T, D] ➔ Q, K, V, 衰减门控", hw: "变长 causal_conv1d 融合核", spec: "每 4 层中有 3 层走 GDN",
+              note: "GDN 层先做极轻的短因果卷积与门控投影，为状态更新准备好衰减系数与写入增量。" },
+            { t: "③ 3×GDN 线性状态 + 1×Full GQA", s: "75% 层定长状态不涨 KV，25% 层全局精算", shape: "GDN O(1) 状态 / Full KV", hw: "Prefill 块并行 · Decode 递归", spec: "整网常规 KV 暴降 75%！",
+              side: ["O(1) 定长状态槽", "无论多长上下文一字节不涨", "green"],
+              note: "通过 3:1 混排，既用 GDN 砍掉了 3/4 层的常规 KV Cache 膨胀，又靠周期性 Full Attention 兜底精确检索与多跳推理。" },
+            { t: "④ 残差回汇与归一化", s: "O-proj + AddRMSNorm 原地更新", shape: "[T, D] ➔ [T, D]", hw: "融合 AddRMSNorm", spec: "标准单流 Pre-Norm",
+              note: "输出投影回残差主干后立即进入 MoE 路由层。" },
+            { t: "⑤ 397B MoE（17B 激活）", s: "细粒度专家 + 共享专家 SwiGLU", shape: "[T, D] ➔ 17B Grouped GEMM", hw: "FP8 / W8A8 Grouped GEMM", spec: "397B 总参 / 17B 激活",
+              side: ["高并发部署友好", "17B 激活兼顾质量与速度", "orange"],
+              note: "配合 3:1 混合线性显著省下的 KV 显存，单机 8 卡即可支持超高并发的 262K 请求。" },
+            { t: "⑥ LM Head 输出", s: "大词表免排序采样", shape: "[B, D] ➔ [B, V]", hw: "FlashInfer / npu_top_k_top_p", spec: "验证了 GDN 大规模可行性",
+              note: "Qwen3.5 的痛点在于剩余 25% 的 Full Attention 层在更长上下文下仍有 O(L²) 压力，由此催生了 Qwen3.8-Next 的 QSA 升级。" }
+          ]
+        },
+        qwen38: {
+          tab: "② Qwen3.8-Flash-Next (125B+51B · 仅 6B 激活)",
+          macroTitle: "Qwen3.8-Next · Qwen4 预览",
+          macroSub: "GDN + QSA · 4 路 GR · 仅 6B 激活",
+          stack: [
+            ["原生多模态输入", "256K 窗口 · 图文统一", "blue"],
+            ["重复层 · GDN 线性层", "定长递归状态 · 零 KV 膨胀", "green"],
+            ["周期层 · QSA 微块稀疏", "取代 Full Attn · 动态召回", "cyan"],
+            ["4 路 Gated Residual", "4 条并行残差流动态门控", "violet"],
+            ["125B MoE + 51B N-gram", "仅 ~6B 激活！极速低卡部署", "orange"]
+          ],
+          specs: ["权重: 125B HBM + 51B DRAM", "激活: 仅 ~6B / token！", "核心: GDN+QSA · 4 路 GR"],
+          streams: 4, streamLabel: "4 路 Gated Residual 残差",
+          steps: [
+            { t: "① 输入嵌入 + 4 路 GR 轨道展开", s: "将隐藏流拓宽为 4 条并行门控残差通道", shape: "[T] ➔ 4-Stream [T, 4, D]", hw: "Gather + N-gram 异步预取", spec: "125B 主干 + 51B 外置表",
+              side: ["51B N-gram 预取", "卸载主机 DRAM · O(1) 查表", "green"],
+              note: "为了在仅 ~6B 超低激活计算下仍保持百亿级深层表征能力，Qwen3.8-Next 引入 4 路 Gated Residual 与 51B 可卸载 N-gram 表。" },
+            { t: "② 4 路门控聚合 + GDN/QSA 投影", s: "从 4 条残差轨道动态门控聚合并投影", shape: "[T, 4, D] ➔ [T, D] 投影", hw: "需片上融合 4 路残差+Norm", spec: "Muon + AdamW 联合优化",
+              note: "算子侧关键优化点：务必把 4 路残差的门控读取与 RMSNorm 做片上融合，避免 4 倍残差流反复读写 HBM。" },
+            { t: "③ GDN 线性层 & QSA 微块稀疏层", s: "GDN 管定长状态，QSA 替换原 Full Attn！", shape: "O(1) GDN / QSA 微块 Top-K", hw: "KV 体积与二次算力双双大降", spec: "GDN + QSA 双重压缩",
+              side: ["QSA 微块索引器", "轻量微块筛选 256K 远距段", "cyan"],
+              note: "相比 Qwen3.5，把周期性的 Full Attention 进一步升级为 QSA（压缩微块稀疏索引），彻底消灭全局层的二次算力尾巴。" },
+            { t: "④ 门控写回 4 路 GR 残差轨道", s: "按可学习门控权重更新 4 条并行支路", shape: "[T, D] ➔ 更新 [T, 4, D]", hw: "片上融合减少 HBM 写放大", spec: "同源对标 mHC / 4 路 iHC",
+              note: "4 路 GR 与 DeepSeek/GLM 的 mHC、混元的 4 路 iHC 同属 2026 多流残差浪潮，以极小算力开销换取大幅容量提升。" },
+            { t: "⑤ 125B MoE（~6B 激活）+ 51B N-gram", s: "主干 FP8 仅 125GB，单步激活仅 6B！", shape: "6B Grouped GEMM + N-gram 融合", hw: "Decode 读权重极度轻盈", spec: "6B 算力撬动 176B 总参知识",
+              side: ["51B N-gram 汇入", "静态记忆不耗矩阵算力", "green"],
+              note: "主干 125B 驻留 HBM（低卡数即可部署），51B N-gram 卸载主机 DRAM 异步预取，单步仅 6B 激活让 Decode 延迟压到极限！" },
+            { t: "⑥ 4 路汇合 ➔ LM Head 输出", s: "高并发低成本部署典范", shape: "[B, D] ➔ [B, V]", hw: "严防 Python/采样抢占轻核", spec: "强烈依赖 MRV2 + Graph 捕图",
+              note: "正因为单步激活只有 6B、计算极快，部署时必须开启 MRV2 GPU 原生输入准备与 Piecewise Graph，防止 Host 开销反客为主。" }
+          ]
+        }
+      }
+    },
+
+    hunyuan: {
+      def: "hy4f",
+      models: {
+        hy4p: {
+          tab: "① HY4-Preview (770B/49B · 78 层旗舰)",
+          macroTitle: "HY4-Preview · 78 层超大旗舰",
+          macroSub: "Gated DSA + IndexCache · MTP",
+          stack: [
+            ["输入 Embedding", "原生 1M 上下文", "blue"],
+            ["78 层超大主干", "Gated DSA + IndexCache 复用", "cyan"],
+            ["4 路并行残差流", "稳住 78 层深网训练与通量", "violet"],
+            ["256 选 8 + 1 共享 MoE", "770B 总参 / 49B 激活", "orange"],
+            ["LM Head + 原生 MTP", "内置多步自投机预测头", "green"]
+          ],
+          specs: ["总参: 770B（78 层）", "激活: 49B / token", "核心: Gated DSA + MTP"],
+          streams: 4, streamLabel: "4 路并行超连接残差",
+          steps: [
+            { t: "① 1M 输入嵌入 + 4 流残差展开", s: "面向旗舰推理与复杂长程任务", shape: "[T] ➔ 4-Stream [T, 4, D]", hw: "Gather + 多流残差", spec: "78 层超深骨架 · 1M",
+              note: "HY4-Preview 直接对标 700B+ 旗舰阵营，用 4 条并行残差流保障 78 层超深主干的信息流畅传递。" },
+            { t: "② RMSNorm + 门控稀疏投影", s: "输出 Q/K/V 及注意力门控分支", shape: "[T, D] ➔ Q, K, V, Gate", hw: "FP8 / W8A8 量化 GEMM", spec: "Gated Attention 抑制噪声",
+              note: "在稀疏注意力前引入显式门控机制，进一步提升超长上下文下的信噪比与收敛稳定性。" },
+            { t: "③ Gated DSA + IndexCache 跨层复用", s: "缓存并复用前层稀疏索引结果", shape: "Top-K 稀疏注意力 + 门控", hw: "压低 1M 长程索引算力", spec: "IndexCache 类似 IndexShare",
+              side: ["IndexCache 复用", "避免 78 层反复扫 1M 索引", "cyan"],
+              note: "借助 IndexCache 跨层复用稀疏索引，大幅降低 78 层超深模型在 1M 窗口下的检索耗时。" },
+            { t: "④ 4 流残差回汇与归一化", s: "多流残差更新 + Post-RMSNorm", shape: "[T, D] ➔ [T, 4, D]", hw: "融合核减少 HBM 读写", spec: "多机大 EP 协同",
+              note: "78 层里每层均需保持多流残差加与 RMSNorm 的片上紧融合。" },
+            { t: "⑤ 256 选 8 + 1 共享 MoE（49B 激活）", s: "770B 庞大专家池多卡均分", shape: "[T, D] ➔ 49B Grouped GEMM", hw: "Grouped GEMM + EP + EPLB", spec: "256 路由 + 1 共享专家",
+              side: ["Shared Expert", "独立计算流掩盖 EP 通信", "green"],
+              note: "770B 总参需多卡 EP 部署，配合共享专家多流重叠与 EPLB 负载均衡消除路由拖尾。" },
+            { t: "⑥ LM Head + 原生 MTP 预测头", s: "随主干联合训练，原生自投机加速", shape: "[B, D] ➔ 主词 + MTP 草稿", hw: "1 次读 49B 权重验多词", spec: "零词表对齐成本",
+              side: ["原生 MTP 头", "拉升旗舰低并发吐字速率", "violet"],
+              note: "原生 MTP 头让 49B 激活的大旗舰在中小并发下依然保持流畅的交互式吐字速度。" }
+          ]
+        },
+        hy4f: {
+          tab: "② HY4-Flash (220B 含 64B Engram / 12B · 42 层)",
+          macroTitle: "HY4-Flash · 42 层紧凑主力",
+          macroSub: "MLA+SWA · L1/11/21/31 Engram · DFly2",
+          stack: [
+            ["L0 · 1 层 Dense 热身", "D=3072 · V=120,832 · 1M", "orange"],
+            ["L1–L41 · 41 层 MoE", "MLA 稀疏 与 SWA 滑窗交替", "blue"],
+            ["L1 / L11 / L21 / L31", "均匀间隔 10 层注入 64B Engram!", "green"],
+            ["4 路 iHC 恒等超连接", "Identity 约束稳住深层残差", "violet"],
+            ["LM Head + DFly2 草稿器", "原生专用投机解码加速器", "cyan"]
+          ],
+          specs: ["总参: ~156B HBM + 64B Engram", "激活: 仅 ~11.3–12B / token", "核心: MLA+SWA · 4 路 iHC · DFly2"],
+          streams: 4, streamLabel: "4 路 iHC 恒等超连接残差",
+          steps: [
+            { t: "① 词嵌入 + L0 Dense 热身", s: "D=3072、V=120,832，1 层 Dense 起步", shape: "[T] ➔ 4-Stream [T, 4, 3072]", hw: "极紧凑隐维 · 带宽友好", spec: "42 层紧凑骨架 · 1M 窗口",
+              note: "HY4-Flash 全网仅 42 层（1 层 Dense + 41 层 MoE），D=3072，把所有 2026 最前沿省算力技术高度集成。" },
+            { t: "② 4 路 iHC 聚合 + MLA / SWA 投影", s: "MLA 压缩潜向量，SWA 准备局部窗口", shape: "[T, 4, 3072] ➔ 潜向量 / QKV", hw: "融合 Norm + 量化线性投影", spec: "恒等约束超连接（iHC）",
+              note: "4 路 iHC（Identity-Constrained Hyper-Connections）以恒等映射约束保障 4 条并行残差流的数值稳定性。" },
+            { t: "③ MLA 稀疏 + SWA 滑窗交替注意力", s: "SWA 锁死局部 O(W) KV，MLA 稀疏管 1M", shape: "MLA 压缩稀疏 / SWA 滑窗", hw: "1M 窗口下 KV 极度轻盈", spec: "MLA 稀疏 + SWA 混合栈",
+              side: ["SWA 循环复页", "超窗口旧块就地回收省 HBM", "cyan"],
+              note: "SWA 层超过滑动窗口的旧 KV 物理页可即刻释放复用，MLA 稀疏层则以压缩潜向量 + 稀疏选块守住 1M 全局召回。" },
+            { t: "④ 分层 64B Engram 注入（L1/11/21/31）", s: "2-gram / 3-gram 静态表按间隔 10 层均匀插入！", shape: "O(1) 哈希查表 ➔ 门控汇入残差", hw: "间隔 10 层留足 PCIe 预取窗!", spec: "64B 表可彻底卸载主机 DRAM",
+              side: ["64B 分层 Engram", "L1/11/21/31 异步 DMA 重叠", "green"],
+              note: "极其聪明的系统协同设计：把 64B Engram 均分并间隔 10 层插在 L1/11/21/31，主干跑 10 层的时间绰绰有余掩盖下一组主机 PCIe DMA 预取！" },
+            { t: "⑤ 紧凑 MoE FFN（~12B 激活）", s: "主干约 156B 驻 HBM，单步仅 12B 激活", shape: "[T, 3072] ➔ 12B Grouped GEMM", hw: "低卡数高并发 Decode 极快", spec: "156B HBM + 64B DRAM",
+              note: "扣除 64B 主机可卸载 Engram 后，驻留 HBM 的主干权重仅 ~156B，FP8 下单机 4–8 卡就能跑出极高并发。" },
+            { t: "⑥ LM Head + DFly2 专用投机草稿器", s: "原生连训 DFly2 草稿模块拉满吐字速率", shape: "[B, 3072] ➔ 主词 + DFly2 草稿", hw: "1 次读 12B 权重并行验多步", spec: "12B 激活 × DFly2 极速叠 buff",
+              side: ["DFly2 投机草稿器", "低并发吐字速度成倍跃升", "violet"],
+              note: "本身仅 12B 激活就已经极轻，再叠加原生内置的 DFly2 专用草稿器，把每 token 推理经济性推向极致。" }
+          ]
+        }
+      }
+    },
+
+    minimax: {
+      def: "m3",
+      models: {
+        m1: {
+          tab: "① M1 / 01 (456B/45.9B · Lightning 混合)",
+          macroTitle: "MiniMax-01 / M1 · 线性探路者",
+          macroSub: "Lightning Linear + Softmax · 1M",
+          stack: [
+            ["输入 Embedding", "率先验证 1M 窗口", "blue"],
+            ["多数层 · Lightning Linear", "线性注意力 O(L) 算力", "green"],
+            ["少量层 · Softmax Attn", "周期保全局精确检索", "cyan"],
+            ["大激活 MoE FFN", "456B 总参 / 45.9B 激活", "orange"],
+            ["LM Head 输出", "第 1 代混合线性里程碑", "violet"]
+          ],
+          specs: ["总参: ~456B（MoE）", "激活: ~45.9B（偏重）", "路线: Lightning Linear 混合"],
+          streams: 1, streamLabel: "Pre-Norm 单残差流",
+          steps: [
+            { t: "① 长文本输入嵌入", s: "业内最早跑通百万级上下文的开源大 MoE", shape: "[T] ➔ [T, D]", hw: "Gather 查表", spec: "原生 1M 上下文",
+              note: "MiniMax-01 / M1 是大规模混合线性注意力的先行探路者，率先证明 1M 窗口不必硬扛纯 O(L²)。" },
+            { t: "② RMSNorm + 线性/标准投影", s: "按层类型准备 Q/K/V 及线性衰减斜率", shape: "[T, D] ➔ Q, K, V", hw: "高算力 GEMM", spec: "每 8 层 7 线性 + 1 Softmax",
+              note: "绝大多数层采用 Lightning Attention 线性投影，仅间隔穿插少量标准 Softmax 层。" },
+            { t: "③ Lightning Linear + Softmax 混排", s: "块内并行 + 块间线性递推，算力 O(L)", shape: "线性状态递推 / 少量 Softmax", hw: "超长 Prefill 不撞 O(L²) 墙", spec: "初代混合线性探索",
+              side: ["线性折中反思", "极复杂多跳检索仍有精度折中", "orange"],
+              note: "线性层把百万长度计算复杂度降到线性，但在高度精密的多跳编码检索上仍有折中，促使下一代 M2 做出务实回调。" },
+            { t: "④ 残差回汇与归一化", s: "O-proj + AddRMSNorm", shape: "[T, D] ➔ [T, D]", hw: "融合 AddRMSNorm", spec: "标准单流 Pre-Norm",
+              note: "投影回残差主干后进入 MoE 专家层。" },
+            { t: "⑤ 456B MoE（45.9B 激活）", s: "单步 45.9B 激活在 Decode 阶段仍较重", shape: "[T, D] ➔ 45.9B Grouped GEMM", hw: "Decode 权重搬运偏大", spec: "456B 总参 / 45.9B 激活",
+              note: "相比 2026 年的 6B–22B 轻激活 MoE，M1 的 45.9B 激活量在低并发吐字速度与显存成本上仍有优化空间。" },
+            { t: "⑥ LM Head 输出", s: "完成初代百万上下文线性探索", shape: "[B, D] ➔ [B, V]", hw: "标准采样输出", spec: "促成 M2 极简回调",
+              note: "M1 积累的线上长上下文与 MoE 经验，直接指引 MiniMax 在 M2.5 转向极简 10B 激活 Full GQA。" }
+          ]
+        },
+        m25: {
+          tab: "② M2.5 / M2.7 (229B/10B · 极简 GQA)",
+          macroTitle: "MiniMax-M2.5 / M2.7 · 极简标杆",
+          macroSub: "全层 Full GQA + FP8 · 仅 10B 激活",
+          stack: [
+            ["输入 Embedding", "192K–200K Agent 甜蜜区", "blue"],
+            ["全层标准 Full GQA", "零定制算子 · 吃满 FlashAttn!", "cyan"],
+            ["FP8 块量化 + 10B MoE", "229B 总参 / 仅 10B 激活", "orange"],
+            ["自进化编码与 Agent", "M2.7 强化软件工程闭环", "green"],
+            ["LM Head 输出", "吞吐轻松冲 100 tok/s", "violet"]
+          ],
+          specs: ["总参: ~229B（FP8 约 229GB）", "激活: 仅 ~10B / token！", "核心: Full GQA + FP8 极简稳产"],
+          streams: 1, streamLabel: "Pre-Norm 单残差流",
+          steps: [
+            { t: "① 文本/代码输入嵌入", s: "聚焦 200K 以内高频编码与 Agent 场景", shape: "[T] ➔ [T, D]", hw: "极简标准 Tokenizer + Gather", spec: "192K–200K 上下文",
+              note: "M2.5/M2.7 做了一次极其务实的工程减法：在 200K 甜蜜区内，放弃复杂异构层，全力榨干成熟算子生态！" },
+            { t: "② RMSNorm + 标准 GQA QKV 投影", s: "FP8 块量化直接驱动 2× 矩阵峰值算力", shape: "[T, D] ➔ Q, K, V (GQA)", hw: "原生 FP8 / W8A8 GEMM", spec: "零特殊适配成本",
+              note: "所有线性层均为标准 GQA + FP8 块量化，vLLM / SGLang / vllm-ascend 开箱即达近理论极限速度。" },
+            { t: "③ 全层标准 Full GQA Attention", s: "100% 吃满 FA3 / FlashInfer / 昇腾 FIA", shape: "全量精确 Softmax Attention", hw: "无精度折中 · 编码检索极稳", spec: "200K 以上会撞 O(L²) 墙",
+              side: ["成熟生态满血跑", "零定制核 · CUDA Graph 丝滑", "green"],
+              note: "回归全层标准 Full GQA 换来了无懈可击的代码多跳精度与最低工程适配门槛，唯一天花板是跨过 200K 冲 1M 时的 O(L²) 代价。" },
+            { t: "④ 残差回汇与归一化", s: "O-proj + AddRMSNorm + FP8 Quant", shape: "[T, D] ➔ [T, D]", hw: "Compile 自动融合核", spec: "机内 4–8 卡极低延迟",
+              note: "229B FP8 总权重约 229 GB，单机 4–8 卡即可全量装下并留出充裕的 KV 空间。" },
+            { t: "⑤ 极轻 10B 激活 MoE FFN", s: "总参 229B，每步仅激活 10B 参数！", shape: "[T, D] ➔ 10B Grouped GEMM", hw: "Decode 带宽开销极低！", spec: "轻松跑出 100+ tok/s",
+              side: ["10B 轻激活红利", "比 M1 45.9B 轻 4.5 倍!", "orange"],
+              note: "把激活参数从 M1 的 45.9B 猛砍到 10B，直接让单用户吐字速度和线上并发性价比实现质的飞跃。" },
+            { t: "⑥ LM Head ➔ Agent 编码主力", s: "M2.7 进一步演化自进化软件工程能力", shape: "[B, D] ➔ [B, V]", hw: "Prefix Cache + Graph 全开", spec: "200K 内性价比标杆",
+              note: "为了同时冲上 1M 窗口与原生多模态，MiniMax 最终在下一代 M3 祭出了自研 MSA 稀疏注意力。" }
+          ]
+        },
+        m3: {
+          tab: "③ M3 / M3.1-Flash (428B/22B · MSA 稀疏多模态)",
+          macroTitle: "MiniMax-M3 · 原生多模态稀疏",
+          macroSub: "600M 视觉 + MSA 稀疏 + 128 选 4",
+          stack: [
+            ["~600M 原生视觉编码器", "图文视频统一交错输入", "violet"],
+            ["自研 MSA 稀疏注意力", "破 1M 窗口 · 较 M2 快 9–15×!", "cyan"],
+            ["128 专家 Top-4 MoE", "428B 总参 / 22–23B 激活", "orange"],
+            ["M3.1-Flash 高并发路由", "兼顾旗舰精度与低成本 API", "green"],
+            ["LM Head 输出", "Computer-Use 与 1M Agent", "blue"]
+          ],
+          specs: ["总参: 428B (+600M 视觉)", "激活: ~22–23B（128 选 4）", "核心: 自研 MSA 稀疏 · 1M"],
+          streams: 1, streamLabel: "Pre-Norm 单残差流",
+          steps: [
+            { t: "① ~600M 原生视觉编码器 + 文本嵌入", s: "图像、视频帧与文本统一映射进语言主干", shape: "Img/Vid/Txt ➔ [T, D]", hw: "视觉 ViT 编码 + Gather", spec: "原生多模态 · Computer-Use",
+              side: ["600M 视觉前端", "隔离批处理防阻塞语言 Decode", "violet"],
+              note: "M3 从零步原生支持图文视频交错输入，直接面向桌面 Computer-Use 与多模态长上下文 Agent。" },
+            { t: "② RMSNorm + MSA 稀疏投影", s: "生成多头查询与稀疏块检索特征", shape: "[T, D] ➔ Q, K, V + 稀疏索引", hw: "FP8 / W8A8 高速投影", spec: "原生 1M 上下文支持",
+              note: "告别 M1 纯线性折中与 M2 200K 上限，M3 转向自研稀疏注意力路线。" },
+            { t: "③ 自研 MSA（MiniMax Sparse Attention）", s: "动态跳过冗余长程块，保留精确 Softmax 检索", shape: "1M 稀疏块精算 ➔ [T, D]", hw: "极限 1M 较 M2 快 9–15×！", spec: "兼得 1M 速度与多跳精度",
+              side: ["MSA 稀疏核", "必须启用原生核防回退稠密", "cyan"],
+              note: "MSA 稀疏注意力保留了 Softmax 的精准长程匹配优势，同时把 1M 极限长度的计算和 KV 搬运压缩了整整一个数量级！" },
+            { t: "④ 残差回汇与归一化", s: "O-proj + AddRMSNorm", shape: "[T, D] ➔ [T, D]", hw: "机内 NVLink / HCCS 融合", spec: "单机 8 卡 80G/96G 稳跑",
+              note: "FP8 下 428B 总权重约 430 GB，单机 8 卡从容驻留，无需跨机即可提供完整的 1M 多模态推理服务。" },
+            { t: "⑤ 128 专家 Top-4 MoE（~22B 激活）", s: "低 Top-k（仅选 4 个专家）减少路由与通信碎片", shape: "[T, D] ➔ 22B Grouped GEMM", hw: "低 Top-4 压低 All-to-All 流量", spec: "428B 总参 · 128 选 4",
+              side: ["Top-4 极简路由", "跨卡分发字节数比 Top-8 减半", "green"],
+              note: "128 选 4 的紧凑专家路由不仅把激活稳定在 ~22–23B，而且天然把 EP 跨卡 All-to-All 分发通信量砍半！" },
+            { t: "⑥ LM Head ➔ M3 / M3.1-Flash 分档输出", s: "一套稀疏底座覆盖旗舰复杂编码与高并发 API", shape: "[B, D] ➔ [B, V]", hw: "免排序采样 + Piecewise Graph", spec: "线性 → 极简 → 稀疏完美收敛",
+              note: "三代钟摆最终收敛到「原生多模态 + 自研 MSA 稀疏 + 紧凑 128 选 4 MoE」，走出了一条教科书级的推理工程演进路径。" }
+          ]
+        }
+      }
+    }
+  };
+
+  document.querySelectorAll("[data-fam-explorer]").forEach(function (figure, figIdx) {
+    var famKey = figure.getAttribute("data-fam-explorer");
+    var fam = FAM_EXPLORER_DATA[famKey];
+    if (!fam) return;
+
+    var pinnedModel = figure.getAttribute("data-fam-model");
+    var modelsBar = figure.querySelector("[data-fex-models]");
+    var stepBar = figure.querySelector("[data-fex-stepbar]");
+    var prevBtn = figure.querySelector("[data-fex-prev]");
+    var nextBtn = figure.querySelector("[data-fex-next]");
+    var resetBtn = figure.querySelector("[data-fex-reset]");
+    var indEl = figure.querySelector("[data-fex-ind]");
+    var svg = figure.querySelector("[data-fex-svg]");
+    var meta = figure.querySelector("[data-fex-meta]");
+    var note = figure.querySelector("[data-fex-note]");
+    if (!svg) return;
+
+    var SVG_NS = "http://www.w3.org/2000/svg";
+    var curModel = (pinnedModel && fam.models[pinnedModel]) ? pinnedModel : fam.def;
+    var curStep = 2; // default highlight the signature attention/sparse step!
+
+    var HUE = {
+      blue: "var(--hue-blue)",
+      orange: "var(--hue-orange)",
+      green: "var(--hue-green)",
+      violet: "var(--hue-violet)",
+      cyan: "var(--hue-cyan)"
+    };
+
+    function sEl(tag, attrs, text) {
+      var n = document.createElementNS(SVG_NS, tag);
+      Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
+      if (text !== undefined) n.textContent = text;
+      return n;
+    }
+
+    // Build model tabs only when figure is NOT pinned to a single model
+    if (modelsBar) {
+      if (pinnedModel && fam.models[pinnedModel]) {
+        modelsBar.textContent = "";
+        modelsBar.hidden = true;
+      } else {
+        modelsBar.textContent = "";
+        Object.keys(fam.models).forEach(function (mk) {
+          var btn = el("button", mk === curModel ? "is-active" : "", fam.models[mk].tab);
+          btn.type = "button";
+          btn.setAttribute("role", "tab");
+          btn.setAttribute("aria-selected", mk === curModel ? "true" : "false");
+          btn.setAttribute("data-fex-m", mk);
+          btn.addEventListener("click", function () {
+            curModel = mk;
+            curStep = 2;
+            setTabs(modelsBar.querySelectorAll("[data-fex-m]"), "data-fex-m", mk);
+            render();
+          });
+          modelsBar.appendChild(btn);
+        });
+        modelsBar.hidden = false;
+      }
+    }
+    if (stepBar) stepBar.hidden = false;
+
+    function render() {
+      var m = fam.models[curModel];
+      var steps = m.steps;
+      if (curStep < 0) curStep = 0;
+      if (curStep >= steps.length) curStep = steps.length - 1;
+      var active = steps[curStep];
+      var uid = famKey + "-" + curModel + "-" + figIdx;
+
+      if (indEl) indEl.textContent = "步骤 " + (curStep + 1) + " / " + steps.length + " · " + active.t + "（点击图中任意节点直达）";
+      if (prevBtn) prevBtn.disabled = curStep === 0;
+      if (nextBtn) nextBtn.disabled = curStep === steps.length - 1;
+
+      svg.textContent = "";
+      var defs = sEl("defs");
+      var mk = sEl("marker", { id: "fex-arr-" + uid, viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "5.5", markerHeight: "5.5", orient: "auto-start-reverse" });
+      mk.appendChild(sEl("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "var(--dim)" }));
+      defs.appendChild(mk);
+      var mkA = sEl("marker", { id: "fex-arra-" + uid, viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
+      mkA.appendChild(sEl("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "var(--acc)" }));
+      defs.appendChild(mkA);
+      svg.appendChild(defs);
+
+      /* ---------- LEFT PANE: Macro Layer Stack (x: 12..252) ---------- */
+      svg.appendChild(sEl("rect", { x: 12, y: 10, width: 240, height: 428, rx: 10, fill: "var(--bg)", stroke: "var(--line-strong)" }));
+      svg.appendChild(sEl("text", { x: 24, y: 32, "class": "fam-vendor", fill: "var(--hue-blue)" }, m.macroTitle));
+      svg.appendChild(sEl("text", { x: 24, y: 48, "class": "fam-sub" }, m.macroSub));
+
+      var stN = m.stack.length;
+      var boxH = stN >= 5 ? 44 : 54;
+      var gapY = stN >= 5 ? 12 : 16;
+      var y0 = 60;
+      m.stack.forEach(function (blk, idx) {
+        var by = y0 + idx * (boxH + gapY);
+        var col = HUE[blk[2]] || "var(--hue-blue)";
+        svg.appendChild(sEl("rect", { x: 24, y: by, width: 216, height: boxH, rx: 6, fill: col, "fill-opacity": "0.13", stroke: col }));
+        svg.appendChild(sEl("text", { x: 132, y: by + (boxH >= 50 ? 22 : 18), "text-anchor": "middle", "class": "fam-box-t" }, blk[0]));
+        svg.appendChild(sEl("text", { x: 132, y: by + (boxH >= 50 ? 40 : 34), "text-anchor": "middle", "class": "fam-box-s" }, blk[1]));
+        if (idx < stN - 1) {
+          svg.appendChild(sEl("line", {
+            x1: 132, y1: by + boxH, x2: 132, y2: by + boxH + gapY - 2,
+            stroke: "var(--dim)", "stroke-width": "1.3", "marker-end": "url(#fex-arr-" + uid + ")"
+          }));
+        }
+      });
+
+      // Bottom Specs box in Left Pane
+      svg.appendChild(sEl("rect", { x: 24, y: 356, width: 216, height: 70, rx: 6, fill: "var(--panel2)", stroke: "var(--line)" }));
+      m.specs.forEach(function (sp, si) {
+        svg.appendChild(sEl("text", { x: 34, y: 375 + si * 19, "class": si === 1 ? "fam-mono" : "fam-mono-dim", fill: si === 1 ? "var(--hue-orange)" : "" }, sp));
+      });
+
+      /* ---------- RIGHT PANE: Clickable Forward Computation Flow (x: 266..808) ---------- */
+      svg.appendChild(sEl("rect", { x: 266, y: 10, width: 542, height: 428, rx: 10, fill: "var(--bg)", stroke: "var(--line-strong)" }));
+      svg.appendChild(sEl("text", { x: 280, y: 32, "class": "fam-vendor", fill: "var(--hue-orange)" }, "单层完整前向计算流（点击节点追踪）"));
+      svg.appendChild(sEl("text", { x: 794, y: 32, "text-anchor": "end", "class": "fam-mono-dim" }, "InfraTech 风格拓扑"));
+
+      // Left Residual Rail (1 stream vs 4 streams)
+      var railColor = m.streams > 1 ? "var(--hue-violet)" : "var(--hue-blue)";
+      svg.appendChild(sEl("rect", { x: 278, y: 48, width: 36, height: 376, rx: 6, fill: railColor, "fill-opacity": "0.10", stroke: railColor, "stroke-opacity": "0.7" }));
+      if (m.streams > 1) {
+        [287, 293, 299, 305].forEach(function (rx) {
+          svg.appendChild(sEl("line", { x1: rx, y1: 58, x2: rx, y2: 414, stroke: railColor, "stroke-width": "1.2", "stroke-opacity": "0.6" }));
+        });
+      } else {
+        svg.appendChild(sEl("line", { x1: 296, y1: 58, x2: 296, y2: 414, stroke: railColor, "stroke-width": "1.6", "stroke-opacity": "0.7" }));
+      }
+      svg.appendChild(sEl("text", { x: 296, y: 236, "text-anchor": "middle", "class": "fam-mono", fill: railColor, transform: "rotate(-90 296 236)" }, m.streamLabel));
+
+      // Skip-connection taps into Step 3 (y=234+25) and Step 5 (y=358+25)
+      [3, 5].forEach(function (mergeIdx) {
+        var my = 48 + mergeIdx * 62 + 25;
+        svg.appendChild(sEl("line", {
+          x1: 314, y1: my, x2: 326, y2: my,
+          stroke: railColor, "stroke-width": "1.5", "stroke-dasharray": "3,2",
+          "marker-end": "url(#fex-arr-" + uid + ")"
+        }));
+      });
+
+      // 6 Clickable Step Nodes
+      steps.forEach(function (st, i) {
+        var ny = 48 + i * 62;
+        var isAct = i === curStep;
+        var isPast = i < curStep;
+        var g = sEl("g", {
+          "class": "fam-node" + (isAct ? " is-active" : (isPast ? " is-done" : "")),
+          "data-step": i, tabindex: "0", role: "button",
+          "aria-label": st.t + "：" + st.s
+        });
+
+        var boxStroke = isAct ? "var(--acc)" : (isPast ? "var(--hue-green)" : "var(--line-strong)");
+        var boxFill = isAct ? "var(--acc)" : "var(--panel)";
+        var fillOp = isAct ? "0.14" : "1";
+        g.appendChild(sEl("rect", {
+          x: 328, y: ny, width: 278, height: 50, rx: 7,
+          fill: boxFill, "fill-opacity": fillOp,
+          stroke: boxStroke, "stroke-width": isAct ? "2.2" : "1.1"
+        }));
+        g.appendChild(sEl("text", {
+          x: 340, y: ny + 21, "class": "fam-box-t",
+          fill: isAct ? "var(--acc)" : ""
+        }, st.t));
+        g.appendChild(sEl("text", { x: 340, y: ny + 39, "class": "fam-box-s" }, st.s));
+
+        // Optional Right Side-Branch (Indexer / KV / Shared Expert / Engram / MTP)
+        if (st.side) {
+          var sCol = HUE[st.side[2]] || "var(--hue-cyan)";
+          g.appendChild(sEl("line", {
+            x1: 606, y1: ny + 25, x2: 622, y2: ny + 25,
+            stroke: isAct ? "var(--acc)" : sCol, "stroke-width": isAct ? "1.8" : "1.3", "stroke-dasharray": "3,2"
+          }));
+          g.appendChild(sEl("rect", {
+            x: 624, y: ny, width: 172, height: 50, rx: 7,
+            fill: sCol, "fill-opacity": isAct ? "0.22" : "0.10",
+            stroke: isAct ? "var(--acc)" : sCol, "stroke-width": isAct ? "1.8" : "1.1",
+            "stroke-dasharray": isAct ? "none" : "4,2"
+          }));
+          g.appendChild(sEl("text", { x: 710, y: ny + 21, "text-anchor": "middle", "class": "fam-mono", fill: sCol }, st.side[0]));
+          g.appendChild(sEl("text", { x: 710, y: ny + 39, "text-anchor": "middle", "class": "fam-box-s" }, st.side[1]));
+        } else {
+          // Subtle step tensor-shape tag on right side when no side-branch
+          g.appendChild(sEl("rect", {
+            x: 624, y: ny + 11, width: 172, height: 28, rx: 5,
+            fill: "var(--panel2)", stroke: isAct ? "var(--acc)" : "var(--line)"
+          }));
+          g.appendChild(sEl("text", {
+            x: 710, y: ny + 29, "text-anchor": "middle", "class": "fam-mono-dim",
+            fill: isAct ? "var(--acc)" : ""
+          }, st.shape));
+        }
+
+        // Click & keyboard handlers
+        g.addEventListener("click", function () { curStep = i; render(); });
+        g.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); curStep = i; render(); }
+        });
+        svg.appendChild(g);
+
+        // Downward flow arrow to next step
+        if (i < steps.length - 1) {
+          var arrActive = i === curStep - 1 || i === curStep;
+          svg.appendChild(sEl("line", {
+            x1: 467, y1: ny + 50, x2: 467, y2: ny + 60,
+            stroke: arrActive ? "var(--acc)" : "var(--dim)",
+            "stroke-width": arrActive ? "1.8" : "1.3",
+            "marker-end": arrActive ? ("url(#fex-arra-" + uid + ")") : ("url(#fex-arr-" + uid + ")")
+          }));
+        }
+      });
+
+      // Update bottom Inspector badges & note
+      if (meta) {
+        meta.textContent = "";
+        addBadge(meta, "张量变换: ", active.shape);
+        addBadge(meta, "计算/访存特征: ", active.hw);
+        addBadge(meta, "关键规格: ", active.spec, "is-warn");
+      }
+      if (note) note.textContent = active.note;
+    }
+
+    if (prevBtn) prevBtn.addEventListener("click", function () { if (curStep > 0) { curStep--; render(); } });
+    if (nextBtn) nextBtn.addEventListener("click", function () { if (curStep < fam.models[curModel].steps.length - 1) { curStep++; render(); } });
+    if (resetBtn) resetBtn.addEventListener("click", function () { curStep = 0; render(); });
+    render();
+  });
+
+})();

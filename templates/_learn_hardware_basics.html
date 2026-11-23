@@ -1,0 +1,96 @@
+{% if kind == 'pipeline' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-hw-diagram="pipeline" aria-label="大模型推理全链路硬件单元协同交互图">
+  <figcaption>推理工程中的硬件协同全景：切换推理阶段，查看活跃单元与主要瓶颈</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换推理阶段">
+    <button type="button" role="tab" aria-selected="false" data-hw-stage="load">① 权重加载</button>
+    <button type="button" role="tab" aria-selected="false" data-hw-stage="sched">② 调度与前后处理</button>
+    <button type="button" role="tab" aria-selected="false" data-hw-stage="prefill">③ Prefill 阶段</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-hw-stage="decode">④ Decode 与 KV 卸载</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>当前阶段参与工作</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>主要瓶颈 / 热点单元</span>
+    <span><i class="learn-tensor-swatch is-unused-swatch"></i>相对空闲或仅作兜底</span>
+  </div>
+  <div class="learn-hw-grid" data-hw-grid>
+    <div class="learn-hw-node is-idle" data-hw-node="ssd"><small>外存</small><strong>SSD / NVMe</strong><span>权重文件 · 三级 Prefix KV</span></div>
+    <div class="learn-hw-node is-active-node" data-hw-node="dram"><small>主机内存</small><strong>DRAM</strong><span>二级 KV 卸载池 · 锁页缓冲</span></div>
+    <div class="learn-hw-node is-active-node" data-hw-node="cpu"><small>主机控制</small><strong>CPU</strong><span>调度 · 块表 · 异步下发</span></div>
+    <div class="learn-hw-node is-active-node" data-hw-node="link"><small>通道互联</small><strong>PCIe / NVLink / HCCS</strong><span>KV 换入换出 · TP AllReduce</span></div>
+    <div class="learn-hw-node is-hot-node" data-hw-node="hbm"><small>设备高带宽显存</small><strong>HBM</strong><span>每步搬运全部权重 + 历史 KV</span></div>
+    <div class="learn-hw-node is-active-node" data-hw-node="core"><small>计算核心</small><strong>GPU / NPU 核心</strong><span>Tensor/Cube 算力难以吃满</span></div>
+  </div>
+  <div class="learn-tensor-meta" data-hw-meta>
+    <span class="learn-tensor-badge is-warn">主瓶颈: <code>HBM 显存带宽 / 容量</code></span>
+    <span class="learn-tensor-badge">核心指标: <code>TPOT（逐 token 延迟）</code></span>
+    <span class="learn-tensor-badge">常见优化: <code>合批 / 量化 / Paged KV / 投机解码</code></span>
+  </div>
+  <div class="learn-math-calculation" data-hw-note aria-live="polite">Decode 每步只新生成 1 个 token，却要把整套权重和全部历史 KV 从 HBM 搬进片上；显存吃紧时还需经 PCIe 向 DRAM/SSD 卸载 KV Cache。</div>
+  <div class="learn-math-caption">同一台服务器在不同阶段会切换瓶颈：加载卡 SSD/PCIe，高 QPS 短步长可能卡 CPU 调度，Prefill 卡矩阵算力，Decode 卡 HBM 带宽。</div>
+</figure>
+{% elif kind == 'hierarchy' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-hw-diagram="hierarchy" aria-label="存储层级金字塔与 GPU、NPU 内部单元结构对照">
+  <figcaption>存储层级与加速卡内部结构：对比容量、带宽阶梯及 GPU / NPU 单元分工</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换硬件视角">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-hier-tab="pyramid">① 存储层级（带宽 vs 容量）</button>
+    <button type="button" role="tab" aria-selected="false" data-hier-tab="gpu">② GPU 内部单元</button>
+    <button type="button" role="tab" aria-selected="false" data-hier-tab="npu">③ NPU（昇腾达芬奇）单元</button>
+  </div>
+
+  <div class="learn-tensor-panel" data-hier-panel="pyramid">
+    <div class="learn-prob-bars">
+      <div class="learn-prob-row">
+        <span class="learn-prob-tok"><b>片上 SRAM / UB</b><small>数十 MB</small></span>
+        <span class="learn-prob-track"><span class="learn-prob-fill is-part-d" style="width:100%"></span></span>
+        <span class="learn-prob-val">数十 TB/s</span>
+        <span class="learn-prob-tag">分块复用</span>
+      </div>
+      <div class="learn-prob-row">
+        <span class="learn-prob-tok"><b>HBM 显存</b><small>64~192 GB</small></span>
+        <span class="learn-prob-track"><span class="learn-prob-fill is-part-a" style="width:52%"></span></span>
+        <span class="learn-prob-val">1.5~8 TB/s</span>
+        <span class="learn-prob-tag">权重+活跃KV</span>
+      </div>
+      <div class="learn-prob-row">
+        <span class="learn-prob-tok"><b>主机 DRAM</b><small>512 GB~2 TB</small></span>
+        <span class="learn-prob-track"><span class="learn-prob-fill is-part-b" style="width:18%"></span></span>
+        <span class="learn-prob-val">200~500 GB/s</span>
+        <span class="learn-prob-tag">二级KV/中转</span>
+      </div>
+      <div class="learn-prob-row">
+        <span class="learn-prob-tok"><b>PCIe 通道</b><small>Host↔Dev</small></span>
+        <span class="learn-prob-track"><span class="learn-prob-fill is-part-c" style="width:10%"></span></span>
+        <span class="learn-prob-val">32~128 GB/s</span>
+        <span class="learn-prob-tag">加载/卸载桥</span>
+      </div>
+      <div class="learn-prob-row">
+        <span class="learn-prob-tok"><b>NVMe SSD</b><small>数~数十 TB</small></span>
+        <span class="learn-prob-track"><span class="learn-prob-fill is-unused-fill" style="width:5%"></span></span>
+        <span class="learn-prob-val">5~14 GB/s</span>
+        <span class="learn-prob-tag">持久化权重</span>
+      </div>
+    </div>
+    <div class="learn-math-calculation">离计算单元越近，容量缩小约千倍，带宽却暴涨约千倍——算子融合与 Tiling 的本质就是把数据留在上层复用。</div>
+  </div>
+
+  <div class="learn-tensor-panel" data-hier-panel="gpu" hidden>
+    <div class="learn-scheme-flow">
+      <div class="learn-scheme-box is-part-a"><small>片外显存</small><strong>HBM</strong><span>存整模权重、活跃 KV Cache 与层间激活</span></div>
+      <div class="learn-scheme-box is-part-d"><small>片上缓存</small><strong>L2 + SM Shared SRAM</strong><span>几十 MB 级，支撑分块 GEMM 与 FlashAttention</span></div>
+      <div class="learn-scheme-box is-part-b"><small>矩阵引擎</small><strong>Tensor Core</strong><span>专攻 FP16/BF16/FP8/INT8 矩阵乘加（GEMM）</span></div>
+      <div class="learn-scheme-box is-part-c"><small>通用与互联</small><strong>CUDA Core + NVLink</strong><span>逐元素/Softmax/Norm + 卡间高速 AllReduce</span></div>
+    </div>
+    <div class="learn-math-calculation">GPU 以大量 SM（流多处理器）并行：Tensor Core 吞吐最高，但必须靠 Shared Memory 分块喂饱数据。</div>
+  </div>
+
+  <div class="learn-tensor-panel" data-hier-panel="npu" hidden>
+    <div class="learn-scheme-flow">
+      <div class="learn-scheme-box is-part-a"><small>片外显存</small><strong>HBM</strong><span>存权重、KV Cache，通过 MTE 搬运引擎异步加载</span></div>
+      <div class="learn-scheme-box is-part-d"><small>片上多级缓冲</small><strong>L1 / L0A·B·C / UB</strong><span>软件显式管理的片上高速缓存，流水线双缓冲隐藏搬运</span></div>
+      <div class="learn-scheme-box is-part-b"><small>矩阵计算</small><strong>Cube 单元</strong><span>专攻大块矩阵乘，要求特定分块数据排布与高复用</span></div>
+      <div class="learn-scheme-box is-part-c"><small>向量与互联</small><strong>Vector / Scalar + HCCS</strong><span>Vector 算 Softmax/RMSNorm/激活，HCCS 支撑机内多卡并行</span></div>
+    </div>
+    <div class="learn-math-calculation">昇腾达芬奇架构将 Cube（矩阵）、Vector（向量）、Scalar（标量）与 MTE（数据搬运）解耦，靠片上流水线重叠计算与访存。</div>
+  </div>
+</figure>
+{% endif %}

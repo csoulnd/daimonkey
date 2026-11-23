@@ -1,0 +1,126 @@
+---
+title: "注意力及其变体：MHA / MQA / GQA / MLA"
+type: guide
+domain: inference
+status: active
+one_liner: "拆解自注意力打分与因果缓存，对比 MHA/GQA/MQA 与 MLA 低秩矩阵吸收如何逐级压缩 KV Cache。"
+prereq: [positional-encoding]
+related: []
+sources:
+  - https://arxiv.org/abs/1706.03762
+  - https://arxiv.org/abs/2305.13245
+  - https://arxiv.org/abs/2405.04434
+version: "v0.3"
+---
+
+# 注意力及其变体：MHA / MQA / GQA / MLA
+
+Attention 是 Transformer 内部唯一跨 token 交换信息的模块，也是长上下文与高并发 Decode 阶段最容易把 **HBM 容量和带宽** 打满的模块。过去几年大模型注意力结构的演进——从 **MHA → MQA / GQA → MLA**——本质上都在回答同一个推理工程问题：
+
+> **如何在尽量不损失模型表达能力的前提下，把每个 token 必须存进 KV Cache 的字节数压缩到极致？**
+
+## 1. 自注意力的两次矩阵乘与因果掩码顺序
+
+对单个注意力头，设 Query 形状 `[Sq, d]`、历史 Key `[Sk, d]`、历史 Value `[Sk, dv]`：
+
+```text
+1. 匹配打分：  S = (Q @ Kᵀ) / √d        [Sq, Sk]   ← 沿特征轴 d 归约
+2. 因果掩码：  对所有 k_pos > q_pos 的位置加 −∞（必须在 Softmax 之前！）
+3. 权重归一化：H = softmax(S, dim=-1)    [Sq, Sk]   ← 沿 key token 轴 Sk 归一化
+4. 信息汇总：  O = H @ V                 [Sq, dv]   ← 沿 key token 轴 Sk 归约
+```
+
+两条必须记牢的推理细节：
+
+- **掩码一定在 Softmax 之前施加**：先设 `−∞` 再算 Softmax，屏蔽位才严格变为 `0`，剩余可见位置的权重之和才等于 `1`；若先 Softmax 再清零，概率和不再为 `1`；
+- **Prefill vs Decode 的形状分裂**：Prefill 时 `Sq = Sk = S`，分数矩阵是 `[S, S]` 的下三角；Decode 时每步只新进 `1` 个 token（`Sq = 1`），它天然位于序列最末位、能看见全部历史 `Sk` 个 KV，分数向量仅为 `[1, Sk]`。
+
+## 2. MHA、GQA、MQA 与 MLA：四代 KV 压缩机制对比
+
+每层单 token 的标准 KV Cache 体积为 `2 × Hkv × d × element_size`（系数 `2` 来自 K 和 V 各存一份）。切换下方交互图的四种架构，直接对比 KV Cache 缩减倍数与工程权衡：
+
+```learn-diagram
+arch-attn-kv
+```
+
+- **MHA（Multi-Head Attention）**：`Hq = Hkv`，每个 Query 头配独占的 K/V 头，表达能力强，但 KV Cache 极其庞大；
+- **MQA（Multi-Query Attention）**：所有 Query 头共用唯一一组 K/V（`Hkv = 1`），KV 体积缩到 `1/Hq`，但直接训练或转换有时会造成精度轻微下降；
+- **GQA（Grouped-Query Attention，当前开源主流）**：把 `Hq` 个 Query 头分成 `Hkv` 组（如 Qwen / LLaMA 常见的 `4:1` 或 `8:1`），每组共享一套 K/V。注意一个常见误区：**GQA 显著砍掉了 KV 投影参数、KV Cache 显存与 Decode 读 KV 带宽，但 `Q @ Kᵀ` 和 `H @ V` 的总 FLOPs 由 `Hq` 决定，并未按比例缩小**；
+- **MLA（Multi-Head Latent Attention，DeepSeek-V2/V3 核心架构）**：不再只靠“减少头数”，而是直接对 K 和 V 做**联合低秩压缩**——把整层所有头的 K/V 投影进一个极窄的**共享潜在向量 `c_KV`**（例如维度 `d_c = 512`，远小于原来的 `2 × H × d`），KV Cache **只存这一份压缩潜向量 `c_KV`**（外加一小段带 RoPE 的解耦位置向量 `k_R`，维度仅 64）！
+
+## 3. MLA 的灵魂：矩阵吸收（Projection Absorption）
+
+看到 MLA 只存 `c_KV`，很多同学会立刻追问：**“如果 Decode 时每步都要把历史 10 万个 token 的 `c_KV` 用升维矩阵 `W_UK`、`W_UV` 重新乘回完整的 `K` 和 `V`，那 HBM 临时显存和带宽岂不是又爆回去了？”**
+
+答案就是 MLA 最惊艳的代数技巧——**矩阵吸收**。切换下方交互图对比「朴素展开」与「矩阵吸收」两条路径：
+
+```learn-diagram
+arch-attn-mla-absorb
+```
+
+利用矩阵乘法的结合律，Decode 阶段无需还原每个历史 token 的大 `K` 与大 `V`：
+
+```text
+朴素展开：  score = q · (c_KV · W_UK)ᵀ           ← 要对全历史 Sk 个 token 展开大矩阵 K！
+矩阵吸收：  score = (q · W_UKᵀ) · c_KVᵀ          ← 把 W_UKᵀ 提前乘到单个 query q 上！
+```
+
+同理，在 `H @ V = H @ (c_KV · W_UV)` 后接输出投影 `W_O` 时，先在低维潜空间里算完 `o_lat = H @ c_KV`，再把 `W_UV` 合并吸收进 `W_O` 一次投影回隐藏维 `D`！
+
+- **为什么 RoPE 要“解耦”（Decoupled RoPE）？** 如果直接对 `c_KV` 乘完 `W_UK` 之后的结果做 RoPE，旋转矩阵 `R(n)` 会卡在 `W_UK` 和 `c_KV` 中间，破坏结合律导致无法吸收！DeepSeek-V2 专门拆出一小段不参与压缩、只负责携带旋转位置的 `k_R`（全头共享），既保留了 RoPE 相对位置能力，又让主干 `c_KV` 完美支持矩阵吸收！
+- **Prefill vs Decode 双路径**：Prefill 时 `Sq` 很大，吸收后反而增加潜空间维度上的重复计算，因此框架常在 **Prefill 走标准展开 + FlashAttention**、在 **Decode 走矩阵吸收 + FlashMLA**。
+
+## 4. 从稠密注意力走向混合架构与稀疏索引
+
+MHA/GQA/MLA 压缩的是**单个 token 的 KV 维数（纵向压缩）**，但它们依然是**稠密注意力**——每个 query 都要访问全部 `L` 个历史位置，Prefill 复杂度仍为 `O(L²)`。
+
+为了进一步突破 128K–1M 超长上下文瓶颈，现代大模型在注意力层衍生出两条新路径：
+
+- **混合注意力（Hybrid Attention）**：把极低复杂度的**线性注意力（Linear Attention / Gated DeltaNet / Mamba 状态空间）**或滑动窗口层与少量全注意力层交替堆叠，把大部分层的缓存从线性增长压成固定状态大小；
+- **学习型动态稀疏注意力（如 DeepSeek Lightning Indexer / DSA）**：在 MLA 之上加一层极轻量的索引打分器，先粗筛出 Top-K 最相关历史位置再执行主注意力——这部分将在本卷收官篇[长上下文结构](/learn/inference/long-context-structure)中专题拆解。
+
+*(至于为什么 GPU/NPU 算稠密注意力时绝不把完整的 `[Sq, Sk]` 分数矩阵落回 HBM，而是靠片上分块在线计算 Softmax，将在算子卷《FlashAttention》深入展开。)*
+
+```python
+# 纯 Python 验证 MLA 矩阵吸收代数等价性：(q @ W_uk^T) @ c_kv^T == q @ (c_kv @ W_uk)^T
+def matmul(A, B):
+    return [[sum(A[i][k] * B[k][j] for k in range(len(B))) for j in range(len(B[0]))] for i in range(len(A))]
+
+def transpose(M):
+    return [list(col) for col in zip(*M)]
+
+q = [[0.5, -1.0, 0.8, 0.2]]                     # [1, d=4]
+c_kv = [[1.0, 0.5], [-0.4, 0.9], [0.2, -0.6]]   # [Sk=3, dc=2] 低秩潜缓存
+W_uk = [[0.3, -0.2, 0.5, 0.1], [0.7, 0.4, -0.1, 0.6]]  # [dc=2, d=4]
+
+# 路径 1：朴素展开完整 K = c_kv @ W_uk ([3, 4])
+K_full = matmul(c_kv, W_uk)
+score_naive = matmul(q, transpose(K_full))
+
+# 路径 2：矩阵吸收 q_absorb = q @ W_uk^T ([1, 2])，直接与 c_kv^T 点积
+q_absorb = matmul(q, transpose(W_uk))
+score_absorb = matmul(q_absorb, transpose(c_kv))
+
+assert all(abs(a - b) < 1e-12 for a, b in zip(score_naive[0], score_absorb[0]))
+```
+
+## 排查注意力模块问题的要点
+
+1. **查 `Hq / Hkv` 与张量并行整除约束**：若 `Hkv = 4` 却开 `TP = 8`，单卡分不到整数个 KV 头，框架必须复制 KV 头才能并行；
+2. **查 Prefill / Decode 算子分派**：MLA 模型在 Prefill 与 Decode 常走不同后端路径（标准展开 vs 矩阵吸收），精度对齐时需分别验证；
+3. **查掩码与缩放顺序**：确认 `1/√d` 缩放与因果 `−∞` 掩码都在 Softmax 之前完成。
+
+下一篇[FFN、激活函数、Norm 与残差](/learn/inference/ffn-norm)将深入 Transformer 的另一半主力——门控 FFN、常见激活函数、归一化与残差主干。
+
+## 参考与修订
+
+文中纯 Python MLA 矩阵吸收等价性验证已在 Python 3.12 实测断言通过。
+
+- [Vaswani et al., Attention Is All You Need](https://arxiv.org/abs/1706.03762)
+- [Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245)
+- [DeepSeek-AI, DeepSeek-V2（MLA 与矩阵吸收）](https://arxiv.org/abs/2405.04434)
+
+| 日期 | 版本 | 改动 |
+|---|---|---|
+| 2026-11-04 | v0.1–v0.2 | 初稿：MHA/GQA/MQA/MLA 与投影吸收（静态 SVG 图） |
+| 2026-11-23 | v0.3 | 重构强化四代注意力 KV 账本、MLA 解耦 RoPE 与矩阵吸收代数推导，并补齐与混合/稀疏注意力的衔接；移除自测；升级为两组双主题原生交互图（`arch-attn-kv` / `arch-attn-mla-absorb`） |

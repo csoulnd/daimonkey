@@ -1,0 +1,244 @@
+{% if kind == 'modern_seq_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="modern_seq" aria-label="2026 前沿新型序列算子双栈映射：MLA、动态稀疏索引与 GDN 线性注意力">
+  <figcaption>2026 新型序列混合算子双栈映射：MLA 吸收态、动态稀疏索引（DSA/SFA）与 GDN 线性状态</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="三条水平轨道分别展示 MLA 双路径与 FlashMLA/npu_mla_prolog、动态稀疏索引与 Lightning Indexer/SFA、以及 GDN 线性递归与 CP LSE 合并算子">
+    <!-- 轨道 1: MLA 双形态 (y: 12..148) -->
+    <rect x="12" y="12" width="796" height="134" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
+    <rect x="12" y="12" width="796" height="28" rx="10" fill="var(--hue-blue)" fill-opacity="0.16"/>
+    <text x="26" y="31" class="fam-vendor" fill="var(--hue-blue)">① MLA 算子双形态（DeepSeek-V4 / GLM-5.3 / HY4-Flash · concat_and_cache_mla）</text>
+
+    <rect x="26" y="50" width="234" height="84" rx="6" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <text x="38" y="70" class="fam-box-t" fill="var(--hue-blue)">Prefill：显式展开标准 FA</text>
+    <text x="38" y="88" class="fam-box-s">算力充足 ➔ 用 W_UK / W_UV 展开完整 K/V</text>
+    <text x="38" y="104" class="fam-box-s">顺手把压缩潜向量 [c_KV, k_R] 写入分页池</text>
+    <text x="38" y="122" class="fam-mono-dim">规避吸收态大头维的 Prefill 额外算力</text>
+
+    <rect x="274" y="50" width="256" height="84" rx="6" fill="var(--hue-blue)" fill-opacity="0.12" stroke="var(--hue-blue)"/>
+    <text x="286" y="70" class="fam-box-t" fill="var(--hue-blue)">Decode：权重矩阵吸收（核心提速）</text>
+    <text x="286" y="88" class="fam-box-s">把 W_UK 吸进 q_nope ➔ 直接与潜向量 c_KV 点积</text>
+    <text x="286" y="104" class="fam-box-s">KV 读带宽暴降 ➔ OI 跃升至 64–128 FLOPs/B</text>
+    <text x="286" y="122" class="fam-mono" fill="var(--hue-blue)">单步绝不还原完整 K/V！</text>
+
+    <rect x="544" y="50" width="250" height="84" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="556" y="70" class="fam-mono" fill="var(--hue-green)">vLLM CUDA: FlashMLA / FlashInfer</text>
+    <text x="556" y="86" class="fam-box-s">Hopper 静态负载均衡 Split-K + FP4/FP8 KV</text>
+    <text x="556" y="108" class="fam-mono" fill="var(--hue-violet)">vllm-ascend: mla_v1.py</text>
+    <text x="556" y="124" class="fam-box-s">npu_mla_prolog + multi_head_latent_attn</text>
+
+    <!-- 轨道 2: 动态稀疏索引 DSA / SFA (y: 158..292) -->
+    <rect x="12" y="158" width="796" height="132" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)" stroke-width="1.2"/>
+    <rect x="12" y="158" width="796" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
+    <text x="26" y="177" class="fam-vendor" fill="var(--hue-cyan)">② 动态稀疏索引与稀疏块注意力（DSA / SFA / CSA2 / QSA · 1M 上下文主力）</text>
+
+    <rect x="26" y="196" width="234" height="82" rx="6" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="38" y="216" class="fam-box-t" fill="var(--hue-cyan)">Stage 1 · 轻量 Indexer 检索</text>
+    <text x="38" y="234" class="fam-box-s">低维压缩 Q_idx 扫全量索引页（FP8/INT8）</text>
+    <text x="38" y="250" class="fam-box-s">快速筛选出每个 Query 的 Top-K 物理页号</text>
+    <text x="38" y="268" class="fam-mono-dim">支持跨层复用（IndexShare / CSA2 Reuse）</text>
+
+    <rect x="274" y="196" width="256" height="82" rx="6" fill="var(--hue-cyan)" fill-opacity="0.12" stroke="var(--hue-cyan)"/>
+    <text x="286" y="216" class="fam-box-t" fill="var(--hue-cyan)">Stage 2 · 稀疏物理块精算</text>
+    <text x="286" y="234" class="fam-box-s">仅将命中的 Top-K 物理块（如 2K）搬入片上</text>
+    <text x="286" y="250" class="fam-box-s">精算 MLA / FlashAttention，1M 搬运常数封顶</text>
+    <text x="286" y="268" class="fam-mono" fill="var(--hue-cyan)">索引页与主 KV 页共享 BlockTable 生命周期</text>
+
+    <rect x="544" y="196" width="250" height="82" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="556" y="216" class="fam-mono" fill="var(--hue-green)">vLLM CUDA: flashinfer_mla_sparse</text>
+    <text x="556" y="232" class="fam-box-s">与 flashattn_mla_sparse 变长块稀疏核</text>
+    <text x="556" y="254" class="fam-mono" fill="var(--hue-violet)">vllm-ascend: sfa_v1.py + csrc/</text>
+    <text x="556" y="270" class="fam-box-s">quant_lightning_indexer_v2 + sparse_fa</text>
+
+    <!-- 轨道 3: 线性注意力 GDN / SSM + CP 归约 (y: 302..432) -->
+    <rect x="12" y="302" width="796" height="128" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
+    <rect x="12" y="302" width="796" height="28" rx="10" fill="var(--hue-green)" fill-opacity="0.14"/>
+    <text x="26" y="321" class="fam-vendor" fill="var(--hue-green)">③ 线性注意力 / SSM（Qwen3.8 GDN / GLM-5.3-Flash）与长上下文 CP 归约核</text>
+
+    <rect x="26" y="340" width="234" height="78" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="38" y="360" class="fam-box-t" fill="var(--hue-green)">GDN / Mamba 局部短卷积核</text>
+    <text x="38" y="378" class="fam-box-s">causal_conv1d（变长拼接与定长状态原地更新）</text>
+    <text x="38" y="396" class="fam-mono-dim">支持 Chunked Prefill + 单步状态步进</text>
+
+    <rect x="274" y="340" width="256" height="78" rx="6" fill="var(--hue-green)" fill-opacity="0.12" stroke="var(--hue-green)"/>
+    <text x="286" y="360" class="fam-box-t" fill="var(--hue-green)">Chunkwise Prefill vs Recurrent Decode</text>
+    <text x="286" y="378" class="fam-box-s">Prefill：按块并行矩阵化喂饱 TensorCore/Cube</text>
+    <text x="286" y="396" class="fam-box-s">Decode：O(1) 定长递归核原地更新状态矩阵</text>
+
+    <rect x="544" y="340" width="250" height="78" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="556" y="358" class="fam-mono" fill="var(--hue-green)">vLLM: gdn_attn / FLA Triton 核</text>
+    <text x="556" y="375" class="fam-mono" fill="var(--hue-violet)">Ascend: recurrent_gated_delta_rule</text>
+    <text x="556" y="394" class="fam-box-s">+ PCP/DCP 跨卡 LSE 归约（mla_cp/sfa_cp）</text>
+
+    <text x="14" y="446" class="fam-legend">演进主线：现代推理引擎的 Attention 层已彻底升级为「标准 GQA + MLA + 动态稀疏索引 + GDN 线性状态」多态融合算子体系。</text>
+  </svg>
+</figure>
+{% elif kind == 'moe_pipeline_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="moe_pipeline" aria-label="生产级 MoE 五段式全链路算子流水线与双栈映射图">
+  <figcaption>MoE 全链路五段式算子流水：从门控路由、对齐重排、EP 分发、Grouped GEMM 到共享专家并发与归约</figcaption>
+  <svg viewBox="0 0 820 455" role="img" aria-label="横向五段流程展示 Gating Top-K、Permute/Align 重排、EP All-to-All Dispatch、Grouped GEMM 加 SwiGLU 与共享专家并行流、以及 Combine/Unpermute 归约，底部对照 vLLM 与 vllm-ascend 真实算子名">
+    <defs>
+      <marker id="mp-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
+      </marker>
+    </defs>
+
+    <!-- 顶框：FusedMoEModularKernel 抽象 -->
+    <rect x="12" y="12" width="796" height="270" rx="10" fill="var(--bg)" stroke="var(--hue-orange)" stroke-width="1.2"/>
+    <text x="26" y="35" class="fam-vendor" fill="var(--hue-orange)">生产级 MoE 五段式执行核（vLLM FusedMoEModularKernel · vllm-ascend ops/fused_moe/）</text>
+
+    <!-- Step 1: Router Gating -->
+    <rect x="24" y="52" width="132" height="148" rx="7" fill="var(--panel)" stroke="var(--hue-blue)"/>
+    <rect x="24" y="52" width="132" height="24" rx="7" fill="var(--hue-blue)" fill-opacity="0.16"/>
+    <text x="90" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">① 门控路由</text>
+    <text x="90" y="92" text-anchor="middle" class="fam-mono">Router Logits</text>
+    <text x="90" y="110" text-anchor="middle" class="fam-box-s">Softmax / Sigmoid</text>
+    <text x="90" y="126" text-anchor="middle" class="fam-box-s">+ 组限流 Top-K</text>
+    <text x="90" y="148" text-anchor="middle" class="fam-mono-dim">产出 (topk_ids,</text>
+    <text x="90" y="162" text-anchor="middle" class="fam-mono-dim">topk_weights)</text>
+    <text x="90" y="186" text-anchor="middle" class="fam-box-s">高精度防路由漂移</text>
+
+    <line x1="156" y1="126" x2="174" y2="126" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#mp-arr)"/>
+
+    <!-- Step 2: Permute & Align -->
+    <rect x="178" y="52" width="144" height="148" rx="7" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <rect x="178" y="52" width="144" height="24" rx="7" fill="var(--hue-cyan)" fill-opacity="0.16"/>
+    <text x="250" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">② 重排与块对齐</text>
+    <text x="250" y="92" text-anchor="middle" class="fam-mono">Permute &amp; Align</text>
+    <text x="250" y="110" text-anchor="middle" class="fam-box-s">按专家 ID 聚合 Token</text>
+    <text x="250" y="126" text-anchor="middle" class="fam-box-s">按 Block Size 补齐填充</text>
+    <text x="250" y="148" text-anchor="middle" class="fam-mono-dim">同步产出量化 Scale</text>
+    <text x="250" y="164" text-anchor="middle" class="fam-mono-dim">与偏移数组 group_list</text>
+    <text x="250" y="186" text-anchor="middle" class="fam-box-s">消灭零散循环小 GEMM</text>
+
+    <line x1="322" y1="126" x2="340" y2="126" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#mp-arr)"/>
+
+    <!-- Step 3: EP Dispatch -->
+    <rect x="344" y="52" width="136" height="148" rx="7" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <rect x="344" y="52" width="136" height="24" rx="7" fill="var(--hue-violet)" fill-opacity="0.16"/>
+    <text x="412" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">③ EP 跨卡分发</text>
+    <text x="412" y="92" text-anchor="middle" class="fam-mono">All-to-All</text>
+    <text x="412" y="110" text-anchor="middle" class="fam-box-s">低精度 FP8/INT8</text>
+    <text x="412" y="126" text-anchor="middle" class="fam-box-s">压缩传 Token 减半</text>
+    <text x="412" y="148" text-anchor="middle" class="fam-mono-dim">CUDA: DeepEP</text>
+    <text x="412" y="164" text-anchor="middle" class="fam-mono-dim">NPU: MC2 Dispatch</text>
+    <text x="412" y="186" text-anchor="middle" class="fam-box-s">可选异步 TBO 重叠</text>
+
+    <line x1="480" y1="126" x2="498" y2="126" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#mp-arr)"/>
+
+    <!-- Step 4: Grouped GEMM + SwiGLU -->
+    <rect x="502" y="52" width="152" height="148" rx="7" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)" stroke-width="1.3"/>
+    <rect x="502" y="52" width="152" height="24" rx="7" fill="var(--hue-orange)" fill-opacity="0.22"/>
+    <text x="578" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">④ Grouped GEMM</text>
+    <text x="578" y="92" text-anchor="middle" class="fam-mono">变长 M 分组矩阵乘</text>
+    <text x="578" y="110" text-anchor="middle" class="fam-box-s">GMM1 (Gate+Up)</text>
+    <text x="578" y="126" text-anchor="middle" class="fam-box-s">➔ 融合 SwiGLU+Quant</text>
+    <text x="578" y="142" text-anchor="middle" class="fam-box-s">➔ GMM2 (Down)</text>
+    <text x="578" y="166" text-anchor="middle" class="fam-mono-dim">1 次 Launch 算完全部</text>
+    <text x="578" y="182" text-anchor="middle" class="fam-mono-dim">活跃专家（FP8/W8/W4）</text>
+
+    <line x1="654" y1="126" x2="672" y2="126" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#mp-arr)"/>
+
+    <!-- Step 5: Combine & Unpermute -->
+    <rect x="676" y="52" width="120" height="148" rx="7" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <rect x="676" y="52" width="120" height="24" rx="7" fill="var(--hue-green)" fill-opacity="0.16"/>
+    <text x="736" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">⑤ 聚合与还原</text>
+    <text x="736" y="92" text-anchor="middle" class="fam-mono">Combine</text>
+    <text x="736" y="110" text-anchor="middle" class="fam-box-s">All-to-All 收回</text>
+    <text x="736" y="126" text-anchor="middle" class="fam-box-s">按 topk_weights</text>
+    <text x="736" y="142" text-anchor="middle" class="fam-box-s">加权累加回原位</text>
+    <text x="736" y="166" text-anchor="middle" class="fam-mono-dim">+ 汇入共享专家</text>
+    <text x="736" y="182" text-anchor="middle" class="fam-box-s">交回残差主干</text>
+
+    <!-- 并行 Shared Expert 流 -->
+    <rect x="178" y="214" width="476" height="52" rx="7" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)" stroke-dasharray="4,3"/>
+    <text x="416" y="235" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">并行旁路 · Shared Expert 共享专家独立计算流（不依赖路由分发！）</text>
+    <text x="416" y="253" text-anchor="middle" class="fam-box-s">直接与阶段 ③ Dispatch / 阶段 ⑤ Combine 跨卡通信并发重叠，白嫖通信空窗时间</text>
+
+    <!-- 下半区：双栈真实算子名对照 -->
+    <rect x="12" y="296" width="388" height="130" rx="9" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.7"/>
+    <text x="26" y="320" class="fam-vendor" fill="var(--hue-green)">vLLM（CUDA）模块化解耦栈</text>
+    <text x="26" y="340" class="fam-mono">PrepareAndFinalizeModular + ExpertsModular</text>
+    <text x="26" y="360" class="fam-box-s">• 对齐：moe_align_block_size / globalize_align</text>
+    <text x="26" y="378" class="fam-box-s">• 计算：Triton fused_moe / CUTLASS / DeepGEMM</text>
+    <text x="26" y="396" class="fam-box-s">• 分发：DeepEP（high_throughput / low_latency）</text>
+    <text x="26" y="414" class="fam-mono-dim">优势：通信策略与专家 GEMM 内核正交插拔</text>
+
+    <rect x="416" y="296" width="392" height="130" rx="9" fill="var(--bg)" stroke="var(--hue-violet)"/>
+    <text x="430" y="320" class="fam-vendor" fill="var(--hue-violet)">vllm-ascend（CANN）融合流水栈</text>
+    <text x="430" y="340" class="fam-mono">vllm_ascend/ops/fused_moe/（token_dispatcher + moe_mlp）</text>
+    <text x="430" y="360" class="fam-box-s">• 路由/重排：npu_moe_gating_top_k + init_routing_v2</text>
+    <text x="430" y="378" class="fam-box-s">• 计算：npu_grouped_matmul + AscendSwiglu</text>
+    <text x="430" y="396" class="fam-box-s">• 分发/还原：MC2 npu_moe_distribute_dispatch / combine</text>
+    <text x="430" y="414" class="fam-mono-dim">优势：核内集成量化+分发，大幅压低多卡 EP 尾延迟</text>
+
+    <text x="14" y="446" class="fam-legend">核心认知：Grouped GEMM 只是 MoE 流水线中的第 ④ 步，决定线上真实速度的往往是重排开销、EP 通信与共享专家重叠。</text>
+  </svg>
+</figure>
+{% elif kind == 'comm_sample_svg' %}
+<figure class="learn-math learn-arch-svg" data-op-diagram="comm_sample" aria-label="集合通信通算融合原语与大词表免排序采样及零同步投机验证架构图">
+  <figcaption>链路两端的关键算子：低延迟通信 / 昇腾 MC2 通算融合，以及免排序大词表采样与零同步投机验证</figcaption>
+  <svg viewBox="0 0 820 450" role="img" aria-label="上半区对比 CUDA custom_all_reduce 加图融合与昇腾 MC2 MatMul+AllReduce 核内流水，下半区展示 FlashInfer sorting-free 与 npu_top_k_top_p 采样及零同步 RejectionSampler">
+    <!-- 上半区：集合通信与通算融合 (y: 12..226) -->
+    <rect x="12" y="12" width="388" height="214" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
+    <rect x="12" y="12" width="388" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
+    <text x="26" y="31" class="fam-vendor" fill="var(--hue-cyan)">① NVIDIA / vLLM：低延迟定制通信 + 图级融合</text>
+
+    <rect x="26" y="52" width="360" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-cyan)"/>
+    <text x="38" y="72" class="fam-box-t">Decode 小包（16 KB）为何不用标准 NCCL？</text>
+    <text x="38" y="90" class="fam-box-s">标准通信库启动延迟偏高 ➔ vLLM 提供 custom_all_reduce</text>
+    <text x="38" y="104" class="fam-mono-dim">直写 NVLink P2P / symm_mem 对称内存 · 完美兼容 CUDA Graph</text>
+
+    <rect x="26" y="120" width="360" height="54" rx="6" fill="var(--hue-green)" fill-opacity="0.12" stroke="var(--hue-green)"/>
+    <text x="38" y="140" class="fam-box-t" fill="var(--hue-green)">Compile 图级跨边界融合：fuse_allreduce_rms</text>
+    <text x="38" y="158" class="fam-mono">AllReduce ➔ Residual Add ➔ RMSNorm ➔ Quant</text>
+
+    <text x="26" y="196" class="fam-box-s">代码入口：vllm/distributed/device_communicators/</text>
+    <text x="26" y="213" class="fam-mono-dim">小包减微秒级延迟，大包稳享 NVLink 高带宽</text>
+
+    <!-- 上右：昇腾 MC2 通算融合大算子 -->
+    <rect x="416" y="12" width="392" height="214" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-width="1.2"/>
+    <rect x="416" y="12" width="392" height="28" rx="10" fill="var(--hue-violet)" fill-opacity="0.18"/>
+    <text x="430" y="31" class="fam-vendor" fill="var(--hue-violet)">② 昇腾 / vllm-ascend：MC2 核内通算融合大算子</text>
+
+    <rect x="430" y="52" width="364" height="72" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
+    <text x="442" y="72" class="fam-box-t" fill="var(--hue-violet)">npu_mm_all_reduce_base（MatMul + AllReduce 融合）</text>
+    <text x="442" y="90" class="fam-box-s">在单个大算子内部把矩阵输出切成多块 Tile：</text>
+    <text x="442" y="108" class="fam-mono">Cube 刚算完 Tile 0 ➔ HCCS 立刻发 AllReduce，同时算 Tile 1！</text>
+
+    <rect x="430" y="134" width="364" height="44" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
+    <text x="442" y="153" class="fam-box-t">npu_all_gather_base_mm（AllGather + MatMul 融合）</text>
+    <text x="442" y="170" class="fam-box-s">边收分片激活边喂 Cube 算矩阵乘，双向隐藏通信时间</text>
+
+    <text x="430" y="196" class="fam-box-s">开关示例：VLLM_ASCEND_ENABLE_MATMUL_ALLREDUCE=1</text>
+    <text x="430" y="213" class="fam-mono-dim">天然绕开纯串行 HCCL 同步墙，大幅抬升多卡 TP 扩展率</text>
+
+    <!-- 下半区：大词表采样 + 零同步投机验证 (y: 242..424) -->
+    <rect x="12" y="242" width="388" height="182" rx="10" fill="var(--bg)" stroke="var(--hue-orange)"/>
+    <rect x="12" y="242" width="388" height="28" rx="10" fill="var(--hue-orange)" fill-opacity="0.16"/>
+    <text x="26" y="261" class="fam-vendor" fill="var(--hue-orange)">③ 大词表免排序采样（150K–256K Vocab）</text>
+
+    <rect x="26" y="282" width="360" height="50" rx="6" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.65"/>
+    <text x="38" y="301" class="fam-box-t" fill="var(--hue-red)">朴素瓶颈：对 200K Logits 做全量 argsort</text>
+    <text x="38" y="319" class="fam-box-s">O(V log V) 排序极慢，在轻激活模型中直接拖高 TPOT！</text>
+
+    <rect x="26" y="342" width="360" height="68" rx="6" fill="var(--hue-orange)" fill-opacity="0.12" stroke="var(--hue-orange)"/>
+    <text x="38" y="362" class="fam-mono" fill="var(--hue-green)">vLLM: FlashInfer sorting-free Top-K/Top-P</text>
+    <text x="38" y="378" class="fam-box-s">基于概率阈值迭代二分过滤 + Gumbel-Max，彻底免全量排序</text>
+    <text x="38" y="396" class="fam-mono" fill="var(--hue-violet)">vllm-ascend: npu_top_k_top_p（单核设备端融合）</text>
+
+    <rect x="416" y="242" width="392" height="182" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
+    <rect x="416" y="242" width="392" height="28" rx="10" fill="var(--hue-green)" fill-opacity="0.14"/>
+    <text x="430" y="261" class="fam-vendor" fill="var(--hue-green)">④ 零同步投机解码验证核（RejectionSampler）</text>
+
+    <rect x="430" y="282" width="364" height="68" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
+    <text x="442" y="301" class="fam-box-t">全流程留在设备端（Triton / Ascend 核）</text>
+    <text x="442" y="319" class="fam-box-s">输入主模型目标 logits 与草稿概率 ➔ 核内完成接受判定、</text>
+    <text x="442" y="335" class="fam-box-s">残差补采（Recovered）与全中奖励词（Bonus Token）！</text>
+
+    <rect x="430" y="360" width="364" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
+    <text x="442" y="380" class="fam-mono" fill="var(--hue-green)">配合 MRV2：验证结果直接留在 GPU/NPU 供下一步读取</text>
+    <text x="442" y="397" class="fam-box-s">0 次 CPU-GPU 阻塞同步，完整兼容 Piecewise CUDA / ACL Graph</text>
+
+    <text x="14" y="441" class="fam-legend">全卷收束：六大核心算子族共同构成了现代 LLM 推理单次 Forward 的全部热点——下一卷《评测》教你如何科学验证每一项优化。</text>
+  </svg>
+</figure>
+{% endif %}

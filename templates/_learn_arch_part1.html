@@ -1,0 +1,139 @@
+{% if kind == 'tok_template' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="tok_template" aria-label="Chat Template、Agent Tool Call 与 Prefix Cache 命中敏感性交互图">
+  <figcaption>Chat Template 协议与 Prefix Cache：模型看到的是一串带特殊标记的平铺 Token</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换对话与 Agent 协议场景">
+    <button type="button" role="tab" aria-selected="false" data-tpl-mode="chat">① 多轮对话</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-tpl-mode="agent">② Agent Tool Call</button>
+    <button type="button" role="tab" aria-selected="false" data-tpl-mode="think">③ 深度思考 (&lt;think&gt;)</button>
+    <button type="button" data-tpl-break aria-pressed="false">⚡ 模拟改 1 个系统空格（看 Prefix 失效）</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-d"></i>特殊控制 Token（角色 / Tool / 停止）</span>
+    <span><i class="learn-tensor-swatch is-part-a"></i>可复用 Prefix（System + 工具定义）</span>
+    <span><i class="learn-tensor-swatch is-part-c"></i>本轮新输入 / 工具返回</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>模型生成输出</span>
+  </div>
+  <div class="learn-tok-stream" data-tpl-stream role="group" aria-label="序列化后的 Token 协议流">
+    <span class="learn-tok-pill is-part-d">&lt;|im_start|&gt;system</span>
+    <span class="learn-tok-pill is-part-a">你是推理助手 + tools=[search, calc]</span>
+    <span class="learn-tok-pill is-part-d">&lt;|im_end|&gt;</span>
+    <span class="learn-tok-pill is-part-d">&lt;|im_start|&gt;user</span>
+    <span class="learn-tok-pill is-part-c">查一下 HBM3e 带宽</span>
+    <span class="learn-tok-pill is-part-d">&lt;|im_end|&gt;</span>
+    <span class="learn-tok-pill is-part-d">&lt;|im_start|&gt;assistant</span>
+    <span class="learn-tok-pill is-part-d">&lt;tool_call&gt;</span>
+    <span class="learn-tok-pill is-part-b">{"name":"search","args":{"q":"HBM3e"}}</span>
+    <span class="learn-tok-pill is-part-d">&lt;/tool_call&gt;</span>
+    <span class="learn-tok-pill is-part-d">&lt;|im_end|&gt;</span>
+  </div>
+  <div class="learn-tensor-meta" data-tpl-meta>
+    <span class="learn-tensor-badge">Prefix Cache 命中: <code>System + Tools（首段可复用）</code></span>
+    <span class="learn-tensor-badge">推理侧解析器: <code>Tool Call Parser 拦截 &lt;tool_call&gt;</code></span>
+    <span class="learn-tensor-badge">停止条件: <code>命中 &lt;|im_end|&gt; 交回外部执行工具</code></span>
+  </div>
+  <div class="learn-math-calculation" data-tpl-note aria-live="polite">Agent 工具调用本质是模板协议：System 段注入工具 Schema，模型吐出 &lt;tool_call&gt; 后停止，宿主执行工具再拼回 &lt;tool_response&gt; 继续续写。</div>
+  <div class="learn-math-caption">点右上“模拟改 1 个系统空格”观察：Prefix KV Cache 按严格前缀 Token ID 匹配，哪怕前面多 1 个空格或工具顺序变动，后续整段缓存全部失效！</div>
+</figure>
+{% elif kind == 'tok_bpe' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="tok_bpe" aria-label="BPE 子词切分与不同文本类型的 Token 效率对照">
+  <figcaption>Token 不是字也不是词：不同输入形态的 BPE 子词切分对照</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换文本样例">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-bpe-sample="zh">① 中文技术句</button>
+    <button type="button" role="tab" aria-selected="false" data-bpe-sample="code">② Python 代码</button>
+    <button type="button" role="tab" aria-selected="false" data-bpe-sample="json">③ Agent Tool JSON</button>
+  </div>
+  <div class="learn-tok-stream" data-bpe-chunks role="group" aria-label="切分后的子词块">
+    <span class="learn-tok-pill is-part-a">大模型<small>ID: 10421</small></span>
+    <span class="learn-tok-pill is-part-b">推理<small>ID: 48209</small></span>
+    <span class="learn-tok-pill is-part-a">加速<small>ID: 33105</small></span>
+    <span class="learn-tok-pill is-part-b">的<small>ID: 9370</small></span>
+    <span class="learn-tok-pill is-part-a">显存<small>ID: 87122</small></span>
+    <span class="learn-tok-pill is-part-b">账本<small>ID: 61504</small></span>
+  </div>
+  <div class="learn-tensor-meta" data-bpe-meta>
+    <span class="learn-tensor-badge">原始字符数: <code>12 字符</code></span>
+    <span class="learn-tensor-badge">切分 Token 数: <code>6 tokens</code></span>
+    <span class="learn-tensor-badge">推理影响: <code>词表覆盖好时 Token 更短、Prefill/Decode 更快</code></span>
+  </div>
+  <div class="learn-math-calculation" data-bpe-note aria-live="polite">高频词直接合并成单个 Token（如“大模型”“推理”），生僻词或跨语言片段会被拆成多个 UTF-8 字节级子词，直接拉长序列长度 S。</div>
+</figure>
+{% elif kind == 'emb_engram' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="emb_engram" aria-label="传统 1-gram 词嵌入与 DeepSeek Engram N-gram 条件记忆查表对照">
+  <figcaption>静态查表的演进：从 1-gram Token Embedding 到 DeepSeek Engram N-gram 条件记忆</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换查表机制">
+    <button type="button" role="tab" aria-selected="false" data-emb-mode="base">① 1-gram 词嵌入 + LM Head / MTP</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-emb-mode="engram">② DeepSeek Engram（N-gram 条件记忆）</button>
+  </div>
+  <div class="learn-scheme-flow" data-emb-flow>
+    <div class="learn-scheme-box is-part-d"><small>步骤 1 · 压缩</small><strong>Tokenizer 规范化</strong><span>折叠大小写与空白变体，浓缩语义 ID 空间</span></div>
+    <div class="learn-scheme-box is-part-a"><small>步骤 2 · 哈希</small><strong>多头 N-gram 哈希</strong><span>对当前及前 n−1 个 token 计算确定性索引</span></div>
+    <div class="learn-scheme-box is-part-c"><small>步骤 3 · O(1) 查表</small><strong>静态记忆大表</strong><span>不经矩阵乘直接取向量；支持主机 DRAM 预取</span></div>
+    <div class="learn-scheme-box is-part-b"><small>步骤 4 · 融合</small><strong>上下文门控注入</strong><span>按当前隐藏状态动态门控，加回残差主干</span></div>
+  </div>
+  <div class="learn-tensor-meta" data-emb-meta>
+    <span class="learn-tensor-badge">计算原语: <code>O(1) 静态查表（非 GEMM）</code></span>
+    <span class="learn-tensor-badge">与 MoE 关系: <code>条件记忆 vs 条件计算（双轴正交稀疏）</code></span>
+    <span class="learn-tensor-badge is-warn">显存优势: <code>确定性地址 → 可放主机 DRAM 异步预取</code></span>
+  </div>
+  <div class="learn-math-calculation" data-emb-note aria-live="polite">DeepSeek Engram 把“静态事实与固定搭配”卸载到 O(1) N-gram 查表记忆中，解放 Transformer 早期层去专注复杂推理与长程上下文！</div>
+  <div class="learn-math-caption">同属 Embedding 查表家族：1-gram 查单 token 语义，Engram 查多 token 组合记忆，共同特点是地址确定、访存为主。</div>
+</figure>
+{% elif kind == 'emb_vocab_tp' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="emb_vocab_tp" aria-label="输出头词表并行与全局 Softmax 归约对照">
+  <figcaption>大词表（150K+）输出头并行：为什么两张卡不能各自 Softmax 后直接拼接？</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换词表并行模式">
+    <button type="button" role="tab" aria-selected="false" data-vtp-mode="wrong">✕ 各自 Softmax 后拼接（错误）</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-vtp-mode="right">✓ 同步全局 max 与 sum（正确）</button>
+  </div>
+  <div class="learn-tensor-pair" data-vtp-view>
+    <div class="learn-scheme-box is-part-a"><small>Rank 0（前一半词表）</small><strong>logits = [2.0, 1.0]</strong><span>局部 max = 2.0</span></div>
+    <div class="learn-scheme-box is-part-b"><small>Rank 1（后一半词表）</small><strong>logits = [3.0, 0.0]</strong><span>局部 max = 3.0</span></div>
+    <div class="learn-scheme-box is-part-c"><small>轻量 AllReduce</small><strong>全局 max=3.0 · sum=1.55</strong><span>仅通信 2 个标量，无需搬整张大词表 logits！</span></div>
+  </div>
+  <div class="learn-math-calculation" data-vtp-note aria-live="polite">正确路径：两卡只需 AllReduce 极小的全局 max 与全局 exp 总和，即可算出完全精确的全局概率分布 [0.237, 0.087, 0.644, 0.032]（总和 = 1.000）。</div>
+</figure>
+{% elif kind == 'rope_rot' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="rope_rot" aria-label="RoPE 二维旋转对与相对位置差交互图">
+  <figcaption>RoPE 旋转位置编码：调节 Query 位置 m 与 Key 位置 n，验证相对距离 (m − n) 不变性</figcaption>
+  <div class="learn-math-control" hidden role="group" aria-label="选择 Query 与 Key 位置">
+    <span class="learn-ctrl-label">Query 位置 m：</span>
+    <button type="button" data-rope-m="2">m=2</button>
+    <button type="button" class="is-active" data-rope-m="4">m=4</button>
+    <button type="button" data-rope-m="6">m=6</button>
+    <button type="button" data-rope-m="8">m=8</button>
+    <span class="learn-ctrl-label">Key 位置 n：</span>
+    <button type="button" data-rope-n="0">n=0</button>
+    <button type="button" class="is-active" data-rope-n="2">n=2</button>
+    <button type="button" data-rope-n="4">n=4</button>
+    <button type="button" data-rope-n="6">n=6</button>
+  </div>
+  <div class="learn-scheme-flow" data-rope-flow>
+    <div class="learn-scheme-box is-part-a"><small>Query 旋转角</small><strong>m · θ = 4 × 15° = 60°</strong><span>对 (q₀, q₁) 二维平面逆时针旋转 60°</span></div>
+    <div class="learn-scheme-box is-part-b"><small>Key 旋转角</small><strong>n · θ = 2 × 15° = 30°</strong><span>对 (k₀, k₁) 二维平面逆时针旋转 30°</span></div>
+    <div class="learn-scheme-box is-part-c"><small>点积相对夹角</small><strong>(m − n) · θ = +30°</strong><span>内积只依赖相对距离 m − n = 2！</span></div>
+    <div class="learn-scheme-box is-part-d"><small>余弦调制 cos((m−n)θ)</small><strong>cos(30°) = 0.866</strong><span>与 (m=2, n=0) 或 (m=6, n=4) 完全一致</span></div>
+  </div>
+  <div class="learn-tensor-meta" data-rope-meta>
+    <span class="learn-tensor-badge">绝对位置: <code>m=4, n=2</code></span>
+    <span class="learn-tensor-badge">相对距离 Δ = m − n: <code>+2</code></span>
+    <span class="learn-tensor-badge">配对警示: <code>相邻配对 (2i,2i+1) ≠ 前后半切 (i, i+d/2)</code></span>
+  </div>
+  <div class="learn-math-calculation" data-rope-note aria-live="polite">试着把 (m=4, n=2) 改成 (m=6, n=4) 或 (m=2, n=0)：只要相对距离 Δ = m − n 不变，旋转后的点积调制因子完全一致！</div>
+</figure>
+{% elif kind == 'rope_extrap' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="rope_extrap" aria-label="mRoPE 三维坐标与长度外推方法对照">
+  <figcaption>RoPE 的现代演进：多模态 mRoPE 与超长上下文分频外推（PI / NTK / YaRN）</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换 RoPE 变体">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-ext-mode="mrope">① mRoPE（多模态三维坐标）</button>
+    <button type="button" role="tab" aria-selected="false" data-ext-mode="pi">② 位置插值 PI（均匀压缩）</button>
+    <button type="button" role="tab" aria-selected="false" data-ext-mode="yarn">③ NTK / YaRN（分频外推）</button>
+  </div>
+  <div class="learn-scheme-flow" data-ext-flow>
+    <div class="learn-scheme-box is-part-a"><small>时间轴 T 频段</small><strong>视频帧 / 文本步号</strong><span>分配给每头特征的前段维度对</span></div>
+    <div class="learn-scheme-box is-part-b"><small>高度轴 H 频段</small><strong>图像 Patch 行号</strong><span>文本 token 时 T=H=W 退化为标准 1D RoPE</span></div>
+    <div class="learn-scheme-box is-part-c"><small>宽度轴 W 频段</small><strong>图像 Patch 列号</strong><span>精准表达视觉二维空间邻接关系</span></div>
+    <div class="learn-scheme-box is-part-d"><small>推理元数据要求</small><strong>3 组 position_ids</strong><span>shape [3, S]；Decode 续写须接续最大坐标</span></div>
+  </div>
+  <div class="learn-math-calculation" data-ext-note aria-live="polite">mRoPE 把单头维度的旋转频段切给 (T, H, W) 三条轴：同一框架里同时统一纯文本、多图与视频输入，推理引擎必须按 [3, S] 传递位置元数据。</div>
+</figure>
+{% endif %}

@@ -1,0 +1,231 @@
+{% if kind == 'heads' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-tensor-diagram="heads" aria-label="多头拆轴步进对照：reshape 加 permute 与错误直接 reshape">
+  <figcaption>多头拆轴：先拆出 H 轴再换轴，与错误直接 reshape 对照</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换多头拆轴步骤">
+    <button type="button" role="tab" aria-selected="false" data-heads-step="input">① 输入 [1,3,4]</button>
+    <button type="button" role="tab" aria-selected="false" data-heads-step="bsnd">② 拆轴 BSND</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-heads-step="bnsd">③ 换轴 BNSD</button>
+    <button type="button" role="tab" aria-selected="false" data-heads-step="contig">④ 连续化</button>
+    <button type="button" role="tab" aria-selected="false" data-heads-step="wrong">✕ 直接 reshape</button>
+  </div>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>原属 Head 0 的特征</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>原属 Head 1 的特征</span>
+  </div>
+  <div class="learn-tensor-stage" data-heads-view>
+    <div class="learn-tensor-pair">
+      <div class="learn-math-item">
+        <strong>Head 0（3×2）</strong>
+        <div class="learn-matrix learn-matrix-cols-2" role="group" aria-label="Head 0：包含三个 token 的前两个特征">
+          <span class="learn-matrix-cell is-part-a">0</span><span class="learn-matrix-cell is-part-a">1</span>
+          <span class="learn-matrix-cell is-part-a">4</span><span class="learn-matrix-cell is-part-a">5</span>
+          <span class="learn-matrix-cell is-part-a">8</span><span class="learn-matrix-cell is-part-a">9</span>
+        </div>
+        <small>token 0 / 1 / 2 · 全蓝</small>
+      </div>
+      <div class="learn-math-item">
+        <strong>Head 1（3×2）</strong>
+        <div class="learn-matrix learn-matrix-cols-2" role="group" aria-label="Head 1：包含三个 token 的后两个特征">
+          <span class="learn-matrix-cell is-part-b">2</span><span class="learn-matrix-cell is-part-b">3</span>
+          <span class="learn-matrix-cell is-part-b">6</span><span class="learn-matrix-cell is-part-b">7</span>
+          <span class="learn-matrix-cell is-part-b">10</span><span class="learn-matrix-cell is-part-b">11</span>
+        </div>
+        <small>token 0 / 1 / 2 · 全橙</small>
+      </div>
+    </div>
+  </div>
+  <div class="learn-tensor-storage-wrap">
+    <div class="learn-tensor-strip-label" data-heads-storage-label>底层 1D storage #1（12 槽 · 仍与输入共享）</div>
+    <div class="learn-tensor-strip" data-heads-storage role="group" aria-label="底层一维存储元素顺序">
+      {% for v in [0,1,2,3,4,5,6,7,8,9,10,11] %}
+      <span class="learn-tensor-slot {% if (v % 4) < 2 %}is-part-a{% else %}is-part-b{% endif %}"><small>{{ loop.index0 }}</small><b>{{ v }}</b></span>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="learn-tensor-meta" data-heads-meta>
+    <span class="learn-tensor-badge">view shape: <code>[1,2,3,2]</code></span>
+    <span class="learn-tensor-badge">stride: <code>(12,2,4,1)</code></span>
+    <span class="learn-tensor-badge is-warn">非连续</span>
+    <span class="learn-tensor-badge">storage #1（零拷贝）</span>
+  </div>
+  <div class="learn-math-calculation" data-heads-note aria-live="polite">heads[0, h, s, j] = x[0, s, h×2 + j]：换轴后两个头各自纯粹，底层存储尚未搬动。</div>
+  <div class="learn-math-caption">对比步骤 ③ 与 ✕：shape 同为 [1,2,3,2]，直接 reshape 会让 Head 0 混入 token 0 的全部特征与 token 1 的前两特征。</div>
+</figure>
+{% elif kind == 'storage' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-tensor-diagram="storage" aria-label="逻辑视图与底层一维存储交互图：原矩阵、切片、转置与转置后连续化">
+  <figcaption>逻辑视图（view）与底层存储（storage）：点击格子或切换状态观察地址映射</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换张量状态">
+    <button type="button" role="tab" aria-selected="false" data-storage-mode="orig">① 原矩阵 A [2,3]</button>
+    <button type="button" role="tab" aria-selected="false" data-storage-mode="slice">② 切片 A[1:,:]</button>
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-storage-mode="trans">③ 转置 T = A.T</button>
+    <button type="button" role="tab" aria-selected="false" data-storage-mode="contig">④ T.contiguous()</button>
+    <button type="button" data-storage-step>按逻辑序步进 →</button>
+  </div>
+  <div class="learn-tensor-split">
+    <div class="learn-math-item">
+      <strong data-storage-view-title>逻辑视图 T（view shape [3, 2]）</strong>
+      <div class="learn-matrix learn-matrix-cols-2" data-storage-matrix role="group" aria-label="转置视图 T，三行两列">
+        <button type="button" class="learn-matrix-cell learn-tensor-cell" data-r="0" data-c="0" data-p="0"><b>0</b><small>(0,0)</small></button>
+        <button type="button" class="learn-matrix-cell learn-tensor-cell is-highlight" data-r="0" data-c="1" data-p="3"><b>3</b><small>(0,1)</small></button>
+        <button type="button" class="learn-matrix-cell learn-tensor-cell" data-r="1" data-c="0" data-p="1"><b>1</b><small>(1,0)</small></button>
+        <button type="button" class="learn-matrix-cell learn-tensor-cell" data-r="1" data-c="1" data-p="4"><b>4</b><small>(1,1)</small></button>
+        <button type="button" class="learn-matrix-cell learn-tensor-cell" data-r="2" data-c="0" data-p="2"><b>2</b><small>(2,0)</small></button>
+        <button type="button" class="learn-matrix-cell learn-tensor-cell" data-r="2" data-c="1" data-p="5"><b>5</b><small>(2,1)</small></button>
+      </div>
+      <small>点击任意格子高亮对应物理槽</small>
+    </div>
+    <div class="learn-tensor-storage-col">
+      <div class="learn-tensor-strip-label" data-storage-strip-label>底层 1D storage #1（与 A 共享同一块内存）</div>
+      <div class="learn-tensor-strip" data-storage-strip role="group" aria-label="底层一维存储槽位">
+        {% for v in [0,1,2,3,4,5] %}
+        <span class="learn-tensor-slot{% if loop.index0 == 3 %} is-highlight{% endif %}" data-slot="{{ loop.index0 }}"><small>槽{{ loop.index0 }}</small><b>{{ v }}</b></span>
+        {% endfor %}
+      </div>
+      <div class="learn-tensor-order" data-storage-order>逻辑行主序读取物理槽：<code>0 → 3 → 1 → 4 → 2 → 5</code>（跳跃 → 非连续）</div>
+    </div>
+  </div>
+  <div class="learn-tensor-meta" data-storage-meta>
+    <span class="learn-tensor-badge">view shape: <code>[3,2]</code></span>
+    <span class="learn-tensor-badge">stride: <code>(1,3)</code></span>
+    <span class="learn-tensor-badge">offset: <code>0</code></span>
+    <span class="learn-tensor-badge is-warn">非连续</span>
+    <span class="learn-tensor-badge">storage #1（零拷贝共享）</span>
+  </div>
+  <div class="learn-math-calculation" data-storage-formula aria-live="polite">T[0, 1] → offset(0) + 0×1 + 1×3 = storage #1[3]（值为 3）</div>
+  <div class="learn-math-caption" data-storage-caption>转置只改元数据不搬数据；再调用 contiguous() 才会新分配 storage #2，按当前逻辑顺序把物理内存重写为 [0,3,1,4,2,5]。</div>
+</figure>
+{% elif kind == 'ops' %}
+<figure class="learn-math learn-tensor" data-math-interactive data-tensor-diagram="ops" aria-label="常见推理张量操作与底层存储对照">
+  <figcaption>常见推理张量操作背后的真实存储：视图共享、零步长、收集拷贝与分页块表</figcaption>
+  <div class="learn-math-control" hidden role="tablist" aria-label="切换推理操作场景">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-op-tab="qkv">① 融合 QKV split</button>
+    <button type="button" role="tab" aria-selected="false" data-op-tab="expand">② expand 零步长</button>
+    <button type="button" role="tab" aria-selected="false" data-op-tab="gather">③ Packing / gather</button>
+    <button type="button" role="tab" aria-selected="false" data-op-tab="paged">④ 分页 KV 块表</button>
+  </div>
+
+  <div class="learn-tensor-panel" data-op-panel="qkv">
+    <div class="learn-tensor-strip-label">融合输出底层 storage（[T=2, 8]，每行拼接 Q(4) + K(2) + V(2)）</div>
+    <div class="learn-tensor-strip learn-tensor-strip-wide" role="group" aria-label="融合 QKV 底层存储">
+      {% for lbl, cls in [('q00','is-part-a'),('q01','is-part-a'),('q10','is-part-a'),('q11','is-part-a'),('k0','is-part-b'),('k1','is-part-b'),('v0','is-part-c'),('v1','is-part-c'),('q20','is-part-a'),('q21','is-part-a'),('q30','is-part-a'),('q31','is-part-a'),('k2','is-part-b'),('k3','is-part-b'),('v2','is-part-c'),('v3','is-part-c')] %}
+      <span class="learn-tensor-slot {{ cls }}"><small>{{ loop.index0 }}</small><b>{{ lbl }}</b></span>
+      {% endfor %}
+    </div>
+    <div class="learn-math-bridge">↓ split([4, 2, 2], dim=-1) · 零拷贝切片，三者共享上方同一块 storage ↓</div>
+    <div class="learn-tensor-pair">
+      <div class="learn-math-item">
+        <strong>Q 视图 [2, 4]</strong>
+        <div class="learn-matrix learn-matrix-cols-4">
+          <span class="learn-matrix-cell is-part-a">q00</span><span class="learn-matrix-cell is-part-a">q01</span><span class="learn-matrix-cell is-part-a">q10</span><span class="learn-matrix-cell is-part-a">q11</span>
+          <span class="learn-matrix-cell is-part-a">q20</span><span class="learn-matrix-cell is-part-a">q21</span><span class="learn-matrix-cell is-part-a">q30</span><span class="learn-matrix-cell is-part-a">q31</span>
+        </div>
+        <small>offset=0 · stride=(8,1)</small>
+      </div>
+      <div class="learn-math-item">
+        <strong>K 视图 [2, 2]</strong>
+        <div class="learn-matrix learn-matrix-cols-2">
+          <span class="learn-matrix-cell is-part-b">k0</span><span class="learn-matrix-cell is-part-b">k1</span>
+          <span class="learn-matrix-cell is-part-b">k2</span><span class="learn-matrix-cell is-part-b">k3</span>
+        </div>
+        <small>offset=4 · stride=(8,1)</small>
+      </div>
+      <div class="learn-math-item">
+        <strong>V 视图 [2, 2]</strong>
+        <div class="learn-matrix learn-matrix-cols-2">
+          <span class="learn-matrix-cell is-part-c">v0</span><span class="learn-matrix-cell is-part-c">v1</span>
+          <span class="learn-matrix-cell is-part-c">v2</span><span class="learn-matrix-cell is-part-c">v3</span>
+        </div>
+        <small>offset=6 · stride=(8,1)</small>
+      </div>
+    </div>
+    <div class="learn-math-calculation">Q 行间跳过 K/V，因此整体非连续；但每行内 4 项连续（stride=1），仍可零拷贝 view(2, 2, 2) 拆头。</div>
+  </div>
+
+  <div class="learn-tensor-panel" data-op-panel="expand" hidden>
+    <div class="learn-tensor-pair">
+      <div class="learn-math-item">
+        <strong>底层存储（仅 2 个槽）</strong>
+        <div class="learn-tensor-strip">
+          <span class="learn-tensor-slot is-part-a"><small>槽0</small><b>10</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>槽1</small><b>20</b></span>
+        </div>
+        <small>原 shape=[1, 2] · stride=(2, 1)</small>
+      </div>
+      <span class="learn-math-op" aria-hidden="true">→</span>
+      <div class="learn-math-item">
+        <strong>expand(3, 2) 视图</strong>
+        <div class="learn-matrix learn-matrix-cols-2">
+          <span class="learn-matrix-cell is-part-a">10<small>→槽0</small></span><span class="learn-matrix-cell is-part-b">20<small>→槽1</small></span>
+          <span class="learn-matrix-cell is-part-a">10<small>→槽0</small></span><span class="learn-matrix-cell is-part-b">20<small>→槽1</small></span>
+          <span class="learn-matrix-cell is-part-a">10<small>→槽0</small></span><span class="learn-matrix-cell is-part-b">20<small>→槽1</small></span>
+        </div>
+        <small>view shape=[3, 2] · stride=(0, 1)</small>
+      </div>
+    </div>
+    <div class="learn-math-calculation">行步长 stride₀ = 0：三个逻辑行全部指向同一对物理槽；只读零拷贝，不能当作独立可写内存原地修改。</div>
+  </div>
+
+  <div class="learn-tensor-panel" data-op-panel="gather" hidden>
+    <div class="learn-tensor-pair">
+      <div class="learn-math-item">
+        <strong>带 padding 的源存储 [2, 3]</strong>
+        <div class="learn-tensor-strip">
+          <span class="learn-tensor-slot is-part-a"><small>0</small><b>A0</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>1</small><b>A1</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>2</small><b>A2</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>3</small><b>B0</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>4</small><b>B1</b></span>
+          <span class="learn-tensor-slot is-unused"><small>5</small><b>PAD</b></span>
+        </div>
+        <small>有效长度 lengths = [3, 2]</small>
+      </div>
+      <span class="learn-math-op" aria-hidden="true">→</span>
+      <div class="learn-math-item">
+        <strong>新分配的打包存储 [T=5]</strong>
+        <div class="learn-tensor-strip">
+          <span class="learn-tensor-slot is-part-a"><small>0</small><b>A0</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>1</small><b>A1</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>2</small><b>A2</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>3</small><b>B0</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>4</small><b>B1</b></span>
+        </div>
+        <small>独立新 storage · boundaries = [0, 3, 5]</small>
+      </div>
+    </div>
+    <div class="learn-math-calculation">布尔索引 / gather / MoE dispatch 按索引收集离散位置，必须新分配目标存储并拷贝，且需额外保留序列边界。</div>
+  </div>
+
+  <div class="learn-tensor-panel" data-op-panel="paged" hidden>
+    <div class="learn-tensor-pair">
+      <div class="learn-math-item">
+        <strong>逻辑序列 A（5 token，P=2）</strong>
+        <div class="learn-tensor-blocks">
+          <div class="learn-tensor-block"><small>逻辑块 0</small><div><span class="is-part-a">A0</span><span class="is-part-a">A1</span></div></div>
+          <div class="learn-tensor-block"><small>逻辑块 1</small><div><span class="is-part-b">A2</span><span class="is-part-b">A3</span></div></div>
+          <div class="learn-tensor-block"><small>逻辑块 2</small><div><span class="is-part-c">A4</span><span class="is-unused">空</span></div></div>
+        </div>
+        <small>b = t // 2，s = t % 2</small>
+      </div>
+      <div class="learn-math-item">
+        <strong>块表 block_table</strong>
+        <div class="learn-tensor-strip">
+          <span class="learn-tensor-slot is-part-a"><small>b=0</small><b>块3</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>b=1</small><b>块0</b></span>
+          <span class="learn-tensor-slot is-part-c"><small>b=2</small><b>块4</b></span>
+        </div>
+        <small>逻辑块 → 物理块号</small>
+      </div>
+      <div class="learn-math-item">
+        <strong>物理块池（离散分配）</strong>
+        <div class="learn-tensor-blocks">
+          <div class="learn-tensor-block"><small>物理块 0</small><div><span class="is-part-b">A2</span><span class="is-part-b">A3</span></div></div>
+          <div class="learn-tensor-block"><small>物理块 3</small><div><span class="is-part-a">A0</span><span class="is-part-a">A1</span></div></div>
+          <div class="learn-tensor-block"><small>物理块 4</small><div><span class="is-part-c">A4</span><span class="is-unused">空槽</span></div></div>
+        </div>
+        <small>每槽内部再存 [Nkv, d]</small>
+      </div>
+    </div>
+    <div class="learn-math-calculation">token 4 → 逻辑块 2 → 物理块 4 槽 0；分页是块表二级映射，不是单组 stride 视图，且块池分配容量包含空槽。</div>
+  </div>
+</figure>
+{% endif %}
