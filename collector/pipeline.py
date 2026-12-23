@@ -165,6 +165,8 @@ def run_build() -> list[str]:
     sitegen.build()
     from scripts.news_refresh import restore_public_news
     restore_public_news()
+    from .public_views import rebuild
+    rebuild()
     return ai_notes
 
 

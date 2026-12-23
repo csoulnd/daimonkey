@@ -1,0 +1,41 @@
+<div class="pv" id="observatory">
+  <header class="pv-head">
+    <div>
+      <div class="pv-eyebrow">DAIMONKEY <span>／</span> AI 技术观察站</div>
+      <h1>读技术动态，查榜单依据</h1>
+      <p>从原文追到指标，从模型结构看到推理实现。</p>
+    </div>
+    <div class="pv-actions">
+      <a href="/learn">推理知识库 ↗</a>
+      <a id="portal-assistant" href="/login" class="pv-primary">站内问答 · 登录后 <span>↗</span></a>
+    </div>
+  </header>
+  <div class="pv-dates">
+    <span>榜单快照 <b>{{ snapshot }}</b></span>
+    <a href="/dir/news-status.html" data-check>查看新闻源检查记录 ↗</a>
+  </div>
+  <div class="pv-grid">
+    {% for c in channels %}
+    <section class="pv-channel" data-channel="{{ c.key }}">
+      <header><svg aria-hidden="true"><use href="#{{ c.icon }}"/></svg><h2><a href="/dir/{{ c.key }}">{{ c.label }}</a></h2><span>{{ c.en }}</span></header>
+      <a class="pv-news" href="/dir/{{ c.key }}/news"><span>新闻 · <time>{{ c.date }}</time></span><strong>{{ c.headline }}</strong></a>
+      <a class="pv-week" href="/dir/{{ c.key }}/digest">周报 <span>{{ c.week }}</span> ↗</a>
+      <div class="pv-rule"><b>{{ c.metric }} · {{ c.stamp }}</b><span>{{ c.total }} {{ c.unit }}</span></div>
+      <ol>{% for it in c.top %}<li><a href="{{ it.url }}"><span>{{ it.name }}</span><b>{{ it.value }}</b></a></li>{% endfor %}</ol>
+      <a class="pv-more" href="/dir/{{ c.key }}#dir-boards">查看{{ c.label }}榜单 <span>→</span></a>
+    </section>
+    {% endfor %}
+  </div>
+  <section class="pv-learn"><div><h2><a href="/learn">推理基础 · {{ lessons }} 篇</a></h2><p>从注意力、KV Cache 到 vLLM-Ascend 的真实执行过程。</p></div>
+    <nav aria-label="推理主题"><a href="/learn/inference/model-families-intro">模型家族</a><a href="/learn/inference/ascend-token">请求生命周期</a><a href="/learn">全部章节 →</a></nav>
+  </section>
+  <div class="pv-tools"><strong>个人工作台</strong><span>登录后使用</span><a href="/reports">报告厅</a><a href="/knowledge">个人知识库</a><a href="/clipboard">剪贴板</a></div>
+  <details class="pv-method" id="methodology">
+    <summary>时间、收录范围与排名依据</summary>
+    <p id="pv-count">站内搜索最多索引最近 450 条新闻。</p>
+    <p>历史库快照共 {{ archive }} 条，采集记录截至 {{ archived_at }}。每日独立采集另行发布，与历史库有重合，不能直接相加。</p>
+    <p>智能体以 GitHub Stars 优先，缺少仓库的项目按分发指标列后。核心产品面向终端用户，协议、框架与编排工具另列生态榜。模型依据 <a href="https://artificialanalysis.ai/">Artificial Analysis</a> 智能指数。硬件按单 GPU 的 FP16 稠密峰值排列，缺值列后。峰值不能预测实际生成速度。</p>
+    <p>榜单卡列出网页顺序中的前三项，同值按原表展示。<a href="/sources">数据来源</a> · <a href="/api">公开 API 与口径差异</a></p>
+  </details>
+  <p class="pv-stamp">本页构建 {{ built }} · 新闻按频道单独更新 · 日期和时间默认 UTC</p>
+</div>

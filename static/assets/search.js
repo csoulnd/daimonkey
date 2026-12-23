@@ -216,7 +216,7 @@
       hint.textContent = "试试产品名、章节名或新闻关键词，例如：" + (query || "智能体");
     } else {
       strong.textContent = "搜索全站公开内容";
-      hint.textContent = "产品、榜单、方向频道、学习章节与新闻；私有区（报告厅/知识库/剪贴板）不进入索引。";
+      hint.textContent = "产品、榜单、方向频道、学习章节及最多 450 条新闻。个人资料不进入索引。";
     }
     box.appendChild(strong);
     box.appendChild(hint);

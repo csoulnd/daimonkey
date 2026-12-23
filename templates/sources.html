@@ -3,25 +3,19 @@
 {% block title %}{{ _seo.title if (_seo is defined and _seo and _seo.title) else '数据源' }}{% endblock %}
 {% block crumb %}数据源{% endblock %}
 {% block content %}
-<h1>数据源清单与健康状态</h1>
-<p class="dim">每个接入的源都在数据库 sources 表登记；本页由该表生成。不可达的源自动禁用并在此公示。</p>
-<table class="tbl">
-  <thead><tr><th>源</th><th>类型</th><th>鉴权</th><th>状态</th><th>最近成功</th><th>失败次数</th><th>限流</th><th>备注</th></tr></thead>
-  <tbody>
-  {% for s in sources %}
-  <tr>
-    <td><i class="src-tag s-{{ s.key }}">{{ s.key }}</i> {{ s.name }}</td>
-    <td>{{ s.source_type }}</td>
-    <td>{{ '需要/可选' if s.auth_required else '无需' }}</td>
-    <td>{% if not s.enabled %}<span class="chip off">已禁用</span>{% elif s.reachable == 0 %}<span class="chip bad">不可达</span>{% elif s.reachable == 1 %}<span class="chip ok">正常</span>{% else %}<span class="dim">未探测</span>{% endif %}</td>
-    <td class="dim">{{ s.last_success_at | dt if s.last_success_at else '—' }}</td>
-    <td>{{ s.failure_count }}</td>
-    <td class="dim">{{ s.rate_limit or '—' }}</td>
-    <td class="dim">{{ s.notes or '' }}</td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
-<p class="dim">采集原则：每主机请求间隔 ≥1s；429/5xx 指数退避（5/15/45s）；单源失败不影响整轮采集；
-不使用 headless 浏览器；不抓取声明禁止抓取的站点（Google Play 等）。</p>
+<div class="pv-doc">
+<h1>数据来源与检查记录</h1>
+<h2>每日新闻</h2>
+<p><a href="/dir/news-status.html" data-check>查看本次检查、失败源和最近发布批次 ↗</a></p>
+<p>检查成功可能没有新增条目。单个来源失败时保留已有新闻，文章时间请看各频道的原文日期。</p>
+<h2>历史采集库</h2>
+<p>下表记录上次全量快照时的状态。最近成功列为 UTC，失败次数来自原始记录。未探测或已停用的来源无法据此判断当前可用性。</p>
+<div class="pv-wrap" tabindex="0" role="region" aria-label="来源状态表">
+<table class="tbl"><thead><tr><th>来源</th><th>类型</th><th>快照状态</th><th>最近成功</th><th>失败次数</th></tr></thead>
+<tbody>{% for s in sources %}<tr>
+<td>{{ s.name }}</td><td>{{ s.source_type }}</td>
+<td>{{ '停用' if not s.enabled else '不可达' if s.reachable == 0 else '可达' if s.reachable == 1 else '未探测' }}</td>
+<td>{{ s.last_success_at | dt if s.last_success_at else '未知' }}</td><td>{{ s.failure_count }}</td>
+</tr>{% endfor %}</tbody></table></div>
+<p>查看<a href="/api">公开接口</a>中的指标时间和榜单数据范围。</p></div>
 {% endblock %}

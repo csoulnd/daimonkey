@@ -224,6 +224,7 @@ def export_all() -> None:
                 "category", "region", "author", "published_at", "points",
                 "products", "raw_payload_id")} for it in nitems],
         })
-        _jwrite(DIST_DIR / "api" / "v1" / "meta.json", queries.meta_info(c))
+        from .public_views import public_meta
+        _jwrite(DIST_DIR / "api" / "v1" / "meta.json", public_meta(queries.meta_info(c)))
     finally:
         c.close()

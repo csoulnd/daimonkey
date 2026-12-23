@@ -118,3 +118,6 @@ description: 本站 UI 美化专家。适用场景:页面视觉与布局优化�
 - 2026-11-23（第八卷评测 4 张原生双主题架构 SVG，主责 learn-atlas）：新增 `templates/_learn_evaluation.html`（4 图，含帕累托前沿、三层精度金字塔与逐层二分诊断曲线），统一复用 `.learn-arch-svg` 纯设计令牌体系。
 
 - 2026-11-23（模型家族 v0.3 可交互计算流 SVG 浏览器，主责 learn-atlas）：在 `templates/_learn_families.html`、`static/assets/learn-math.js` 与 `style.css` 新增 `.learn-fam-explorer` / `.learn-fam-stepbar` / `.fam-node` 交互组件，支持模型切换与逐节点点击追踪（纯双主题令牌）。
+
+### 公开浏览页
+完整构建在独立新闻恢复后由 collector.public_views 渲染首页、榜单说明及公开文档。首页和站内问答按频道表顺序读取名次。硬件比较只用原表数据。验证桌面与窄屏的固定列、键盘选择、原排名、快照日与独立新闻状态。

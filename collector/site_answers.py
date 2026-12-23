@@ -64,9 +64,9 @@ def channel_answer(key, query):
             if title and meta:
                 items.append(f"· {clean(meta[1])} · {clean(meta[2])} · {clean(title[1])[:100]}")
         return f"{label}新闻 · 本页摘录\n" + "\n".join(items[:3] or ["暂无可核对条目。"]) + f"\n/dir/{key}/news"
-    data = json.loads((PUBLIC / "api/v1/rankings" / (board + ".json")).read_text())
-    stamp = data["meta"]["snapshot_date"]
-    items = [f"#{r['rank']} {clean(r['name'])}" for r in data["items"] if r.get("rank")][:3]
+    from .public_views import board as read_board
+    stamp, _, top = read_board((PUBLIC / "dir" / (key + ".html")).read_text())
+    items = [f"#{r['rank']} {clean(r['name'])}" for r in top]
     return f"{label} · {metric} · 快照 {stamp}，仅代表当期排名\n" + "\n".join(items) + f"\n/dir/{key}"
 
 
