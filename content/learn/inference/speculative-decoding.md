@@ -16,9 +16,9 @@ version: "v0.1"
 
 # 投机解码系统机制：Draft/MTP/Eagle 与验证回滚
 
-第二卷概率基础里我们已经证明了拒绝采样（Rejection Sampling）为何能让投机解码在数学上**严格无损、与目标大模型完全同分布**；第五卷 Roofline 又揭示了一个惊人的事实——在低中并发 Decode 阶段，芯片超过 90% 的矩阵计算单元其实都在闲着等权重搬运。
+目标模型一次算了 5 个位置，为什么只发出 3 个 token，最后一个还没有自己的 KV？第二卷的拒绝采样解释精确算法如何保持目标分布，这里看系统怎样让已提交的序列和缓存对齐。
 
-**投机解码（Speculative Decoding）** 的系统思想正是“废物利用”：**既然读一次大权重的时间已经花了，不如先用一个极轻的草稿器一口气猜出后面 `k` 个 token，再把这 `k+1` 个位置拼成一个小 Batch 塞进目标大模型里一次性并行验证！**
+低并发 Decode 若受权重带宽限制，可以用富余算力同时验证多个位置。能否提速取决于额外起草成本、验证耗时和实际接受长度。
 
 先看它在推理系统内的完整数据流与显存回滚闭环：
 
@@ -28,37 +28,35 @@ sys-spec-decode
 
 ## 1. 主流起草器（Draft）的三条工程演进路线
 
-投机解码能不能跑快，核心取决于两个指标：**草稿器自身要足够快**、**猜中的平均接受长度（Mean Acceptance Length, `τ`）要足够长**。早期“外挂一个独立小模型（如 70B 配 7B）”在工程上非常笨重（既要对齐词表，又要额外维护一套小模型 KV Cache），如今生产系统全面转向三条更轻盈的路线：
+同样的接受长度，起草耗时越高，收益越小。独立草稿模型还需要额外权重、词表对齐和缓存。下面比较三种起草方式。
 
 1. **原生内置多步预测头（MTP / DFly2）**：
    - 如 DeepSeek-V3/V4、混元 **HY4-Preview（MTP）** 与 **HY4-Flash（DFly2 草稿器）**，在预训练/后训练阶段就随主干一同训练好轻量化预测头；
-   - 推理期直接复用主模型最后一层隐状态，**零词表对齐风险、零额外独立大权重**，开箱即用；
+   - 可利用目标模型特征起草，具体输入、附加权重和缓存取决于模型实现。
 2. **特征层轻量草稿头（EAGLE-2 / EAGLE-3）**：
-   - 只需外挂一个极小（通常仅 1 层轻量 Decoder）的草稿头，把主干倒数层特征向量与上一词 Embedding 拼接后做轻量自回归（甚至配合动态树状草稿 Tree Attention），在代码和推理链任务上经常能做到单步平均接受 **3–5 个 token**；
-3. **零算力检索式起草（N-gram / Suffix Decoding）**：
-   - 直接在历史 Prompt、代码上下文或高频工具模板里匹配后缀 N-gram 当草稿，**完全不花 GPU 算力**！在代码重构、长文档编辑、RAG 摘要这类高文本复用场景下奇效惊人。
+   - 利用目标模型的中间特征和 token 信息预测候选。树形候选还要处理分支可见性，不能直接套用下面的单链回退。
+3. **检索式起草（N-gram / Suffix Decoding）**：
+   - 从已有序列匹配后缀并提议续写，省去神经草稿模型前向，仍有检索和数据搬运成本。
 
-## 2. 验证、零同步提交与 KV 精准回滚
+## 2. 多算的 KV 怎么回退？ {#2-验证零同步提交与-kv-精准回滚}
 
-把投机解码塞进一个支持 Continuous Batching 和 PagedAttention 的生产引擎（如 vLLM V1），最难的不是数学公式，而是**状态机与显存回滚不能出错、且不能引入 CPU 同步阻塞**：
+以下固定单请求、单链、普通分页注意力，没有 EOS、抢占或长度截断。只跟踪目标模型，草稿器的缓存另计。
 
 ### 2.1 目标模型单次验证（Target Verification）
 
 假设草稿器猜出了 `k = 4` 个词 `[d₁, d₂, d₃, d₄]`，ModelRunner 将 `[上步已确认末词, d₁, d₂, d₃, d₄]` 共 **5 个 token** 作为一个小片段送入目标模型前向：
 
-- 在因果掩码下，目标模型**一次前向**同时产出这 5 个位置的精确概率分布 `p₁..p₅`；
-- 紧接着在**设备端（GPU/NPU）**直接执行融合 **`RejectionSampler`** 核：
-  - 若 `d₁, d₂` 被接受、`d₃` 被拒绝，则立即在 `d₃` 处从残差分布 `norm(max(0, p₃ - q₃))` 补采出正确词 `c₃`，本步共提交 **3 个合法 token `[d₁, d₂, c₃]`**；
-  - 若 4 个草稿**全部被接受**，还能白赚 `p₅` 采样出的 **第 5 个 Bonus Token**——单步最多净赚 `k + 1` 个字！
+- 在因果掩码下，一次前向产出 5 行 logits，经采样规则得到目标分布 p₁..p₅。
+- 以下用有草稿分布 q 的标准随机拒绝采样，取首个拒绝点，后续行不再用于提交。贪心验证则比较目标选词。
+  - 若 d₁、d₂ 被接受，d₃ 被拒绝，从残差分布 `norm(max(0, p₃ − q₃))` 补采 c₃。本步新增 [d₁, d₂, c₃]。
+  - 若 4 个草稿全部接受，从 p₅ 再采一个 Bonus Token，本轮新增 5 个 token。
   - 若首个候选就被拒绝，按同一拒绝采样规则从归一化的正残差分布补采一个 token。
 
 ### 2.2 显存管理器如何做 KV Cache 精准截断回滚？
 
-在验证前向计算时，目标模型已经顺手把 `d₁, d₂, d₃, d₄` 的 KV 写进了物理 Block 槽位里。一旦 `d₃` 被拒绝：
+对照[上方槽位图](#spec-slots)，起点已有 10 个有效 KV，末词 x 已输出、尚未前向。接受两个草稿时，**新写且有效的是 x、d₁、d₂，新增输出却是 d₁、d₂、c₃**。c₃ 来自读入 d₂ 的那行 logits，写入槽 13 的仍是 d₃ 的 KV。
 
-- 属于 `d₁, d₂` 的 KV 槽位**直接保留**（省得下一步重算！）；
-- 属于 `d₃, d₄` 的无效槽位必须**立即逻辑截断**（把请求长度回退到 `c₃` 之前；如果 `d₃, d₄` 恰好跨进了新申请的物理 Block，KV Cache Manager 立即把多余物理页归还空闲池）；
-- **混合架构（GDN / Mamba）特别注意**：由于线性递归状态会原地覆盖，做投机验证前必须**保留验证前的状态快照**，待确认接受数量 `m` 后再精准步进提交，防止被拒绝的草稿永久污染递归状态！
+回退后有效长度为 15 − 2 = 13。下次把 c₃ 作为输入，若块映射未变，就覆盖槽 13。槽 14 即使仍有旧值，也不能作为有效前缀读取。能否跨请求复用还取决于完整块、前缀匹配和缓存策略。跨块回收时机由管理器决定，递归状态还需单独支持恢复或按接受长度提交。
 
 ## 3. 怎样判断投机解码是否值得开启？ {#3-系统工程红线为什么高并发下必须自适应关闭投机解码}
 
@@ -70,7 +68,33 @@ sys-spec-decode
 
 固定前缀核对目标 logits 和回滚后的 KV，贪心时比较选词，随机采样时用重复试验比较分布和任务质量。再按并发档位检查[整场吞吐、延迟与失败数](/learn/inference/perf-benchmark-metrics#request-case)。
 
-至此，调度、显存、并行、长上下文、量化、投机六大系统特性全部拆解完毕。它们共同制造了一个极度动态的执行环境（变长混批、动态块表、多卡同步、可变草稿步数）——最后一篇[编译、图执行与算子边界：torch.compile、CUDA/ACL Graph](/learn/inference/compilation-execution)将揭晓现代框架如何在这个动态世界里实现**零 Host 派发开销的静态图重放**，并正式交棒给第七卷《推理核心算子与硬件后端》。
+### NPU 已经验证完，谁来确认长度？ {#spec-commit}
+
+固定 VA cf80a9ee 与 core f990bbe3，取 MRV2 普通自回归、同步调度、单流水段、每步额外采样 1 个 token 的 MTP 分支。四个候选是教学设定。启用其他 proposer、异步调度或特殊采样时，字段和时机会不同。
+
+```text
+Worker · AscendMTPSpeculator
+  ↓ 上轮提议 → 本轮安排的草稿
+NPUModelRunner.sample
+  ↓ 目标 logits + 批次 + 可用的 draft logits
+RejectionSampler → IDs / 数量 / 拒绝数
+  ↓ AsyncOutput · 异步复制，取结果时等待
+EngineCore · Scheduler.update_from_output
+  ↓ 校正计算进度 → 处理新 token 与停止条件
+```
+
+VA 将普通 MTPSpeculator 映射到 AscendMTPSpeculator。没有草稿或验证器时 sample 走普通采样。设备端得到结果后，core 可把回传与下一次提议重叠。取回结果仍有同步点，设备计数与调度器的请求进度各自维护。
+
+```python
+# 简化转写，仅限当前有效结果且计算进度为正
+accepted = max(len(generated_token_ids) - 1, 0)
+rejected = len(scheduled_spec_token_ids) - accepted
+request.num_computed_tokens -= rejected
+```
+
+这里扣掉的是首拒及其后全部草稿。以 VA 的 NZ 写入路径为例，slot mapping 决定实际写入位置。调度器校正计数本身不清零 HBM。接下来可看[变长批次如何分派到执行图](/learn/inference/compilation-execution)。
+
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/worker/v2/spec_decode/__init__.py#L69-L116">VA · MTP 类映射与构造</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/worker/v2/model_runner.py#L1393-L1409">VA · sample 分支</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/worker/gpu/spec_decode/rejection_sampler.py#L304-L333">core · 验证输入</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/worker/gpu/model_runner.py#L2507-L2586">core · 输出复制与下一轮提议</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/worker/gpu/async_utils.py#L201-L218">core · 主机取回有效输出</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L2807-L2818">core · 调度器扣减</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/block_table/compute_slot_mappings.py#L105-L117">VA · 单卡槽位映射</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/attention_v1.py#L1939-L1954">VA · NZ 缓存写入</a></li></ul></details>
 
 ## 参考资料
 - [Leviathan et al., Fast Inference from Transformers via Speculative Decoding (ICML 2023)](https://arxiv.org/abs/2211.17192)

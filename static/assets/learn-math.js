@@ -610,6 +610,44 @@
     render();
   });
 
+  document.querySelectorAll("#spec-slots").forEach(root=>{
+    const get=key=>root.querySelector("[data-"+key+"]"), buttons=root.querySelectorAll("[data-phase]");
+    let phase=2;
+    function paint(){
+      const m=Number(get("accept").value),end=11+m,last=m===4?"bonus":"c"+(m+1);
+      const inputs=["x","d1","d2","d3","d4"],issued=inputs.slice(1,1+m).concat(last);
+      buttons.forEach(btn=>btn.setAttribute("aria-pressed",+btn.dataset.phase===phase));
+      const why=m===4?"全部接受，p5 采出 bonus。":"d"+(m+1)+" 首拒，从第 "+(m+1)+" 行残差分布补采 "+last+"。";
+      get("explain").textContent=[
+        "草稿器只提议候选。本轮还没执行目标前向。",
+        "输入 x 和四个草稿，一次前向得到五行 logits。x 对应 p1，d4 对应 p5。已写的候选仍待验证。",
+        why+" 校正进度 15 − "+(4-m)+" = "+end+"。",
+        last+" 作为新输入，"+(m===4?"写入空槽 15。":"覆盖槽 "+end+" 的 d"+(m+1)+"。")
+      ][phase];
+      const grid=get("rows");grid.replaceChildren();
+      for(let pos=10;pos<=15;pos++){
+        const i=pos-10,row=document.createElement("div");
+        let token="—",label="空",state="empty";
+        if(phase===3&&pos===end){token=last;label="新写有效";state="good";}
+        else if(phase>0&&i<5){
+          token=inputs[i];
+          if(phase===1){label="已写 → p"+(i+1);state="trial";}
+          else if(pos<end){label=i?"接受有效":"末词有效";state="good";}
+          else{label=pos===end?"拒绝失效":"后续失效";state="stale";}
+        }
+        row.className="slot";row.dataset.state=state;
+        row.innerHTML="<span>"+pos+"</span><b>"+token+"</b><span>"+label+"</span>";
+        grid.appendChild(row);
+      }
+      get("valid").textContent=phase===1?"目标已写至 14 · 等待确认":"有效 KV · "+(phase===0?10:end+Number(phase===3))+" 个";
+      get("issued").textContent=phase<2?"尚未提交新 token":"本轮新增 "+issued.length+" 个 · "+issued.join(" → ");
+      get("pending").textContent=phase<2?"x 已经发出，不重复计数。":phase===2?last+" 已发出，尚无目标 KV。下一次输入位置 "+end+"。":"只补算 "+last+"，没有重复发出它。";
+    }
+    buttons.forEach(b=>b.onclick=()=>{phase=+b.dataset.phase;paint();});
+    get("accept").onchange=()=>{phase=2;paint();};
+    root.hidden=false;paint();
+  });
+
   document.querySelectorAll('[data-prob-diagram="speculative"]').forEach(function (figure) {
     var tokens = [
       { tok: "推理", p: 0.45, q: 0.30, r: 0.60 },

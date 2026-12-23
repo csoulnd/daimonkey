@@ -289,8 +289,8 @@
 </figure>
 {% elif kind == 'spec_decode' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="spec_decode" aria-label="投机解码系统流水线：起草、目标模型单次并行验证、拒绝采样与 KV 回滚架构图">
-  <figcaption>投机解码系统机制：用 1 次目标模型权重读取并行验证 k+1 个位置，实现严格无损的 Decode 提速</figcaption>
-  <svg viewBox="0 0 820 445" role="img" aria-label="展示 Draft/MTP/Eagle 起草 k 个草稿 token、Target 大模型单次并行验证、零同步拒绝采样及已分配 KV 物理页精准截断回滚的全过程">
+  <figcaption>投机解码系统机制：并行验证 k+1 个位置，按接受的前缀提交</figcaption>
+  <svg viewBox="0 0 820 445" role="img" aria-label="展示 Draft/MTP/Eagle 起草 k 个草稿 token、Target 大模型单次并行验证、拒绝采样及 KV 有效长度回退的全过程">
     <defs>
       <marker id="sd-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/>
@@ -302,18 +302,18 @@
     <rect x="12" y="14" width="230" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
     <text x="127" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">① 极轻起草（Draft k 步）</text>
 
-    <text x="26" y="60" class="fam-box-s">主流三类草稿源（成本极低）：</text>
+    <text x="26" y="60" class="fam-box-s">主流三类草稿源：</text>
     <rect x="26" y="70" width="202" height="36" rx="5" fill="var(--panel)" stroke="var(--hue-cyan)"/>
     <text x="36" y="86" class="fam-mono">MTP / DFly2 原生草稿头</text>
-    <text x="36" y="100" class="fam-box-s">主模型自带，零词表对齐成本</text>
+    <text x="36" y="100" class="fam-box-s">主模型自带，需核对配置</text>
 
     <rect x="26" y="114" width="202" height="36" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
     <text x="36" y="130" class="fam-mono">EAGLE-2/3 特征层轻量头</text>
-    <text x="36" y="144" class="fam-box-s">复用主干隐状态，接收率极高</text>
+    <text x="36" y="144" class="fam-box-s">复用主干隐状态，预测候选</text>
 
     <rect x="26" y="158" width="202" height="36" rx="5" fill="var(--panel)" stroke="var(--line)"/>
     <text x="36" y="174" class="fam-mono">N-gram / Prompt 检索起草</text>
-    <text x="36" y="188" class="fam-box-s">零算力，代码/改写命中率奇高</text>
+    <text x="36" y="188" class="fam-box-s">从重复上下文中匹配候选</text>
 
     <rect x="26" y="204" width="202" height="34" rx="5" fill="var(--hue-cyan)" fill-opacity="0.14" stroke="var(--hue-cyan)"/>
     <text x="127" y="225" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">猜出 k=4 词：[d₁, d₂, d₃, d₄]</text>
@@ -330,8 +330,8 @@
 
     <rect x="286" y="92" width="240" height="66" rx="6" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
     <text x="406" y="114" text-anchor="middle" class="fam-box-t">Roofline 物理红利</text>
-    <text x="406" y="132" text-anchor="middle" class="fam-box-s">权重只从 HBM 读 1 次，算力却算 5 个位置</text>
-    <text x="406" y="148" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">耗时 ≈ 传统 Decode 1 步（几乎白嫖！）</text>
+    <text x="406" y="132" text-anchor="middle" class="fam-box-s">同一前向计算 5 个位置</text>
+    <text x="406" y="148" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">耗时取决于带宽与计算负载</text>
 
     <rect x="286" y="170" width="240" height="68" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
     <text x="406" y="191" text-anchor="middle" class="fam-box-t">产出目标分布 p(·) 并进入拒绝采样</text>
@@ -343,21 +343,21 @@
     <!-- 阶段 3: KV 精准回滚与输出 -->
     <rect x="570" y="14" width="238" height="238" rx="10" fill="var(--bg)" stroke="var(--hue-orange)"/>
     <rect x="570" y="14" width="238" height="28" rx="10" fill="var(--hue-orange)" fill-opacity="0.16"/>
-    <text x="689" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ 零同步提交与 KV 回滚</text>
+    <text x="689" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ 提交与 KV 回退</text>
 
     <text x="584" y="62" class="fam-box-t" fill="var(--hue-green)">本步一次产出 3 个合法 Token：</text>
     <rect x="584" y="74" width="210" height="34" rx="5" fill="var(--hue-green)" fill-opacity="0.16" stroke="var(--hue-green)"/>
     <text x="689" y="95" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">[ d₁,  d₂,  c₃（修正词） ]</text>
 
-    <text x="584" y="128" class="fam-box-t" fill="var(--hue-orange)">KV Cache 精准截断回收：</text>
+    <text x="584" y="128" class="fam-box-t" fill="var(--hue-orange)">KV Cache 有效范围：</text>
     <rect x="584" y="138" width="210" height="52" rx="5" fill="var(--panel)" stroke="var(--hue-orange)"/>
     <text x="594" y="156" class="fam-box-s">• 保留 d₁, d₂ 已算好的 KV 槽位</text>
-    <text x="594" y="172" class="fam-box-s">• 丢弃 d₃, d₄ 无效 KV，退回 seq_len</text>
-    <text x="594" y="185" class="fam-mono-dim">（若跨物理块，归还多余 Block）</text>
+    <text x="594" y="172" class="fam-box-s">• d₃, d₄ 超出有效范围</text>
+    <text x="594" y="185" class="fam-mono-dim">（c₃ 下轮输入后才有 KV）</text>
 
     <rect x="584" y="200" width="210" height="38" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
     <text x="689" y="218" text-anchor="middle" class="fam-mono">设备端 RejectionSampler</text>
-    <text x="689" y="232" text-anchor="middle" class="fam-box-s">零 CPU-GPU 同步 · 适配 CUDA Graph</text>
+    <text x="689" y="232" text-anchor="middle" class="fam-box-s">主机取回结果后校正进度</text>
 
     <!-- 下半区：投机解码生效边界（高并发为什么收益会衰减？） -->
     <rect x="12" y="268" width="796" height="148" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-opacity="0.7"/>
@@ -378,12 +378,51 @@
     <rect x="548" y="306" width="246" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
     <text x="560" y="328" class="fam-box-t" fill="var(--hue-violet)">混合架构与动态调度协同</text>
     <text x="560" y="348" class="fam-box-s">• 随 Batch 增大动态缩短草稿步数 k</text>
-    <text x="560" y="366" class="fam-box-s">• 批超大时自动降级回普通 Decode</text>
-    <text x="560" y="386" class="fam-box-s">• GDN/SSM 模型需保留验证前状态快照</text>
+    <text x="560" y="366" class="fam-box-s">• 可按负载退回普通 Decode</text>
+    <text x="560" y="386" class="fam-box-s">• 递归状态需支持提交或回退</text>
 
     <text x="14" y="435" class="fam-legend">物理本质：投机解码是用 Decode 阶段富余的「空闲算力」去换稀缺的「HBM 访存次数」，精确拒绝采样在理论上保持目标分布。</text>
   </svg>
 </figure>
+<section id="spec-slots" class="sdlab" data-math-interactive hidden>
+<style>
+.sdlab{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.sdlab .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.sdlab .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.sdlab button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.sdlab button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.sdlab button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.sdlab .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.sdlab small{display:block;font-size:13px}
+@media(max-width:760px){.sdlab .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.sdlab .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.sdlab .memory{border-color:var(--hue-green)}
+.sdlab .choice{border-color:var(--hue-orange)}
+.sdlab .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.sdlab .controls label{min-width:0}
+.sdlab [hidden]{display:none}
+.sdlab small{color:var(--dim)}
+.sdlab{font-size:14px;scroll-margin-top:84px}
+.sdlab .slot{display:grid;grid-template-columns:3em 1fr minmax(0,1.35fr);gap:4px;align-items:center;margin:4px 0;padding:8px;border-left:4px solid var(--line-strong);background:var(--panel2)}
+.sdlab .slot[data-state=good]{border-color:var(--hue-green)}
+.sdlab .slot[data-state=trial]{border-color:var(--hue-blue)}
+.sdlab .slot[data-state=stale]{border-color:var(--hue-orange)}
+.sdlab .controls select{margin:0;box-sizing:border-box}
+.sdlab .slot b{font-weight:600}
+</style>
+<b>验证算了 5 行，最后发出的 token 写在哪？</b>
+<small>教学单块 · 16 槽，0–9 已有效。x 是上轮末词，尚无目标 KV。固定这一个块，只跟踪目标模型，不遇停止条件。</small>
+<div class="both"><div class="controls">
+<label>接受的草稿数<select data-accept><option value="0">0 · 首拒</option><option value="1">1</option><option value="2" selected>2 · 拒绝 d3</option><option value="3">3</option><option value="4">4 · 全接受</option></select></label>
+<button data-phase="0">Draft · 提议</button><button data-phase="1">Verify · 写入</button><button data-phase="2">Commit · 确认</button><button data-phase="3">Next · 再写</button>
+<small>蓝 · 尚待确认<br>绿 · 有效 KV<br>橙 · 无效旧值</small>
+</div><div>
+<div class="unit"><b>Proposal · d1 d2 d3 d4</b><div data-explain></div></div>
+<div class="slot"><b>槽号</b><b>目标 KV</b><b>当前状态</b></div>
+<div data-rows></div>
+<div class="out" aria-live="polite"><b data-valid></b><div data-issued></div><div data-pending></div></div>
+<small>Verify 显示并行算出的分布行。Next 只演示下轮首个输入，保持块映射不变，不计后续提议。</small>
+</div></div></section>
 {% elif kind == 'graph_compile' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="graph_compile" aria-label="Piecewise CUDA Graph 与昇腾 ACL Graph 分段捕图及向算子层交棒架构图">
   <figcaption>编译与图执行：动态批推理如何使用 Piecewise CUDA Graph / ACL Graph 分段捕图？</figcaption>
