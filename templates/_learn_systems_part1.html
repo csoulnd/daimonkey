@@ -28,12 +28,12 @@
 
     <rect x="628" y="38" width="180" height="76" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
     <text x="718" y="65" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">吞吐 ↑ · ITL 稳</text>
-    <text x="718" y="85" text-anchor="middle" class="fam-box-s">消除空闲气泡与长尾卡顿</text>
+    <text x="718" y="85" text-anchor="middle" class="fam-box-s">减少空等与长尾卡顿</text>
 
     <!-- 行 2: 显存与 KV 状态墙 -->
     <rect x="12" y="126" width="232" height="76" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
     <text x="24" y="148" class="fam-box-t" fill="var(--hue-orange)">② KV 碎片、冗余与容量墙</text>
-    <text x="24" y="166" class="fam-box-s">预留连续显存浪费 60%+ 空间</text>
+    <text x="24" y="166" class="fam-box-s">按最大长度预留会闲置</text>
     <text x="24" y="183" class="fam-mono-dim">多轮 Agent 重复算系统提示词</text>
     <line x1="244" y1="164" x2="274" y2="164" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
 
@@ -45,7 +45,7 @@
 
     <rect x="628" y="126" width="180" height="76" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
     <text x="718" y="153" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">并发 ↑ · TTFT 暴降</text>
-    <text x="718" y="173" text-anchor="middle" class="fam-box-s">显存接近零碎片 · 命中免算</text>
+    <text x="718" y="173" text-anchor="middle" class="fam-box-s">减少预留 · 复用前缀</text>
 
     <!-- 行 3: Decode 带宽墙与单步瓶颈 -->
     <rect x="12" y="214" width="232" height="76" rx="8" fill="var(--bg)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
@@ -61,7 +61,7 @@
     <line x1="594" y1="252" x2="624" y2="252" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
 
     <rect x="628" y="214" width="180" height="76" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
-    <text x="718" y="241" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">TPOT ↓ 2–4×</text>
+    <text x="718" y="241" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">目标：降低 TPOT</text>
     <text x="718" y="261" text-anchor="middle" class="fam-box-s">低并发吐字速度成倍跃升</text>
 
     <!-- 行 4: 多卡通信与 Host 调度开销 -->
@@ -73,13 +73,13 @@
 
     <rect x="278" y="302" width="316" height="82" rx="8" fill="var(--panel)" stroke="var(--hue-cyan)"/>
     <text x="292" y="324" class="fam-box-t" fill="var(--hue-cyan)">EPLB + 通算掩盖（TBO）+ Piecewise CUDA/ACL Graph</text>
-    <text x="292" y="342" class="fam-box-s">热点专家冗余均衡 + 双批通信重叠 + 分段整图零开销重放</text>
+    <text x="292" y="342" class="fam-box-s">热点专家冗余均衡 + 双批通信重叠 + 按形状选择图回放</text>
     <text x="292" y="360" class="fam-mono-dim">对应篇目：第 6 篇 并行编排 · 第 10 篇 编译与图执行</text>
     <line x1="594" y1="343" x2="624" y2="343" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#sys-arr)"/>
 
     <rect x="628" y="302" width="180" height="82" rx="8" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)"/>
     <text x="718" y="331" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">多机线性扩展</text>
-    <text x="718" y="351" text-anchor="middle" class="fam-box-s">消除 Host 气泡与通信空等</text>
+    <text x="718" y="351" text-anchor="middle" class="fam-box-s">减少主机与通信空等</text>
 
     <!-- 底部衔接说明 -->
     <rect x="12" y="396" width="796" height="28" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
@@ -119,7 +119,7 @@
 
     <rect x="24" y="246" width="170" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
     <text x="109" y="266" text-anchor="middle" class="fam-mono">AsyncLLM 客户端</text>
-    <text x="109" y="283" text-anchor="middle" class="fam-box-s">零阻塞收发 ZMQ 消息</text>
+    <text x="109" y="283" text-anchor="middle" class="fam-box-s">通过 ZMQ 收发消息</text>
 
     <!-- ZMQ IPC 双向连接 -->
     <line x1="206" y1="138" x2="238" y2="138" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#va-arr)"/>
@@ -145,7 +145,7 @@
     <rect x="256" y="208" width="206" height="88" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
     <text x="359" y="229" text-anchor="middle" class="fam-box-t">异步调度与计算重叠</text>
     <text x="359" y="247" text-anchor="middle" class="fam-box-s">GPU 执行第 t 步前向的同时，</text>
-    <text x="359" y="263" text-anchor="middle" class="fam-box-s">CPU 提前准备第 t+1 步调度计划</text>
+    <text x="359" y="263" text-anchor="middle" class="fam-box-s">CPU 可准备下一步独立工作</text>
     <text x="359" y="281" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">减少 Host 调度空等</text>
 
     <!-- 调度指令下发 -->
@@ -160,15 +160,15 @@
     <text x="660" y="33" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ Worker / ModelRunner（每卡 1 进程）</text>
 
     <rect x="526" y="54" width="268" height="54" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
-    <text x="660" y="73" text-anchor="middle" class="fam-box-t">Persistent InputBatch 缓存</text>
-    <text x="660" y="91" text-anchor="middle" class="fam-box-s">仅按 Scheduler 增量 Diff 更新张量，免全量重建</text>
+    <text x="660" y="73" text-anchor="middle" class="fam-box-t">Runner 跨步状态</text>
+    <text x="660" y="91" text-anchor="middle" class="fam-box-s">V2 通过映射访问 RequestState</text>
 
     <rect x="526" y="118" width="268" height="56" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
     <text x="660" y="138" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">ForwardContext + AttentionMetadata</text>
     <text x="660" y="156" text-anchor="middle" class="fam-box-s">透传 BlockTable、SlotMap、CP/EP 通信模式</text>
 
     <rect x="526" y="184" width="268" height="54" rx="6" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)"/>
-    <text x="660" y="204" text-anchor="middle" class="fam-box-t">Model Forward（Piecewise Graph）</text>
+    <text x="660" y="204" text-anchor="middle" class="fam-box-t">Forward · Full / Piecewise / Eager</text>
     <text x="660" y="222" text-anchor="middle" class="fam-box-s">CustomOp 路由 ➔ Attention / Linear / MoE 算子</text>
 
     <rect x="526" y="248" width="268" height="48" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
@@ -177,14 +177,14 @@
 
     <!-- 底部横跨：vllm-ascend 硬件插件无侵入扩展层 -->
     <rect x="12" y="330" width="796" height="102" rx="10" fill="var(--hue-violet)" fill-opacity="0.09" stroke="var(--hue-violet)" stroke-dasharray="5,3"/>
-    <text x="28" y="352" class="fam-vendor" fill="var(--hue-violet)">硬件插件化扩展机制（以 vllm-ascend 接入昇腾 NPU 为例 · 零侵入 vLLM 主干）</text>
+    <text x="28" y="352" class="fam-vendor" fill="var(--hue-violet)">硬件插件化扩展机制（以 vllm-ascend 接入昇腾 NPU 为例 · 按平台与设备选择）</text>
 
     <rect x="26" y="366" width="178" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
     <text x="115" y="387" text-anchor="middle" class="fam-box-t">Platform 插件注册</text>
     <text x="115" y="405" text-anchor="middle" class="fam-mono-dim">NPUPlatform · 设备探测</text>
 
     <rect x="218" y="366" width="182" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
-    <text x="309" y="387" text-anchor="middle" class="fam-box-t">AscendWorker / Runner</text>
+    <text x="309" y="387" text-anchor="middle" class="fam-box-t">NPUWorker / Runner</text>
     <text x="309" y="405" text-anchor="middle" class="fam-mono-dim">ACL Graph · AscendContext</text>
 
     <rect x="414" y="366" width="186" height="52" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
