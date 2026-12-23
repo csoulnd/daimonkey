@@ -122,6 +122,66 @@
 </figure>
 {% elif kind == 'model' and fam == 'glm' and model in ['glm5','glm53'] %}
 {% include '_learn_glm_focus.html' %}
+{% elif kind == 'model' and model == 'glm54' %}
+<figure class="learn-math learn-tensor gl54" id="glm54-loop" data-fam-model="glm54" data-math-interactive aria-label="GLM-5.4 两轮执行与缓存来源">
+<style>
+.gl54{scroll-margin-top:85px;overflow-wrap:anywhere;text-align:left;line-height:1.55;font-size:14px;font-variant-numeric:tabular-nums}
+.gl54 .layout54{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,3fr);gap:18px;margin-top:14px}
+.gl54 .rail{display:flex;flex-direction:column;gap:8px}
+.gl54 :is(button,select){border:1px solid var(--line-strong);border-radius:8px;color:var(--ink);background:var(--panel);font:inherit;cursor:pointer;padding:6px;min-height:44px;min-width:0;white-space:normal}
+.gl54 .rail button{text-align:left;padding-left:10px}
+.gl54 .rail :is(select,input){display:block;width:100%;min-height:44px;margin:3px 0;accent-color:var(--hue-blue)}
+.gl54 .rail button[aria-pressed=true]{border-color:var(--hue-blue);box-shadow:inset 4px 0 var(--hue-blue);background:var(--panel2)}
+.gl54 :focus-visible{outline:3px solid var(--hue-blue);outline-offset:2px}
+.gl54 small{display:block;color:var(--dim);font-size:13px}
+.gl54 .stage54{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.gl54 .state54{border-left:4px solid var(--hue-blue)}
+.gl54 .fork54{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gl54 .index54{border-top:3px solid var(--hue-orange)}
+.gl54 .kv54{border-top:3px solid var(--hue-green)}
+.gl54 .down54{text-align:center;color:var(--dim);padding:5px 0;font-size:13px}
+.gl54 .axis54{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:5px 0 10px}
+.gl54 .axis54 button{padding:4px 1px}
+.gl54 .axis54 button[aria-pressed=true]{border-color:var(--hue-orange);box-shadow:0 0 0 1px var(--hue-orange)}
+.gl54 .axis54 span{display:block;font-size:12px;border-radius:4px;margin:3px 1px;color:var(--dim)}
+.gl54 .axis54 .live54{color:var(--ink);background:var(--hue-green-line);font-weight:700}
+.gl54 .hint54{border-left:3px solid var(--hue-orange);padding-left:10px}
+.gl54 .rail strong{display:block}
+.gl54 [hidden]{display:none}
+@media(max-width:740px){.gl54 .layout54{grid-template-columns:minmax(0,1fr);gap:10px}.gl54 .rail{gap:5px}.gl54 .rail small{display:inline}.gl54 .rail strong{display:inline;margin-right:6px}}
+@media(max-width:470px){.gl54 .fork54{grid-template-columns:1fr}.gl54 .axis54{gap:3px}.gl54 .axis54 span{font-size:11px}}
+</style>
+<figcaption>GLM-5.4 · Prelude → Loop Block × 2 → Coda</figcaption>
+<small>教学切片 · 当前查询 t7。蓝色为隐藏状态，橙色为位置，绿色为 KV。切换轮次会保留选中的位置。</small>
+<div class="layout54">
+  <div class="rail">
+    <button type="button" data-pass="1" aria-pressed="false"><strong>Pass 1</strong><small>h₀ → h₁ · 建立索引</small></button>
+    <button type="button" data-pass="2" aria-pressed="true"><strong>Pass 2</strong><small>h₁ → h₂ · 复用与更新</small></button>
+    <label>Loop Layer · 段内编号<select data-depth>{% for j in range(1,29) %}<option value="{{ j }}">{{ j }} / 28</option>{% endfor %}</select></label>
+    <label><b data-glabel>Gate 2</b> · 教学门值<input type="range" min="0" max="1" step="0.05" value="0.75" data-gate></label>
+    <small>每轮门值独立。下方标量只演示整个循环段的写回，层选择只追踪 W 与 KV 来源。</small>
+    <button type="button" data-reset>恢复示例</button>
+  </div>
+  <div>
+    <div class="stage54 state54"><strong data-state>Pass 2 · 输入 h₁</strong><small data-path></small></div>
+    <div class="down54" data-layer>↓ 代表层 · W[1] 跨轮共享</div>
+    <div class="fork54">
+      <div class="stage54 index54"><b data-index>Reuse Index</b><small data-sub>沿用首轮位置 2、6</small></div>
+      <div class="stage54 kv54"><b data-window>Window KV</b><small data-local>本轮生成并保留 5、6、7</small></div>
+    </div>
+    <div class="down54" data-merge>↓ 本轮 Query 读取两路 KV</div>
+    <strong>KV Sources · 点位置追踪来源</strong>
+    <small>上行 KV¹ · 首轮稀疏选择　下行 KV² · 次轮窗口</small>
+    <div class="axis54">{% for i in [1,2,5,6,7] %}<button type="button" data-pos="{{ i }}">t{{ i }}<span>—</span><span>—</span></button>{% endfor %}</div>
+    <div class="hint54" data-source aria-live="polite">t6 同时有两份表示。</div>
+    <small data-count></small>
+    <div class="down54">↓ Attention → 循环段候选更新 Δ</div>
+    <div class="stage54 state54" aria-live="polite"><strong data-next>Gate → Residual</strong>
+    <div data-first></div><div data-second></div><small data-exit></small></div>
+  </div>
+</div>
+<div class="learn-math-caption">示例只列 5 个位置。门控按 h′ = h + g × Δ 演示，固定 Δ₁ = 1、Δ₂ = 0.5 以隔离门值影响。实际候选随输入而变。位置与门值均为假设，不代表真实注意力分数或缓存大小。</div>
+</figure>
 {% elif kind == 'model' %}
 <figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
   <figcaption>{{ title }}</figcaption>

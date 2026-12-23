@@ -2633,6 +2633,55 @@
     }
   };
 
+  // GLM-5.4: the layer lens and the block-level scalar example have distinct scopes.
+  document.querySelectorAll("#glm54-loop").forEach(function (lab) {
+    const field = key => lab.querySelector("[data-"+key+"]");
+    const write = (key,text) => {field(key).textContent=text;};
+    const sparse = new Set([2,6]), windowIds = new Set([5,6,7]);
+    const passes = lab.querySelectorAll("[data-pass]");
+    const positions = lab.querySelectorAll("[data-pos]");
+    let pass=2, pos=6, gates=[0.25,0.75];
+    function draw() {
+      const two=pass===2, j=+field("depth").value;
+      const h1=1+gates[0], h2=h1+gates[1]*0.5;
+      passes.forEach(b=>b.setAttribute("aria-pressed",pass===+b.dataset.pass));
+      field("gate").value=gates[pass-1];
+      write("glabel","Gate "+pass+" = "+gates[pass-1].toFixed(2));
+      write("state",two?"Pass 2 · 输入 h₁ = "+h1.toFixed(2):"Pass 1 · 输入 h₀ = 1");
+      write("path",two?"从首轮写回状态重新进入同一组 28 层。":"从 Prelude 进入 28 层循环段。");
+      write("layer","↓ 第 "+j+" 层 · 共享 W["+j+"] · "+(j===1?"接收本轮入口状态":"接收本轮第 "+(j-1)+" 层输出"));
+      write("index",two?"Reuse Index":"Indexer → Select");
+      write("sub",two?"沿用首轮位置 2、6 及对应 KV¹，跳过重新筛选。":"对当前查询选出位置 2、6，保留位置表供次轮使用。");
+      write("window",two?"Window KV²":"Build KV¹");
+      write("local",two?"由本轮表示生成 KV²，窗口保留 5、6、7。":"由首轮表示生成本层 KV¹，按位置表读取其中的 2、6。");
+      write("merge",two?"↓ Query² 读取稀疏与窗口两路":"↓ Query¹ 读取选中的 KV¹");
+      positions.forEach(b=>{
+        const t=+b.dataset.pos, flags=[sparse.has(t),two&&windowIds.has(t)];
+        b.setAttribute("aria-pressed",pos===t);
+        b.querySelectorAll("span").forEach((cell,i)=>{
+          cell.classList.toggle("live54",flags[i]);
+          cell.textContent=flags[i]?(i?"KV²":"KV¹"):"—";
+        });
+      });
+      const old=sparse.has(pos), fresh=two&&windowIds.has(pos);
+      const sources=[old?"KV¹["+pos+"]":"",fresh?"KV²["+pos+"]":""].filter(Boolean);
+      write("source","第 "+j+" 层 · t"+pos+" → "+(sources.join(" + ")||"未被本行选中")+"。"+
+        (old&&fresh?"位置相同，表示来自不同轮，值可能不同。":old?(two?"只读首轮保留的稀疏 KV。":"来自首轮，可供次轮沿用。"):fresh?"只读次轮窗口 KV。":"未直接读取，不代表缓存中不存在。"));
+      write("count",two?"5 条来源记录，4 个位置。重叠不代表权重加倍。":"2 个稀疏位置。第二轮窗口尚未生成。");
+      write("next","Gate "+pass+" → Residual");
+      write("first","h₁ = 1 + "+gates[0].toFixed(2)+" × 1 = "+h1.toFixed(2));
+      field("second").hidden=!two;
+      write("second","h₂ = "+h1.toFixed(2)+" + "+gates[1].toFixed(2)+" × 0.5 = "+h2.toFixed(3));
+      write("exit",two?"h₂ → Coda · 后段继续计算输出":"h₁ → Pass 2 · 作为第二轮入口");
+    }
+    passes.forEach(b=>b.onclick=()=>{pass=+b.dataset.pass;draw();});
+    positions.forEach(b=>b.onclick=()=>{pos=+b.dataset.pos;draw();});
+    field("depth").onchange=draw;
+    field("gate").oninput=()=>{gates[pass-1]=+field("gate").value;draw();};
+    field("reset").onclick=()=>{pass=2;pos=6;field("depth").value="1";gates=[0.25,0.75];draw();};
+    draw();
+  });
+
   document.querySelectorAll("[data-fam-explorer]").forEach(function (figure, figIdx) {
     var famKey = figure.getAttribute("data-fam-explorer");
     var fam = FAM_EXPLORER_DATA[famKey];
