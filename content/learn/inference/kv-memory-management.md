@@ -128,11 +128,12 @@ sys-pd-layout
 以 vLLM-Ascend v0.30.0 为例，两条路径处理这个问题的地方不同。
 
 - **直接交接**。[Mooncake V1](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L3941-L4050) 在本例按每卡头数之比选取四个来源，匹配远端和本地块，再按需要重排。这里要求 P 的 TP 是 D 的整数倍，不能把箭头直接反过来。普通 DeepSeek MLA 的兼容副本选一份读取，不能按八个不同头拼接。
+- **谁知道目标地址？** 上述 Pull 由 D 选源。[逐层 Push](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_layerwise_connector.py#L325-L550) 则由 P 取得 D 的目标块和层元数据，构造源地址、目标地址与长度列表。分段地址可以直接表达部分映射，是否另做张量重排取决于布局。图中两者只比较逻辑头归属和发起方向，不承诺相同的硬件支持范围。
 - **经 L2 复用**。[AscendStore](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/metadata.py) 的消费端用 `prefill_tp_size`、生产端用 `decode_tp_size` 声明对端 TP，未填时默认本地值。此例按两端较大值 8 统一分片，每个 P rank 一份，D0 要取编号 0–3 的四份。[读写实现](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3459-L3540) 按位置计算头片地址。实际键还区分模型、块哈希、PP、DCP、缓存组和角色。只有启用了相应读写路径才会发生这笔传输。
 
 **哪些情况不能照搬？** 这条分键路径要求异 TP、非 MLA、全局 KV 头数至少等于较大 TP 且可被它整除。进入异 TP 分键时，稀疏、逐层和混合缓存不受支持。普通 MLA 按一个逻辑头处理副本。不要将此结论外推到 DSA 或混合状态。
 
-[实验版 Mooncake V2](https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/features/pd_disaggregation_mooncake_multi_node.html#mooncakeconnectorv2-experimental) 的 GQA 示例要求两端同用 LBHNC（HND）。上面的按 token 跨步写入只解释 L2 示例。切换至[上游 vLLM NIXL](https://docs.vllm.ai/en/v0.30.0/features/nixl_connector_compatibility/) 时，要重新核对 TP 倍数、连续切头条件及页大小。
+[实验版 Mooncake V2](https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/features/pd_disaggregation_mooncake_multi_node.html#mooncakeconnectorv2-experimental) 的 GQA 示例要求两端同用 LBHNC（HND）。[V2 接收端](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_worker.py#L226-L405) 按层名和缓存类型选择源 rank，不能把 V1 的 TP 限制套到全部状态类型。上面的按 token 跨步写入只解释 L2 示例。切换至[上游 vLLM NIXL](https://docs.vllm.ai/en/v0.30.0/features/nixl_connector_compatibility/) 时，要重新核对 TP 倍数、连续切头条件及页大小。
 
 **怎么验收？** 先核对模型版本、层与头归属、物理布局、块大小、dtype 和量化尺度。固定同一输入，以本地重算为对照，分别只开直接交接、只开池复用，再组合。比较首步 logits 与逐层对应头片，并分开记录池实际读回字节、P→D 字节和等待时间。若组合才变慢，再看共享链路的带宽竞争。
 

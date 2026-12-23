@@ -8,8 +8,8 @@
 #pd-map .pdrow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:7px 0}
 #pd-map .pdrow span{display:block;text-align:center;padding:6px 0;border:1px solid var(--line);border-radius:5px;font-size:13px}
 #pd-map .pdrow .dest{grid-column:span 4}
-#pd-map .pdnote,#pd-map .via,#pd-map .limit{display:none}
-#pd-map:has(#via:checked) .via,#pd-map:has(#limit:checked) .limit{display:block}
+#pd-map .pdnote,#pd-map .explain,#pd-map .via,#pd-map .limit{display:none}
+#pd-map:has(#push:checked) .push,#pd-map:has(#pull:checked) .pull,#pd-map:has(#via:checked) .via,#pd-map:has(#limit:checked) .limit{display:block}
 #pd-map:has(#limit:checked) .mapping{display:none}
 {% for i in range(8) %}
 #pd-map:has(#head{{i}}:checked) .pick{{i}}{display:block}
@@ -17,18 +17,22 @@
 {% endfor %}
 </style>
 <fieldset><legend>传输路径</legend>
-<label><input type="radio" name="pdpath" checked>直接交接</label>
+<label><input type="radio" name="pdpath" id="pull" checked>直接拉取</label>
+<label><input type="radio" name="pdpath" id="push">逐层推送</label>
 <label><input type="radio" name="pdpath" id="via">经 L2 分键</label>
 <label><input type="radio" name="pdpath" id="limit">L2 异 TP + 逐层</label>
 </fieldset>
 <div class="limit">此组合在 AscendStore v0.30.0 分键路径被拒绝。逐层线程没有实现异 TP 分键，不能按本例推算读回。</div>
 <div class="mapping">
+<div class="explain pull"><b>Pull · D 算映射</b><br>控制信息　P → D 提供源块和可读位置。D 选择远端 rank 和块，发起读请求。<br>数据　P → D 目标块</div>
+<div class="explain push"><b>Layerwise Push · P 算写入地址</b><br>控制信息　D 分配目标块后，D → P 提供目标元数据。P 按层配对地址并发起写入。<br>数据　P → D 目标块</div>
+<div class="via"><b>L2 · 写读双方各算一次</b><br>控制信息　写者生成分键，读者按自己的头槽查键并生成地址。<br>数据　P → 池 → 启用了池读取的 D</div>
 <fieldset><legend>选择全局 KV 头（零基）</legend>
 {% for i in range(8) %}<label><input type="radio" name="pdhead" id="head{{i}}" {% if i==3 %}checked{% endif %}>{{i}}</label>{% endfor %}
 </fieldset>
 <div class="pdrow">{% for i in range(8) %}<span class="slice{{i}}">P{{i}}</span>{% endfor %}</div>
 <div class="via">↓ 池中有效分片编号（省略键的其他字段）<div class="pdrow">{% for i in range(8) %}<span class="slice{{i}}">{{i}}</span>{% endfor %}</div></div>
-↓ 按目标 rank 放入本地头槽
+↓ 数据按目标 rank 放入本地头槽
 <div class="pdrow"><span class="dest dest0">D0 · 头 0–3</span><span class="dest dest1">D1 · 头 4–7</span></div>
 {% for i in range(8) %}<div class="pdnote pick{{i}}">P{{i}} 的头 {{i}} → D{{i//4}} 的本地头 {{i%4}}。<span class="via">单 K 首位置偏移 {{i%4*256}} B，下一位置 {{1024+i%4*256}} B。</span></div>{% endfor %}
 </div>
