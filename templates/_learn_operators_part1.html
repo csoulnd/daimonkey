@@ -405,15 +405,45 @@
     <text x="26" y="404" class="fam-box-s">（如 Hopper 优先 FA3 + TMA 异步流水，低并发 Decode 优先 FlashInfer）</text>
 
     <rect x="416" y="252" width="392" height="172" rx="10" fill="var(--bg)" stroke="var(--hue-violet)"/>
-    <text x="430" y="276" class="fam-vendor" fill="var(--hue-violet)">④ vllm-ascend 昇腾统一超级核：FIA</text>
+    <text x="430" y="276" class="fam-vendor" fill="var(--hue-violet)">④ vllm-ascend 昇腾注意力路径示例：FIA</text>
     <text x="430" y="298" class="fam-mono">vllm_ascend/attention/attention_v1.py</text>
     <text x="430" y="318" class="fam-box-s">• 核心大算子：npu_fused_infer_attention_score（FIA）</text>
-    <text x="430" y="338" class="fam-box-s">• 一体化通吃：Prefill / Decode / Chunked 混批 / Paged BlockTable</text>
+    <text x="430" y="338" class="fam-box-s">• 按状态准备块表、有效长度和掩码</text>
     <text x="430" y="358" class="fam-box-s">• 核内集成：因果 Mask、反量化 KV 与 Cube/Vector 流水调度</text>
     <text x="430" y="384" class="fam-mono-dim">特点：不拆碎多个后端，靠单个 CANN 深度调优超级算子打穿全场景</text>
     <text x="430" y="404" class="fam-box-s">（配合较大 Block Size 如 64/128 对齐昇腾片上块搬运粒度）</text>
 
-    <text x="14" y="445" class="fam-legend">演进真相：今天已不存在独立的旧版“PagedAttention 算子”，Paged 寻址只是现代 FlashAttention / FlashInfer / FIA 的原生寻址模式。</text>
+    <text x="14" y="445" class="fam-legend">分页寻址与注意力选核是两个问题。FIA 可以读页表，部分 Decode 也可走独立 PA。</text>
   </svg>
 </figure>
+<section class="pagemap" id="page-map" data-math-interactive hidden>
+<style>
+.pagemap{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.pagemap .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.pagemap .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.pagemap button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.pagemap button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.pagemap button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.pagemap .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.pagemap small{display:block;font-size:13px}
+@media(max-width:760px){.pagemap .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.pagemap .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.pagemap .memory{border-color:var(--hue-green)}
+.pagemap .choice{border-color:var(--hue-orange)}
+.pagemap .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.pagemap .controls label{min-width:0}
+.pagemap [hidden]{display:none}
+.pagemap small{color:var(--dim)}
+.pagemap{font-size:14px;scroll-margin-top:84px}
+.pagemap .controls :is(select,input){margin:0;box-sizing:border-box;font-size:14px}.pagemap [data-pages]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.pagemap [data-slot]{padding:5px 0;text-align:center;background:var(--panel2);color:var(--dim);font-size:12px}.pagemap .seen{border-bottom:3px solid var(--hue-green);color:var(--ink)}.pagemap .here{outline:2px solid var(--hue-orange)}</style>
+<b>Page Table → Physical Slot → Causal Mask</b><div class="both"><div class="controls">
+<label>Query 位置<input type="range" min="0" max="8" value="4" data-query></label>
+<button data-layout="0">表 A · [2,0,3]</button><button data-layout="1">表 B · [0,3,1]</button>
+<button data-tail>末位 q=8</button></div><div>
+<div class="unit" data-addr></div><div data-pages></div>
+<small>列为页内偏移 0–3。绿为可见，灰为已写但遮挡，橙框指向当前查询对应的 KV。未分配页不属于本请求。</small>
+<div class="unit memory" data-order></div><div class="out" data-value aria-live="polite"></div>
+<small>教学假设 · 页长 4，位置从 0 开始，有效 logits 全为 0，Vᵢ=i。按逻辑位置列出的槽序不代表硬件的实际读取顺序。</small>
+</div></div>
+</section>
 {% endif %}

@@ -33,7 +33,7 @@ QKV 线性层刚算完当前批次的 `K`、`V`（形状 `[T, n_kv, d_h]`），�
 - **可选的 KV 量化**可与写入融合。具体格式、缩放方向和是否另起内核取决于后端。
 - **双栈真实映射**：
   - `vllm`（CUDA）：`csrc/cache_kernels.cu` → **`reshape_and_cache_flash`**；
-  - `vllm-ascend`（CANN）：`torch_npu._npu_reshape_and_cache`。
+  - VA 普通注意力的写入路径可通过 DeviceOperator.reshape_and_cache 把 K/V 与槽号交给设备实现，具体算子受设备和缓存格式影响。
 
 ### 每个 rank 只写 62 KiB，为什么还要读 496 MiB？ {#execution-case}
 
@@ -43,13 +43,13 @@ QKV 线性层刚算完当前批次的 `K`、`V`（形状 `[T, n_kv, d_h]`），�
 
 这一轮每个 rank 跨 62 层只新增 62 KiB，但全注意力仍要访问 8192 × 62 KiB = 496 MiB 的历史 KV（按每个元素读一次计）。当前新位置的读取另计。若切换内核后更快，却从跨页处开始输出不同，先做[跨页对照](/learn/inference/accuracy-eval-methods#execution-case)。
 
-## 2. 微架构直觉专栏：为什么 FlashAttention 与 PagedAttention 早已合二为一？
+## 2. 分页寻址与分块注意力怎样配合？ {#2-微架构直觉专栏为什么-flashattention-与-pagedattention-早已合二为一}
 
-很多停留在 2023 年认知的资料仍把 “FlashAttention（Prefill 用）” 和 “PagedAttention（Decode 用）” 当成两套截然不同的算子——但在今天的 **vLLM V1** 和 **CANN** 里，它们早已彻底融为一体！
+分页描述 K/V 放在哪里，FlashAttention 描述怎样分块计算。一个后端可以同时支持两者，也可以用独立的分页解码算子。
 
 ### 2.1 FlashAttention 的本质：Online Softmax 分块不落盘
 
-第五卷我们算过，朴素 Attention 在 `S=8192` 时单层 `Q·Kᵀ` 矩阵就要吞掉 **8.00 GB HBM**。FlashAttention 的核心突破极其优雅：
+以 1 个请求、64 个查询头、8192 个位置为例。若为每个头完整保存 BF16 分数矩阵，仅这一项就是 64 × 8192² × 2 B = 8 GiB。分块计算可以避免完整矩阵落盘。
 
 - 固定当前一块查询 `Q_i` 在片上高速缓存中，**循环逐块搬入历史 `K_j, V_j`**；
 - 在片上算出局部打分 `S_ij = Q_i · K_jᵀ` 后，不写回 HBM，而是用 **Online Softmax** 技巧维护两个极小的片上标量——**当前最大值 `m_i`** 与 **指数归一化分母 `l_i`**；
@@ -57,27 +57,43 @@ QKV 线性层刚算完当前批次的 `K`、`V`（形状 `[T, n_kv, d_h]`），�
 
 ### 2.2 为什么 Paged 寻址天然长在 FlashAttention 身上？
 
-仔细看上面那个外/内循环：**FlashAttention 本来就是按固定大小 `B_c` 一块一块去 HBM 读 `K_j, V_j` 的！**
+计算 tile 与物理页不必同宽。跨页时，即便逻辑位置相邻，下一次读取也可能跳到另一段内存。
 
 - 连续内存版只是用 `base_ptr + j * stride` 算第 `j` 块的地址；
 - **分页版**先根据逻辑位置确定页号、页内偏移，再查物理块表。分页管理地址，FlashAttention 分块累积注意力结果。计算块与物理页可能大小不同，内核还要处理跨页、尾块掩码和具体布局。
+### 地址跳了，为什么注意力结果不变？ {#page-map-topic}
+
+把 9 个已写入位置当作一次带因果掩码的回放。换表时同步搬移模拟 KV。只改指针却不搬数据会读错。槽号按一层的逻辑缓存定义，不代表实际字节地址。
 
 ## 3. Decode 阶段的并行度危机：Split-K（Flash-Decoding）
 
-Prefill 阶段有成千上万个 Query token，按 `(Batch, Head, Q_block)` 并行可以轻松喂满几百个 SM / AI Core。但到了低并发 Decode（比如 `B = 1, n_kv = 8`）：
+低并发 Decode 的查询行少，单按查询分工可能不够。可把同一头的历史分成若干段，让多个计算单元协作。
 
-- 全网总共只有区区 8 个独立的 KV 头工作块！如果每个块只派 1 个核心去顺序扫 128K 历史 KV，**芯片 90% 以上的核心都在围观摸鱼**，连 HBM 带宽都拉不满！
-- **解法：Split-K（Flash-Decoding）**——把一条长序列的 KV 沿着长度 `S` 拆成 `K_split` 个并行分片，派给几十上百个空闲核心**同时并发扫描各自那一段物理块**，各自产出局部 `(O_s, LSE_s)`，最后再用 1 次极轻的规约核按 `LSE` 合并为精确全局输出——单请求长上下文 Decode 吞吐直接飙升数倍！
+- 在上图选 q=4。若按页切分，第一段有 4 项，第二段仅 1 项。等分数下段均值是 1.5 和 4，按 4∶1 合并才得到 2。
+- 一般分数需要[按 LSE 合并](/learn/inference/long-context-serving#dcp-merge)。这里是单设备的 Split-K，额外归并也有代价。切段方式是教学假设，不推断 FIA 内部如何分工。
 
 ## 4. 双生态 Attention 后端源码对照：`FlashAttn / FlashInfer` vs 昇腾 `FIA`
 
 | 维度 | `vllm`（CUDA 多后端插件体系） | `vllm-ascend`（昇腾一体化超级核） |
 |---|---|---|
 | **代码入口** | `vllm/v1/attention/backends/`（`flash_attn`、`flashinfer`、`triton_attn`） | `vllm_ascend/attention/attention_v1.py` |
-| **核心执行算子** | **FA2 / FA3**（Hopper TMA 异步流水、变长混批主力）；**FlashInfer**（精于 Decode Split-K、动态 Plan 调度与 FP8 KV）；**Triton**（复杂 Mask 回退） | **`torch_npu.npu_fused_infer_attention_score`（FIA）** 单个超级融合大算子 |
-| **编排特色** | 统一 `AttentionMetadata` 契约，按 GPU 代际、精度与混批特征动态选择最优后端 | 一个 FIA 通吃 Prefill / Decode / Chunked 混批 / Paged BlockTable / 反量化 KV，内部调优 Cube-Vector 流水，常配 `64/128` 大块对齐搬运 |
+| **典型入口** | FA / FlashInfer 等 | FIA 或独立 Paged Attention（PA） |
+| **读取依据** | 按后端契约提供序列元数据 | FIA 的缓存分支也接收块表与 KV 有效长度 |
 
-标准 MHA/GQA 后端已经彻底看透，但 2026 年的 DeepSeek-V4、Qwen3.8-Next、GLM-5.3 与 HY4 早已不止步于标准 GQA——下一篇[新型序列算子：MLA、稀疏索引与线性注意力（GDN）](/learn/inference/mla-sparse-and-linear-attn-ops)将直面最前沿的三类新型序列核！
+### 有页表就一定走 PA 吗？ {#fia-path}
+
+VA cf80a9ee，限定 AscendAttentionBackendImpl 的普通非空、非扩散请求。简化流程如下，排除 C8 和 MLA 专用实现。
+
+```text
+forward_impl → DecodeOnly 且没有滑窗？
+  否 → forward_fused_infer_attention
+  是 → using_paged_attention(query.shape[0], …)
+       命中 → forward_paged_attention
+       其余 → forward_fused_infer_attention
+```
+
+该检查先排除投机配置和不支持 PA 的设备。之后 head_size=512 有特殊路径，其他头维要求 FULL_DECODE_ONLY 且本次 query 行数命中 pa_shape_list。FIA 在 DecodeOnly 下仍使用缓存视图、block_tables 和 seq_lens_list。是否分页与选中哪个调用要分开看。
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/attention_v1.py#L1399-L1438">VA · 分派入口</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/utils.py#L334-L351">VA · PA 判定</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/device/utils.py#L20-L22">VA · 特殊头维常量</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/attention_v1.py#L944-L988">VA · FIA 元数据</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/attention_v1.py#L1321-L1356">VA · 写入</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/block_table/compute_slot_mappings.py#L90-L117">VA · 槽号与无效位置</a></li></ul></details>\n\n接下来对照[MLA、稀疏与线性注意力算子](/learn/inference/mla-sparse-and-linear-attn-ops)。
 
 ## 参考资料
 - [Dao et al., FlashAttention / FlashAttention-2](https://arxiv.org/abs/2307.08691)

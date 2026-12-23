@@ -636,6 +636,31 @@
     draw();root.hidden=false;
   });
 
+  document.querySelectorAll("#page-map").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),set=(k,v)=>el(k).textContent=v;
+    const target=document.getElementById("page-map-topic");
+    if(target)target.after(root);
+    let layout=0;
+    const tabs=root.querySelectorAll("[data-layout]");
+    function draw(){
+      const q=+el("query").value,table=[[2,0,3],[0,3,1]][layout],page=i=>Math.floor(i/4),slot=i=>table[page(i)]*4+i%4;
+      tabs.forEach(btn=>btn.setAttribute("aria-pressed",+btn.dataset.layout===layout));
+      set("addr","q="+q+" → 逻辑页 "+page(q)+"，偏移 "+q%4+" → 物理页 "+table[page(q)]+" → 槽 "+slot(q));
+      const cells=Array.from({length:16},(_,i)=>{
+        const p=table.indexOf(page(i)),t=p*4+i%4;
+        const text=p<0?"未分配":t>8?"未写":t>q?"遮 "+t:"读 "+t;
+        return '<span data-slot="'+i+'" class="'+(t===q?"here ":"")+(t>=0&&t<=q?"seen":"")+'">槽 '+i+'<br>'+text+'</span>';
+      });
+      el("pages").innerHTML=cells.join("");
+      const keys=Array.from({length:q+1},(_,i)=>i);
+      set("order","位置 0–"+q+" → 槽 "+keys.map(slot).join("、"));
+      set("value","Output · ("+keys.join(" + ")+") / "+keys.length+" = "+keys.reduce((s,i)=>s+i,0)/keys.length);
+    }
+    tabs.forEach(btn=>btn.onclick=()=>{layout=+btn.dataset.layout;draw();});
+    el("query").oninput=draw;el("tail").onclick=()=>{el("query").value=8;draw();};
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#norm-dispatch").forEach(root=>{
     const node=k=>root.querySelector("[data-n"+k+"]");
     const inputs=root.querySelectorAll("select");
