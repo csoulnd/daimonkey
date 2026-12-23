@@ -596,33 +596,27 @@ def news_recent(c, limit: int = 60) -> list[dict]:
     return _attach_products(c, rows)
 
 
-def _category_filter(categories: list[str] | None) -> tuple[str, list[str]]:
-    cats = [str(x) for x in (categories or []) if x]
-    if not cats:
-        return "0", []
-    return ",".join("?" * len(cats)), cats
+def news_events(c, categories: list[str] | None = None) -> list[dict]:
+    """现有资讯只在读取时再分流；不迁移旧行。"""
+    from .news import event_groups
+    alt = {}
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='news_attributions'").fetchone():
+        for r in c.execute("SELECT url_hash, source_key, source_name, title, url FROM news_attributions"):
+            source = dict(r)
+            alt.setdefault(source.pop("url_hash"), []).append(source)
+    rows = c.execute("SELECT * FROM news_items ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC")
+    return event_groups((dict(r, sources=alt.get(r["url_hash"], [])) for r in rows), categories)
 
 
 def news_for_categories(c, categories: list[str] | None,
                         limit: int = 12) -> list[dict]:
-    """方向频道新闻流：按 news_categories 过滤；空配置返回空列表（NV 空页）。"""
-    clause, params = _category_filter(categories)
-    if not params:
+    if not categories:
         return []
-    rows = c.execute(
-        "SELECT * FROM news_items WHERE category IN (" + clause + ")"
-        " ORDER BY COALESCE(published_at, fetched_at) DESC LIMIT ?",
-        (*params, limit)).fetchall()
-    return _attach_products(c, rows)
+    return _attach_products(c, news_events(c, categories)[:limit])
 
 
 def news_count_for_categories(c, categories: list[str] | None) -> int:
-    clause, params = _category_filter(categories)
-    if not params:
-        return 0
-    return c.execute(
-        "SELECT COUNT(*) n FROM news_items WHERE category IN (" + clause + ")",
-        params).fetchone()["n"]
+    return len(news_events(c, categories)) if categories else 0
 
 
 def latest_direction_digest(c, direction_tag: str) -> dict | None:
@@ -664,11 +658,7 @@ def news_digests(c, weeks: int = 8,
     categories 非空时只统计该方向的新闻范围（周报管线按 news_tag 参数化）。
     """
     from . import news as newslib
-    clause, params = _category_filter(categories)
-    sql = "SELECT * FROM news_items"
-    if params:
-        sql += " WHERE category IN (" + clause + ")"
-    rows = c.execute(sql, params).fetchall()
+    rows = news_events(c, categories)
     grouped: dict[str, list] = {}
     for r in rows:
         key = newslib.week_key(r["published_at"] or r["fetched_at"])

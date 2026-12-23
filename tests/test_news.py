@@ -80,8 +80,8 @@ class TestClassify(unittest.TestCase):
         # "claude code" 在 coding 规则里先于 models 的 "claude"
         self.assertEqual(classify("Claude Code 3.0", "", "product", RULES), "coding")
 
-    def test_fallback_default(self):
-        self.assertEqual(classify("某公司季度财报", "", "framework", RULES), "framework")
+    def test_feed_default_is_not_evidence(self):
+        self.assertEqual(classify("某公司季度财报", "", "framework", RULES), "other")
 
     def test_case_insensitive(self):
         self.assertEqual(classify("CURSOR raises round", "", "product", RULES), "coding")
