@@ -37,7 +37,7 @@ sys-graph-compile
 
 ## 2. Piecewise CUDA Graph / ACL Graph：把动态 Attention “抠出来”
 
-正是基于上述洞察，vLLM V1 与 `vllm-ascend` 全面转向 **Piecewise（分段）捕图范式**：
+正是基于上述洞察，vLLM V1 与 `vllm-ascend` 可采用 **Piecewise（分段）捕图范式**：
 
 1. **按分割点切图（Graph Splitting）**：
    - 在模型计算图捕获阶段，系统将 `Unified Attention`（以及少数动态路由边界）标记为**显式切分点（Splitting Op）**；
@@ -49,7 +49,7 @@ sys-graph-compile
 
 ## 3. NVIDIA 与昇腾双生态在编译与融合上的哲学分岔
 
-虽然两端都走向了 Piecewise 分段图，但底层硬件特性决定了它们在“图内算子融合”上走出了两条截然不同的工程路径：
+在使用 Piecewise 分段图时，底层硬件特性决定了它们在“图内算子融合”上走出了两条截然不同的工程路径：
 
 ### 3.1 NVIDIA / vLLM：`torch.compile` + Functional IR 自动模式融合
 
@@ -72,6 +72,8 @@ sys-graph-compile
 - 剩下的决定最终端到端极限速度的，就是这些契约落到 GPU / NPU 上之后，**到底由哪几大核心算子族来执行、NVIDIA（CUDA/Triton/FlashInfer）与昇腾（CANN/MC2/AscendC）又各自是如何映射实现的**。
 
 下一卷[推理核心算子与硬件后端：算子全景、后端分发与双栈融合范式](/learn/inference/operator-dispatch-and-fusion)将对照 `vllm` 与 `vllm-ascend` 真实源码，逐族解剖从 `CustomOp` 分发、逐元素融合、量化 GEMM、Paged/FIA、MLA/稀疏/GDN、MoE 全链路到通信融合与采样验证的全部核心算子！
+
+同一条解码请求换一批邻居，Attention 还在图里吗？在 [Ascend V2 选图实验](/learn/inference/ascend-graph#graph-lab) 中切换批次，观察请求边界和填充位置。
 
 ## 参考资料
 - [vLLM V1 Architecture & Piecewise CUDA Graph](https://blog.vllm.ai/2025/01/27/v1-engine-release.html)

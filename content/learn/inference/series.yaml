@@ -97,3 +97,4 @@ parts:
     chapters:
       - ascend-startup
       - ascend-token
+      - ascend-graph

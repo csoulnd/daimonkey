@@ -1,0 +1,52 @@
+<section id="graph-lab" class="mechanism-routes" aria-label="按批次选择 ACLGraph">
+<style>
+#graph-lab{display:block;font-size:.93rem;line-height:1.55;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#graph-lab fieldset{border:none;margin:0 0 10px;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap:5px}
+#graph-lab legend{font-weight:650}
+#graph-lab label{display:flex;align-items:center;gap:4px;padding:5px 8px;min-height:40px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#graph-lab input{accent-color:var(--acc)}
+#graph-lab label:has(:checked){border-color:currentColor;color:var(--acc);background:var(--panel)}
+#graph-lab label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+#graph-lab .ag-result{display:none;border-top:1px solid var(--line);padding-top:10px}
+#graph-lab .ag-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;margin:7px 0}
+#graph-lab .ag-strip span{display:grid;place-items:center;border:1px solid var(--line);border-radius:5px;min-height:38px;background:var(--panel)}
+#graph-lab .ag-strip .a{background:var(--acc);color:var(--bg)}
+#graph-lab .ag-strip .pad{background:transparent;border:1px dashed currentColor}
+#graph-lab .ag-strip .prefill{border-bottom:4px solid var(--acc)}
+#graph-lab .ag-out{margin:9px 0;border-left:3px solid var(--acc);padding:7px 10px;background:var(--panel)}
+{% for m in range(2) %}{% for k in range(3) %}
+#graph-lab:has(#ag-m{{m}}:checked):has(#ag-k{{k}}:checked) .ag-{{m}}-{{k}} {display:block}
+{% endfor %}{% endfor %}
+</style>
+<fieldset><legend>启动策略 · 已捕获档位 1 / 2 / 4 / 8</legend>
+{% for name in ['Full + Piecewise','Full only'] %}<label><input type="radio" name="ag-mode" id="ag-m{{loop.index0}}" {% if loop.first %}checked{% endif %}>{{name}}</label>{% endfor %}
+</fieldset>
+<fieldset><legend>固定 A 解码一步 · 改变同批工作</legend>
+{% for name in ['6 条解码','2 条解码 + 4 个提示位置','9 条解码'] %}<label><input type="radio" name="ag-kind" id="ag-k{{loop.index0}}" {% if loop.first %}checked{% endif %}>{{name}}</label>{% endfor %}
+</fieldset>
+<div aria-live="polite">
+{% for m in range(2) %}{% for k in range(3) %}
+{% set miss = k == 2 %}{% set pw = k == 1 and m == 0 %}
+<div class="ag-result ag-{{m}}-{{k}}">
+<b>{{[6,3,9][k]}} 条请求 · {{9 if miss else 6}} 个有效位置</b>
+<div class="ag-strip">{% for token in ['ABCDEF','ABPPPP','ABCDEFGHI'][k] %}<span class="{{'a' if token=='A' else 'prefill' if token=='P' else 'decode'}}">{{token}}</span>{% endfor %}{% if not miss %}<span class="pad">＋</span><span class="pad">＋</span>{% endif %}</div>
+<div>每格一个输入位置{% if k == 1 %} · P 属于同一条提示{% endif %}{% if not miss %} · ＋ 为图填充{% endif %}</div>
+<div class="ag-out">
+{% if miss %}9 超过最大档位 8，{{'token 表无匹配' if m else '解码表和 token 表均无匹配'}}。
+{% elif pw %}q 不统一 → 按 6 个 token 查表 → 8 个位置，无固定请求槽数。
+{% elif m %}按 6 个 token 查表 → 8 个位置，整图描述符有 8 个请求槽。
+{% else %}q = 1 → 按 6 条请求查解码表 → 8 个请求槽 × 1。
+{% endif %}
+<br><strong>{{'NONE · Eager' if miss else 'PIECEWISE · 分段回放' if pw else 'FULL · 整图回放'}}</strong><br>
+{{'model(**model_inputs) → 本轮不回放' if miss else 'run_pw_graph → 图段 → 图外 Attention → 图段' if pw else 'run_fullgraph → 连同 Attention 一起回放'}}
+</div>
+<b>query_start_loc · 有效边界</b>
+{% if miss %}<div>[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]</div>9 个位置直接进入模型，无捕获档位填充。
+{% elif pw %}<div>[0, 1, 2, 6]</div>图段处理 8 格，图外 Attention 仍按 3 条真实请求划分。
+{% elif k == 1 %}<div>[0, 1, 2, 6, <b>8</b>]</div>FIA 追加一条长度 2 的虚拟请求，P 仍占 4 格。
+{% else %}<div>[0, 1, 2, 3, 4, 5, 6, <b>7, 8</b>]</div>FIA 追加两条长度 1 的虚拟请求，维持每槽一步。
+{% endif %}
+</div>
+{% endfor %}{% endfor %}
+</div>
+</section>
