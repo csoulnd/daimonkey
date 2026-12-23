@@ -23,7 +23,9 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 51)
+        self.assertEqual(inference["total"], 52)
+        self.assertEqual(len(inference["parts"]), 9)
+        self.assertEqual(inference["parts"][-1]["chapters"][0]["slug"], "ascend-startup")
         self.assertGreaterEqual(inference["total"], inference["count"])
         planned = [c for p in inference["parts"] for c in p["chapters"] if c.get("planned")]
         self.assertEqual(planned, [])

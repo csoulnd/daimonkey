@@ -76,6 +76,8 @@ vLLM 设计了一套清晰的 **Plugin / Platform 分层接口**，`vllm-ascend`
 
 看清了 V1 “三层进程 + Persistent InputBatch + 插件扩展”的全局骨架之后，下一篇[Model Runner V2：从 V1 到 V2 的 GPU 原生与异步重构](/learn/inference/model-runner-v2)将直接与本篇对照，看 2026 年主流默认执行的 V2 如何彻底解耦状态与输入、将簿记推上 GPU。
 
+想定位权重加载和 KV 初始化的先后顺序，可以对照[昇腾启动源码：Worker READY 后还在等什么？](/learn/inference/ascend-startup)。
+
 ## 参考资料
 - [vLLM V1 Architecture Deep Dive](https://blog.vllm.ai/2025/01/27/v1-engine-release.html)
 - [vllm-project/vllm-ascend Plugin Architecture](https://github.com/vllm-project/vllm-ascend)

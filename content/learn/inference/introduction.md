@@ -3,7 +3,7 @@ title: "导读"
 type: guide
 domain: inference
 status: active
-one_liner: "从模型架构到算子执行：八卷内容、软硬件架构图与三条学习路线。"
+one_liner: "从模型架构到算子执行：各卷内容、软硬件架构图与三条学习路线。"
 prereq: []
 related: []
 sources: ["https://www.hiascend.com/", "https://docs.vllm.ai/en/v0.32.0/design/arch_overview/"]
@@ -16,7 +16,7 @@ version: ""
 
 ## 整体架构
 
-本知识库共八卷，以下是各卷收录的内容：
+各卷围绕下面的问题展开。
 
 | 卷 | 回答的问题 | 主要内容 |
 |---|---|---|
@@ -28,6 +28,7 @@ version: ""
 | [推理系统与优化](/learn#part-systems) | 框架如何编排调度与内存 | vLLM V1/MRV2 骨架、批处理与 PD 分离、Paged KV、并行编排、长上下文、量化、投机解码与图执行 |
 | [推理核心算子与硬件后端](/learn#part-operators) | 系统特性如何落到 GPU/NPU 内核 | 对照 vLLM 与 vllm-ascend：分发融合、量化 GEMM、Paged/FIA、MLA/稀疏/GDN、MoE 与通信采样 |
 | [评测](/learn#part-practice) | 如何科学衡量性能与精度 | 性能评测指标与压测工具、精度无损校验方法，以及通用/代码/推理/长上下文/Agent 数据集 |
+| [vLLM / vLLM-Ascend 源码解析](/learn#part-source) | 框架如何启动并接收请求 | 进程握手、昇腾 Worker 初始化、KV 规划与服务就绪 |
 
 一个记忆方法：**模型结构决定要算什么，算子决定怎么算得快，系统决定什么时候算、在哪里算、和谁一起算。**
 

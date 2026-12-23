@@ -91,3 +91,8 @@ parts:
       - perf-benchmark-metrics
       - accuracy-eval-methods
       - mainstream-datasets
+  - id: source
+    title: vLLM / vLLM-Ascend 源码解析
+    description: 对照固定版本的上游与昇腾实现，跟踪进程边界、设备状态和实际函数调用
+    chapters:
+      - ascend-startup

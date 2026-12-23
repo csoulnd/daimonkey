@@ -1,0 +1,33 @@
+<section id="ready-lab" class="mechanism-routes" aria-label="多进程启动现场">
+<style>
+#ready-lab{display:block;font-size:.92rem;line-height:1.6;overflow-wrap:anywhere}
+#ready-lab fieldset{min-width:0;border:none;padding:0;margin:6px 0;display:flex;gap:6px;flex-wrap:wrap}
+#ready-lab label{display:flex;align-items:center;cursor:pointer;padding:6px;gap:4px;border:1px solid var(--line);border-radius:6px;min-height:36px}
+#ready-lab label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+#ready-lab label:has(:checked){border-color:var(--acc);color:var(--acc)}
+#ready-lab .rd{display:none}
+#ready-lab .lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:6px;margin:10px 0}
+#ready-lab .lane{padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+#ready-lab .lane b{display:block;color:var(--acc);margin-bottom:4px}
+{% for i in range(4) %}
+#ready-lab:has(#ready{{i}}:checked) .rd{{i}}{display:block}
+{% endfor %}
+</style>
+<fieldset><legend>最后确认了哪个信号？选一个，查看各进程还在等什么。</legend>
+{% for name in ['Socket 已绑定','Worker READY','EngineCore READY','HTTP 可用'] %}
+<label><input type="radio" id="ready{{loop.index0}}" name="startup" {% if loop.index0==1 %}checked{% endif %}>{{name}}</label>
+{% endfor %}
+</fieldset>
+{% for api,core,worker,signal,question in [
+('保留地址，准备创建客户端','还未完成启动','还未加载权重','API → EngineCore → 两个 Worker','先看平台插件、引擎配置和各 rank 的首次报错。绑定端口不能证明应用可用。'),
+('等待引擎握手','接收队列句柄，准备规划 KV','已装权重，继续等待队列就绪','Worker 0、1 → Executor · READY + 队列句柄','两个 rank 都到了吗？都到了，再查队列同步、显存测量和缓存分配。'),
+('完成握手后构造 HTTP 应用','缓存与调度器已初始化','缓存已分配，完成本配置要求的预热','EngineCore → API · READY','检查前端握手及应用初始化。此时还不能由引擎信号断定 HTTP 已经响应。'),
+('应用正在处理请求','可接收调度工作','等待本轮计算任务','客户端 ↔ API · 已收到健康响应','若首条生成很慢，另查请求排队和首轮计算，不要从端口绑定时刻开始算 TTFT。')
+] %}
+<div class="rd rd{{loop.index0}}">
+<div class="lanes">{% for title,state in [('API 进程',api),('EngineCore 进程',core),('NPU Worker × 2',worker)] %}<div class="lane"><b>{{title}}</b>{{state}}</div>{% endfor %}</div>
+<strong>{{signal}}</strong><div>{{question}}</div>
+</div>
+{% endfor %}
+<small>启动顺序示意。信号名称用于定位源码，页面不连接实际推理服务。</small>
+</section>
