@@ -415,6 +415,7 @@ def _render_diagrams(fragment: str, env) -> str:
         "theory-roofline-lab": ("_learn_inference_theory.html", {"kind": "roofline_lab"}),
         "theory-memory-lab": ("_learn_inference_theory.html", {"kind": "memory_lab"}),
         "theory-sharding-svg": ("_learn_inference_theory.html", {"kind": "sharding_svg"}),
+        "sys-ascend-token": ("_learn_ascend_token.html", {}),
         "sys-ascend-ready": ("_learn_ascend_ready.html", {}),
         "sys-overview-map": ("_learn_systems_part1.html", {"kind": "overview_map"}),
         "sys-vllm-arch": ("_learn_systems_part1.html", {"kind": "vllm_arch"}),

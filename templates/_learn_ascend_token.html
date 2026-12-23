@@ -1,0 +1,66 @@
+<section id="token-trace" class="mechanism-routes" aria-label="一条请求的调度与返回">
+<style>
+#token-trace{display:block;overflow-wrap:anywhere;font-size:.92rem;line-height:1.55;font-variant-numeric:tabular-nums}
+#token-trace fieldset{display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding:0;border:0;margin:7px 0;min-width:0}
+#token-trace legend{font-weight:600}
+#token-trace label{display:inline-flex;gap:4px;align-items:center;min-height:40px;cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:4px 8px}
+#token-trace input{accent-color:var(--acc)}
+#token-trace label:has(:checked){color:var(--acc);border-color:currentColor;background:var(--panel)}
+#token-trace label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+#token-trace .tt-mode,#token-trace .tt-frame{display:none}
+#token-trace .tt-cells{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px;margin:7px 0}
+#token-trace .tt-cells span{text-align:center;padding:6px 0;border:1px solid var(--line);background:var(--panel);border-radius:5px;font-weight:650;font-size:13px}
+#token-trace .tt-cells .old{background:var(--panel2);color:var(--dim)}
+#token-trace .tt-cells .now{background:var(--acc);color:var(--panel)}
+#token-trace .tt-cells .out{color:var(--hue-green);border:2px solid currentColor}
+#token-trace .tt-cells .later{border-style:dashed}
+#token-trace .tt-lane{padding:7px 10px;background:var(--panel);border-left:3px solid var(--acc);border-radius:5px}
+#token-trace .tt-lane b{display:block}
+#token-trace .tt-msg{padding:4px 8px;color:var(--dim);font-size:.87rem}
+#token-trace .tt-result{margin-top:8px;font-weight:600}
+#token-trace small{display:block;margin:6px 0}
+{% for budget in [4,6] %}
+#token-trace:has(#budget{{budget}}:checked) .mode{{budget}}{display:block}
+{% for i in range(4 if budget==4 else 3) %}
+#token-trace:has(#round{{budget}}-{{i}}:checked) .frame{{budget}}-{{i}}{display:block}
+{% endfor %}
+{% endfor %}
+</style>
+<fieldset><legend>每轮最多算几个输入位置？</legend>
+<label><input type="radio" name="trace-budget" id="budget4" checked>4 · 分两轮读完</label>
+<label><input type="radio" name="trace-budget" id="budget6">6 · 一轮读完</label>
+</fieldset>
+{% set ids=['x0','x1','x2','x3','x4','x5','y0','y1','y2'] %}
+{% for budget,steps in [(4,[(0,4),(4,6),(6,7),(7,8)]),(6,[(0,6),(6,7),(7,8)])] %}
+<div class="tt-mode mode{{budget}}">
+<fieldset><legend>查看哪一轮？</legend>
+{% for start,end in steps %}<label><input type="radio" name="trace-{{budget}}" id="round{{budget}}-{{loop.index0}}" {% if loop.first %}checked{% endif %}>{{loop.index}}</label>{% endfor %}
+</fieldset>
+{% for start,end in steps %}
+{% set count=end-start %}
+{% set emitted=end-5 if end>=6 else 0 %}
+<div class="tt-frame frame{{budget}}-{{loop.index0}}">
+<strong>第 {{loop.index}} 轮 · {{'Prefill' if start<6 else 'Decode'}} · {{'结束' if end==8 else '运行中'}}</strong>
+<div class="tt-cells" aria-label="输入与输出位置">
+{% for token in ids %}
+{% set i=loop.index0 %}
+{% set kind='old' if i<start else 'now' if i<end else 'out' if i==end and emitted else 'later' %}
+<span class="{{kind}}" aria-label="{{token}} {{'已算' if kind=='old' else '本轮输入' if kind=='now' else '刚生成' if kind=='out' else '尚未计算' }}">{{token if i<6+emitted else '·'}}</span>
+{% endfor %}
+</div>
+<small>实底为本轮输入，绿框为刚生成的 ID。轮末已知 {{6+emitted}} 个 ID，累计计算 {{end}} 个位置。</small>
+<div class="tt-lane"><b>EngineCore · Scheduler</b>{{'WAITING → RUNNING' if loop.first else 'RUNNING'}} · {{'scheduled_new_reqs' if loop.first else 'scheduled_cached_reqs'}}<br>num_scheduled_tokens = { "R": {{count}} }<br>total_num_scheduled_tokens = {{count}}</div>
+<div class="tt-msg">↓ Executor · collective_rpc("execute_model")</div>
+<div class="tt-lane"><b>NPU Worker × 2 · V2 Runner</b>input_ids = [{{ids[start:end]|join(', ')}}]<br>positions = [{{range(start,end)|join(', ')}}] · seq_lens = [{{end}}]<br>query_start_loc = [0, {{count}}]</div>
+<div class="tt-msg">↑ sample_tokens · R 的有效结果 [{{ids[end] if emitted else ''}}]</div>
+<div class="tt-lane"><b>EngineCore → API · OutputProcessor</b>
+{% if not emitted %}提示词还差 {{6-end}} 个位置。本轮没有可返回的生成 ID。
+{% else %}new_token_ids = [{{ids[end]}}] · {{'结束原因 LENGTH' if end==8 else '继续生成'}}。交给增量解码，是否已有可见文本取决于分词结果。{% endif %}
+</div>
+<div class="tt-result">{{'没有 y0，下一轮继续读 x4、x5。' if not emitted else 'y0 刚生成，下一轮才写它的 KV。' if end==6 else '本轮输入 y0，下一轮输入 y1。' if end==7 else '达到 3 个输出上限。y2 不再输入，累计计算停在 8。'}}</div>
+</div>
+{% endfor %}
+</div>
+{% endfor %}
+<small>逻辑位置示意，未展示设备填充与通信细节。试改预算，比较总轮数和完成时的位置数。</small>
+</section>

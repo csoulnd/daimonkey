@@ -79,6 +79,8 @@ Prefill 产出第 1 个输出 token 后，模型进入**自回归循环**：必�
 
 输入 8192 个 token，输出 128 个，不用投机解码。Prefill 写入 8192 个位置并采样首个输出。接下来 127 次 Decode 各写一个位置，末个输出不再送回模型，所以停止时有 `8192 + 127 = 8319` 个位置。
 
+在[昇腾请求源码的逐轮演示](/learn/inference/ascend-token#token-trace)里，可以切换调度预算，观察首个输出何时生成、何时才写入 KV。
+
 ## 参考资料
 - [Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (vLLM)](https://arxiv.org/abs/2309.06180)
 - [Austin et al., How to Scale Your Model: Inference Chapters (JAX Scaling Book)](https://jax-ml.github.io/scaling-book/inference/)
