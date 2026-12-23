@@ -1,6 +1,12 @@
 {% if model == 'glm5' %}
-<figure class="learn-math gm" id="glm-lab" data-fam-model="glm5" aria-label="GLM 解码层与数据依赖">
-<figcaption>从词嵌入到预测，选一层看数据怎样流动</figcaption>
+<figure class="learn-math glm-base" data-fam-model="glm5" aria-label="GLM-5 基线">
+<figcaption>GLM-5 · 78 层独立选位置</figcaption>
+<div>Embedding → Dense × 3 → MoE × 75 → Norm → LM Head</div>
+<small>每层先做 MLA 稀疏注意力，再做前馈。L3 自己选位置、读自己的 KV。下图看 GLM-5.3 怎样把这两步拆开。</small>
+</figure>
+{% else %}
+<figure class="learn-math gm" id="glm-lab" data-fam-model="glm53" aria-label="GLM-5.3 主干与层内计算">
+<figcaption>GLM-5.3　/　Decoder Stack × 78</figcaption>
 <style>
 .gm{--blue:var(--hue-blue);--green:var(--hue-green);--gold:var(--hue-orange);--purple:var(--hue-violet);scroll-margin-top:82px;overflow-wrap:anywhere}
 .gm .gbar,.gm .gline{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
@@ -78,10 +84,92 @@
 .gm [data-expand][aria-expanded=false]+#g-list{display:none}
 .gm .gside [data-current]{display:block}
 }
+#glm-lab{--paper:#fff;--rail:#f5f7fa;--grid:#dce4eb;--hair:#c8d3df;--ink:#172b3b;--dim:#516679;--blue:#235ab8;--green:#206e5d;--gold:#955810;--purple:#795399;--panel:var(--paper);--panel2:var(--rail);background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:8px;padding:0;box-shadow:none;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+[data-theme=dark] #glm-lab{--paper:#18232e;--rail:#111b25;--grid:#31404e;--hair:#405466;--ink:#e5edf6;--dim:#afc1d2;--blue:#8bbcff;--green:#78d6b6;--gold:#efbf78;--purple:#d6a6f5}
+#glm-lab figcaption{text-align:left;font-size:15px;margin:0;padding:14px 16px 6px;color:var(--ink)}
+#glm-lab>.gbar{padding:6px 16px 12px;margin:0;border-bottom:1px solid var(--hair)}
+#glm-lab .gbody{gap:0;grid-template-columns:clamp(224px,26%,232px) minmax(0,1fr);align-items:stretch}
+#glm-lab .gside{border:0;border-right:1px solid var(--hair);border-radius:0;background:var(--rail);padding:14px 10px;text-align:left}
+#glm-lab :is(button,select){border-radius:4px;border-color:var(--hair);background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums}
+#glm-lab .gside :is([data-segments],.gtiles) button{text-align:left;border-color:transparent;background:transparent;border-inline-start:2px solid var(--hair);box-shadow:none}
+#glm-lab .gside .gtiles button{border-left-color:var(--green);padding-left:14px}
+#glm-lab .gside .gtiles button.reuse{border-left:2px dashed var(--gold)}
+#glm-lab small{color:var(--dim)}
+#glm-lab :is(.gside,.gbar,.gprobe) button:is([aria-pressed=true],:enabled:hover),#glm-lab [data-net][aria-pressed=true]{color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--paper));border-color:var(--blue)}
+#glm-lab .gside .gtiles button[aria-pressed=true]{font-weight:700;border-left-width:4px}
+#glm-lab [data-current],#glm-lab .gpos{font:600 13px/1.6 ui-monospace,Consolas,monospace}
+#glm-lab .gside+div{padding:12px 16px}
+#glm-lab .gflow{background:radial-gradient(var(--grid) .75px,transparent 1px) center/16px 16px;gap:24px 12px;padding:0 20px;margin:16px 0 10px}
+#glm-lab .gn{border:1px solid var(--hair);background:var(--paper);line-height:1.35;border-radius:4px;box-shadow:inset 0 2px var(--tone);font-size:13px;padding:7px 3px}
+#glm-lab .gn.wide{margin:0 10%}
+#glm-lab .gn small{font:12px/1.45 ui-monospace,Consolas,monospace;margin-top:3px}
+#glm-lab .gn.net{border-style:dashed}
+#glm-lab .gn.muted{opacity:1;color:var(--dim);background:var(--rail);box-shadow:none}
+#glm-lab .gn.linked,#glm-lab .gn:hover{border-color:var(--tone);color:var(--tone);background:color-mix(in srgb,var(--tone) 4%,var(--paper))}
+#glm-lab .gn[aria-pressed=true]{outline:2px solid var(--tone);outline-offset:1px;color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,var(--paper))}
+#glm-lab .gtext{padding:14px 16px;border-top:1px solid var(--hair);border-radius:0;background:var(--rail);margin:0;text-align:left}
+#glm-lab .gtext span{font:13px/1.6 ui-monospace,Consolas,monospace}
+#glm-lab>.gline,#glm-lab>.gcaption{padding:0 16px}
+#glm-lab>.gcaption{padding-bottom:14px}
+#glm-lab :is(button,select):focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+@container (max-width:610px){
+#glm-lab .gbody{grid-template-columns:minmax(0,1fr)}
+#glm-lab .gside{border:0;border-bottom:1px solid var(--hair)}
+#glm-lab .gside+div{padding:10px 6px}
+#glm-lab .gflow{padding:0 10px;gap:20px 5px}
+#glm-lab .gn{font-size:12px}
+#glm-lab .gn.wide{margin:0 6%}
+#glm-lab :is(button,select){min-height:44px}
+}
+#glm-lab .gret button{padding:5px 3px}
+#glm-lab .gn span{font-weight:650;letter-spacing:.01em}
+#glm-lab .gside .gtiles button.origin{outline:none;background:color-mix(in srgb,var(--gold) 9%,var(--paper))}
+#glm-lab .gside .gtiles button:focus-visible,#glm-lab .gn:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+#glm-lab .gprobe button{min-height:44px;min-width:44px}
+#glm-lab .gtext strong{color:var(--ink)}
+#glm-lab .gbody svg{pointer-events:none}
+#glm-lab .gtext:before{content:attr(data-cad);display:block;color:var(--dim);font:600 12px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.04em;margin-bottom:4px}
+@media(pointer:coarse){ #glm-lab :is(button,select){min-height:44px}}
+#glm-lab .rail{text-align:center;padding:8px 4px;color:var(--ink);font-size:13px;background:var(--rail);border-block:1px solid var(--hair)}
+#glm-lab .rail b{font:12px/1.5 monospace;color:var(--blue)}
+#glm-lab [hidden]{display:none!important}
+#glm-lab .stack{display:grid;gap:26px;padding:26px 7%;background:radial-gradient(var(--grid) .8px,transparent 1px) center/16px 16px}
+#glm-lab .stack button{padding:14px 6px;position:relative;line-height:1.7;box-shadow:0 3px var(--rail),0 4px var(--hair)}
+#glm-lab .stack button:before,#glm-lab .stack button:last-child:after{content:"↓";position:absolute;left:50%;transform:translateX(-50%);top:-26px;color:var(--dim);font-size:16px;line-height:25px}
+#glm-lab .stack button:last-child:after{top:calc(100% + 2px)}
+#glm-lab .stack button:is(:hover,[aria-pressed=true]){border-color:var(--blue);background:color-mix(in srgb,var(--blue) 6%,var(--paper))}
+#glm-lab .stack small{display:block;font-size:12px;color:var(--dim)}
+#glm-lab .stack [data-jump="3"] small{color:var(--gold)}
+#glm-lab .gkey{margin-top:10px}
+#glm-lab .gn.op{--tone:var(--dim)}
+#glm-lab .gn[data-node=kv]{--tone:var(--green)}
+#glm-lab .gn[data-node=i]{--tone:var(--gold)}
+#glm-lab .gn.net{--tone:var(--purple)}
+#glm-lab .gm-compare{border:0;border-top:1px solid var(--hair);padding:10px 16px;margin:10px 0 0;background:var(--paper)}
+#glm-lab summary{cursor:pointer;min-height:44px;line-height:1.6;padding:9px 0;color:var(--blue)}
+#glm-lab .gcaption{margin:8px 0}
+#glm-lab .gpos{flex:1}
+#glm-lab .gside+div .gbar{min-height:36px}
+#glm-lab .gside+div .rail:empty{display:none}
+#glm-lab .vrow button{min-height:44px;padding:5px 0}
+#glm-lab .gbody:has([data-local][hidden]) .gside+div{display:flex;flex-direction:column}
+#glm-lab .stack{flex:1}
+#glm-lab .stack button{min-height:78px}
+#glm-lab .gn[aria-pressed=true]{border-color:var(--tone);box-shadow:inset 0 2px var(--tone)}
+#glm-lab .gn.linked{box-shadow:inset 0 2px var(--tone)}
+#glm-lab .gflow .gn.muted{box-shadow:inset 0 2px color-mix(in srgb,var(--tone) 48%,transparent)}
+#glm-lab .gn[data-node=i].mem small{color:var(--gold);font-weight:600}
+#glm-lab [data-pick=""]{font-size:12px}
+#glm-lab [data-open][aria-pressed=true]:after{content:' · 层内'}
+#glm-lab [data-current]{font-size:12px}
+#glm-lab [data-local] .rail{padding:4px 6px;border:0;background:transparent;color:var(--dim)}
+#glm-lab .gn:focus-visible{outline-offset:3px}
+#glm-lab .gtext{border-left:3px solid var(--blue)}
+#glm-lab .gm-compare .vrow button[aria-pressed=true]{outline:2px solid var(--blue);color:var(--blue)}
 </style>
 <div class="gbar">
-<div class="gline" role="group" aria-label="保持层号切换模型"><button type="button" data-model="5">GLM-5</button><button type="button" data-model="5.3">GLM-5.3</button></div>
-<div class="gline"><button type="button" data-pick="x">看 token 经过本层</button><button type="button" data-pick="i">对照 5.3 复用层</button></div>
+<div class="gline"><button type="button" data-home>整网总览</button><button type="button" data-open>当前层</button></div>
+<div class="gline"><button type="button" data-pick="x">跟踪 Token</button><button type="button" data-pick="i">追踪索引来源</button></div>
 </div>
 <div class="gbody">
 <div class="gside">
@@ -99,26 +187,32 @@
 <b>↓ Norm → LM Head</b><small>6144 → 154880 个 logits</small></div>
 </div>
 <div>
-<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-pick="">全层</button></div>
-<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--green)">算子</span><span style="color:var(--gold)">状态</span><span style="color:var(--purple)">跨卡时通信</span></div>
+<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-pick="">清除选择</button></div>
+<div class="rail">Token IDs → Embedding <b>[B, T, 6144]</b></div>
+<div class="stack" data-stack>
+<button type="button" data-jump="2"><b>L0–2　 Dense FFN</b><small>3 × Full Indexer · L2 向下传位置</small></button>
+<button type="button" data-jump="3"><b>L3–5　 MoE</b><small>3 × Shared Index　← L2</small></button>
+<button type="button" data-jump="6"><b>L6–77　MoE × 72</b><small>18 组　Full → Shared × 3</small></button>
+</div>
+<div data-local hidden>
+<div class="rail" data-before></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--dim)">算子</span><span style="color:var(--green)">KV</span><span style="color:var(--gold)">位置索引</span><span style="color:var(--purple)">跨卡时通信</span></div>
 <div class="gflow">
 <svg aria-hidden="true"></svg>
 {% for key,cls in [('x','wide'),('q',''),('i','op'),('kv','mem'),('att','op wide'),('sum','op wide'),('ff','op wide'),('y','wide')] %}
 <button type="button" class="gn {{ cls }}" data-node="{{key}}"><span></span><small></small></button>
 {% endfor %}
 </div>
-<div class="gcaption">箭头沿数据流向，侧边绕行的是残差。虚线箭头来自前层的位置表。点击节点查看它的输入与输出。</div>
+<div class="gcaption">箭头沿数据流向，侧边绕行的是残差。虚线传递位置编号。选择节点查看下方输入与输出。</div>
+<div class="rail" data-after></div></div>
+<div class="rail">Final RMSNorm → LM Head → Logits <b>[B, T, 154880]</b></div>
 </div>
 </div>
-<div class="gtext" role="status" aria-atomic="true"><strong>单个 token · 解码</strong><span>6144 → 注意力与残差 → 前馈与残差 → 6144</span>每层都要更新自己的 KV。GLM-5.3 的部分层只沿用位置编号。</div>
-<div class="gline" style="margin-top:9px"><button type="button" data-net aria-pressed="false">模拟跨卡 EP</button></div>
-<div class="gcaption">单 token 逻辑形状，省略批维。以 8192 个可见位置为例，包含当前位置。主干外的 MTP 预测分支未展开。</div>
+<div class="gtext" data-cad="INSPECTOR" role="status" aria-atomic="true"><strong>单个 token · 解码</strong><span>6144 → 注意力与残差 → 前馈与残差 → 6144</span>每层都要更新自己的 KV。GLM-5.3 的部分层只沿用位置编号。</div>
+<div class="gline" data-epbar style="margin-top:9px"><button type="button" data-net aria-pressed="false">模拟跨卡 EP</button></div>
+<div class="gcaption">单 token 逻辑形状，省略批维。以 8192 个可见位置为例，包含当前位置。主干外的 MTP 预测分支未展开。Logits 按全序列逻辑形状标注，生成时可只投影所需行。</div>
 <noscript>主干 L0–L2 用稠密前馈层，L3–L77 用 MoE。GLM-5.3 的 L3–L5 使用 L2 的选择，L6 重新选。交互需 JavaScript。</noscript>
-</figure>
-
-{% else %}
-<figure class="learn-math gm gm-compare" data-fam-model="glm53" aria-label="索引与 V 的对照实验">
-<figcaption>同样选中 0 和 2，为什么读出的结果不同？</figcaption>
+<details class="gm-compare"><summary>KV 实验　/　同样选中 0 和 2，为什么读出的结果不同？</summary>
 <div>教学缩例 · 固定查询、键和索引，只看一个头的一个 V 分量。假设两处权重各为 ½。点一个 L3 数值让它增加 4，观察加权结果。</div>
 <style>
 .gm .vrow{display:grid;grid-template-columns:3em minmax(0,1fr);gap:5px;align-items:center;text-align:center;margin-top:8px}
@@ -133,5 +227,5 @@
 <output class="vtotal" aria-live="polite">L2 得到 4，L3 得到 10。</output>
 <div class="gline"><button type="button" data-clear>恢复初值</button>{% for n in [2,3,6] %}<button type="button" data-compare="{{n}}">看 L{{n}} ↑</button>{% endfor %}</div>
 <div class="gcaption">这里改的是逻辑 V 分量，未模拟改写 MLA 压缩缓存或重新推理。L2、L6、…、L74 各带三个复用层，加上 L0、L1 自选，78 层共 21 层运行索引器，57 层复用选择。</div>
-</figure>
+</details></figure>
 {% endif %}

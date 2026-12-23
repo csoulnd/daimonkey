@@ -4,9 +4,10 @@
  const $=s=>root.querySelector(s), all=s=>Array.from(root.querySelectorAll(s));
  const grid=$('.gtiles'), select=$('select'), graph=$('.gflow'), wires=$('.gflow svg');
  const nodes=Object.fromEntries(all('[data-node]').map(n=>[n.dataset.node,n]));
- let view={model:'5',layer:3,pick:'',ep:false},history=[],edges=[],position=120;
- const origin=(i)=>view.model==='5'||i<3?i:2+4*Math.floor((i-2)/4);
+ let view={overview:true,layer:3,pick:'',ep:false},history=[],edges=[],position=120;
+ const origin=(i)=>i<3?i:2+4*Math.floor((i-2)/4);
  function set(change){
+   if(!('overview' in change))change.overview=false;
    if(Object.keys(change).every(k=>view[k]===change[k]))return;
    history.push(view); if(history.length>80)history.shift();
    view=Object.assign({},view,change); render();
@@ -20,10 +21,10 @@
    toggle.textContent=open?'收起结构段与层号':'展开结构段与层号';
  };
  const segments=$('[data-segments]'),cycles=$('.gcycles');
- function navigate(n,model){
-   const mixed=model==='5.3',periodic=mixed&&n>=6;
+ function navigate(n){
+   const periodic=n>=6;
    const start=periodic?origin(n):0,group=(start-6)/4;
-   const ranges=[[0,2,'Dense','Full Indexer × 3'],...(mixed?[[3,5,'MoE','Shared Index ← L2'],[6,77,'MoE','18 × (Full + 3 Shared)']]:[[3,77,'MoE','Full Indexer × 75']])];
+   const ranges=[[0,2,'Dense','Full Indexer × 3'],[3,5,'MoE','Shared Index ← L2'],[6,77,'MoE','18 × (Full + 3 Shared)']];
    const focused=document.activeElement;
    const hadGrid=grid.contains(focused),hadSegment=segments.contains(focused);
    segments.replaceChildren();
@@ -40,7 +41,7 @@
      cycles.firstElementChild.disabled=group===0;cycles.lastElementChild.disabled=group===17;
      cycles.firstElementChild.onclick=()=>choose(n-4);cycles.lastElementChild.onclick=()=>choose(n+4);
    }
-   const ids=periodic?[start,start+1,start+2,start+3]:mixed?(n<3?[0,1,2]:[3,4,5]):[0,2,3,77];
+   const ids=periodic?[start,start+1,start+2,start+3]:n<3?[0,1,2]:[3,4,5];
    if(!ids.includes(n))ids[1]=n;
    grid.replaceChildren();
    for(const i of ids.sort((a,b)=>a-b)){
@@ -58,58 +59,77 @@
    if(jump){e.preventDefault();choose(Number(e.target.dataset.layer)+jump)}
  };
  select.onchange=()=>choose(+select.value);
- all('[data-model]').forEach(b=>b.onclick=()=>set({model:b.dataset.model}));
+ $('[data-home]').onclick=()=>set({overview:true,pick:''});
+ $('[data-open]').onclick=()=>set({overview:false});
+ all('[data-jump]').forEach(b=>b.onclick=()=>{choose(+b.dataset.jump);nodes.x.focus({preventScroll:true});if(graph.getBoundingClientRect().top>innerHeight*0.72)graph.scrollIntoView({block:'center'})});
  all('[data-move]').forEach(b=>b.onclick=()=>choose(view.layer+Number(b.dataset.move)));
  all('[data-node]').forEach(b=>b.onclick=()=>set({pick:view.pick===b.dataset.node?'':b.dataset.node}));
- all('[data-pick]').forEach(b=>b.onclick=()=>set(b.dataset.pick==='i'?{pick:'i',model:'5.3',layer:view.layer<3?3:view.layer%4===2?view.layer+1:view.layer}:{pick:b.dataset.pick}));
+ all('[data-pick]').forEach(b=>b.onclick=()=>set(b.dataset.pick==='i'?{pick:'i',layer:view.layer<3?3:view.layer%4===2?view.layer+1:view.layer}:{pick:b.dataset.pick}));
  $('[data-back]').onclick=()=>{if(history.length){view=history.pop();render();if(!$('[data-source]').disabled)$('[data-source]').focus({preventScroll:true});else if(!history.length)select.focus({preventScroll:true})}};
  $('[data-source]').onclick=()=>{set({layer:origin(view.layer)});$('[data-back]').focus({preventScroll:true})};
  $('[data-net]').onclick=()=>set({ep:!view.ep,pick:'ff'});
  function draw(){
+   if(view.overview)return;
    let base=graph.getBoundingClientRect();
    let box=k=>{let a=nodes[k].getBoundingClientRect();return {x:a.left-base.left+a.width/2,y:a.top-base.top,b:a.bottom-base.top,l:a.left-base.left,r:a.right-base.left,m:a.top-base.top+a.height/2}};
    let svg='';
    edges.forEach(([a,b,route])=>{
      let u=box(a),v=box(b),hot=view.pick&&[a,b].includes(view.pick);
-     let col=hot?'var(--blue)':'var(--dim)',alpha=hot?1:view.pick ? .24 : .75;
+     const col=route==='share'?'var(--gold)':hot?'var(--blue)':'var(--dim)';
+     const alpha=hot?1:view.pick ? .46 : .82;
+     let portX=u.x,portY=u.b;
      let path,tip;
      if(route==='left'||route==='right'){
        let left=route==='left',side=left?'l':'r',x=left?2:base.width-2,delta=left?-5:5;
-       path='M'+u[side]+' '+u.m+' H'+x+' V'+v.m+' H'+v[side];
+       portX=u[side];portY=u.m;
+       const bend=left?-4:4;
+       path='M'+u[side]+' '+u.m+' H'+(x-bend)+' q'+bend+' 0 '+bend+' 4 V'+(v.m-4)+' q0 4 '+(-bend)+' 4 H'+v[side];
        tip='M'+v[side]+' '+v.m+' l'+delta+' -3 v6 Z';
      }else{
        let x=u.x, end=b==='att'?Math.max(v.l+9,Math.min(v.r-9,u.x)):v.x;
        let mid=(u.b+v.y)/2;
-       if(origin(view.layer)!==view.layer && a==='x')mid=u.b+3;
+       if(a==='x'){
+         x=portX=Math.max(u.l+10,Math.min(u.r-10,v.x));
+       }
        path='M'+x+' '+u.b+' V'+mid+' H'+end+' V'+v.y;
        tip='M'+end+' '+v.y+' l-3 -5 h6 Z';
      }
-     svg+='<g opacity="'+alpha+'"><path fill="none" stroke="'+col+'" stroke-width="'+(hot?2:1.3)+'" '+(route==='share'?'stroke-dasharray="3 2"':'')+' d="'+path+'"/><path fill="'+col+'" d="'+tip+'"/></g>';
+     svg+='<g data-from="'+a+'" data-to="'+b+'" opacity="'+alpha+'"><path fill="none" stroke="'+col+'" stroke-width="'+(hot?2:1.35)+'" '+(route==='share'?'stroke-dasharray="3 2"':'')+' d="'+path+'"/><path fill="'+col+'" d="'+tip+'"/><circle cx="'+portX+'" cy="'+portY+'" r="2.6" fill="var(--paper)" stroke="'+col+'" stroke-width="1.5"/></g>';
    });
    wires.innerHTML=svg;
  }
  function render(){
-  const {layer:n,model,pick,ep}=view, src=origin(n),share=n!==src,moe=n>=3, L='L'+n,S='L'+src,next=n===77?'Norm':'L'+(n+1);
+  const {layer:n,overview,pick,ep}=view, src=origin(n),share=n!==src,moe=n>=3, L='L'+n,S='L'+src,next=n===77?'Norm':'L'+(n+1);
   const k=share?'Shared Index':'Indexer';
   const spec={
    x:['Input · '+L,'6144 → RMSNorm','输入从哪里来？',(n?'L'+(n-1)+' 输出':'词嵌入')+' → x [6144] → 归一化分支与残差','原始 x 留给第一次残差相加。归一化结果用于本层查询和 KV 投影。'+(share?'索引另从 '+S+' 传入。':'索引器还使用归一化结果与查询的低秩表示。')],
    q:['Q Projection','64 × 256','为什么沿用位置仍要算 Q？','[6144] → 低秩 2048 → [64, 192 + 64]','每头由 192 维内容和 64 维旋转位置分量组成。当前查询决定所选位置各占多少权重，只在这次注意力中使用。'],
-   i:[k,share?'← '+S+' · IDs':'Top-2048',share?'省去 '+L+' 的索引打分与 Top-k':'哪些位置参与注意力？',share?S+' → 2048 个位置编号 → '+L+' 的注意力':'32 个索引头 × 128 维 → 8192 个位置得分 → 2048 个编号',share?'本次查询沿用 '+S+' 的编号。'+L+' 仍生成自己的 Q、写入自己的 KV，按编号读取本层的数据。切回 GLM-5 看重新打分的分支。':'索引器为本次查询选出位置，主注意力再计算这些位置的权重。'+(model==='5'?'GLM-5 每层独立选择。':n<2?'这一层没有后续复用层。':'L'+(n+1)+'–L'+(n+3)+' 复用这次选择。')],
+   i:[k,share?S+' → IDs':'Top-2048',share?'省去 '+L+' 的索引打分与 Top-k':'哪些位置参与注意力？',share?S+' → 2048 个位置编号 → '+L+' 的注意力':'32 个索引头 × 128 维 → 8192 个位置得分 → 2048 个编号',share?'本次查询沿用 '+S+' 的编号。'+L+' 仍生成自己的 Q、写入自己的 KV，按编号读取本层的数据。跳到来源层可查看索引打分。':'索引器为本次查询选出位置，主注意力再计算这些位置的权重。'+(n<2?'这一层没有后续复用层。':'L'+(n+1)+'–L'+(n+3)+' 复用这次选择。')],
    kv:['KV Cache','Write 512 + 64','缓存属于哪一层？','[6144] → 512 维潜向量 + 64 维位置键 → '+L+' 缓存','按压缩 MLA 存储示意，每生成一个位置追加一行，供后续 token 使用。若两部分都用 BF16，每层新增 576 × 2 = 1152 B。实际布局与精度取决于后端。'],
    att:['Sparse Attention','QKᵀ → 缩放与 Softmax → 加权 V','用谁的位置，读谁的数据？',S+' 的位置编号 + '+L+' 的 Q、KV → [64, 256]','在 '+L+' 取被选位置，按头算分、归一化并加权。若稀疏内核只读选中行，2048 行压缩 BF16 数据为 2.25 MiB。稠密掩码实现仍可能读全量，不能从位置数推出实际带宽。'],
    sum:['O Projection + Residual','16384 → 6144，再加 x','为什么能与输入相加？','64 × 256 → 输出投影 → [6144] + x','各头结果拼接后宽 16384，投影回残差流的 6144 维。和记为 h，另留一份给第二次残差。'],
    ff:[moe?'Router → MoE':'Dense FFN',!moe?'中间宽度 12288':ep?'分派 → 专家 → 回收':'Top-8 / 256 + 1 shared',moe?'八个专家如何合回一行？':'L0–L2 为什么没有专家分派？',moe?'RMSNorm(h) → 路由分支加权求和 + 共享分支 → [6144]':'RMSNorm(h) → 12288 → [6144]',''+(!moe?'前三层对所有 token 使用同一套稠密前馈权重，也仍然计算注意力。试选 L3。':ep?'假设部分专家放在其他卡，分派的是激活，专家结果回到发起组后合并。KV 仍留在注意力侧。实际通信取决于部署。':'路由器按本层输入打分。八个路由专家按权重合并，另加一个共享专家的输出。专家编号和注意力的位置编号是两种选择。')],
-   y:['Residual → '+next,'输出 6144','这一层留下了什么？','h + FFN 输出 → [6144] → '+next,'隐藏向量向前传，本层缓存供以后生成使用。'+(model==='5.3'&&src>=2&&n<src+3?'本次查询还把 '+S+' 的位置编号传给下一层。':'下一层不需要沿用这份编号。')]
+   y:['Residual → '+next,'输出 6144','这一层留下了什么？','h + FFN 输出 → [6144] → '+next,'隐藏向量向前传，本层缓存供以后生成使用。'+(src>=2&&n<src+3?'本次查询还把 '+S+' 的位置编号传给下一层。':'下一层不需要沿用这份编号。')]
   };
   $('.gpos').textContent='L'+n+' · '+(moe?'MoE':'Dense')+' · '+(share?'Shared Index ← '+S:'Full Indexer');
   $('[data-current]').textContent='L'+n+' · '+(n+1)+'/78 · '+(moe?'MoE':'Dense')+' · '+(share?'Shared':'Full');
   const last=history[history.length-1];
   $('[data-back]').textContent=last&&last.layer!==n?'Back to L'+last.layer:'返回上一视角';
   select.value=n;
-  all('[data-model]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===model));
+  $('[data-stack]').hidden=!overview;
+  $('[data-local]').hidden=overview;
+  $('[data-epbar]').hidden=overview;
+  $('[data-pick=""]').hidden=overview;
+  $('[data-home]').setAttribute('aria-pressed',overview);
+  $('[data-open]').setAttribute('aria-pressed',!overview);
+  $('[data-open]').textContent=overview?'展开 '+L:L;
+  all('[data-jump]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.jump===(n<3?2:n<6?3:6)));
+  $('[data-before]').textContent=n?'↓ '+(n===1?'L0':'L0–L'+(n-1))+' · '+n+' 层 → '+L:'↓ L0';
+  $('[data-after]').textContent=n<77?'↓ '+(n===76?'L77':'L'+(n+1)+'–77')+' · 余下 '+(77-n)+' 层':'↓';
+  if(overview)$('.gpos').textContent='21 Full Indexer  /  57 Shared Index';
   all('[data-move]').forEach(b=>b.disabled=n+Number(b.dataset.move)<0||n+Number(b.dataset.move)>77);
   const activeControl=document.activeElement;
-  navigate(n,model);
+  navigate(n);
   if(activeControl?.disabled&&$('.gside').contains(activeControl))select.focus({preventScroll:true});
   edges=[['x','q'],['x','kv'],['q','att'],['i','att'],['kv','att'],['att','sum'],['x','sum','left'],['sum','ff'],['sum','y','right'],['ff','y']];
   if(!share)edges.push(['x','i']);else edges[3][2]='share';
@@ -120,8 +140,9 @@
    b.classList.toggle('linked',near&&id!==pick);b.classList.toggle('muted',!!pick&&!near&&id!==pick);
    b.setAttribute('aria-pressed',id===pick);
   }
-  const detail=spec[pick]||[null,null,'当前层读写什么？',L+' 写入 KV → 读取 '+L+' 的选中行 → 输出到 '+next,share?S+' 只提供位置编号。切换上方模型，观察中间的索引分支怎样改变。':'当前层自己选择位置。切到 GLM-5.3 的 L3，观察索引分支怎样改变。'];
+  const detail=overview?[null,null,'为什么 78 层只需独立选 21 次位置？','3 + 18 = 21 次自选　·　3 + 18 × 3 = 57 次复用','点击任一段展开代表层。L2 到 L3 同时跨过两条边界，前馈从 Dense 变为 MoE，索引从自选变为复用。主 KV 仍由各层独立写入。']:spec[pick]||[null,null,'当前层读写什么？',L+' 写入 KV → 读取 '+L+' 的选中行 → 输出到 '+next,share?S+' 只提供位置编号。点击 Shared Index，核对编号来自哪一层。':'当前层自己选择位置。切到 GLM-5.3 的 L3，观察索引分支怎样改变。'];
   const panel=$('.gtext');panel.replaceChildren();
+  panel.dataset.cad=overview?'GLM-5.3  /  NETWORK':'L'+n+'  /  '+(pick?spec[pick][0]:'Layer overview');
   const title=document.createElement('strong'),shape=document.createElement('span');
   title.textContent=detail[2];shape.textContent=detail[3];panel.append(title,shape,detail[4]);
   if(['i','kv','att'].includes(pick)){
@@ -143,7 +164,7 @@
   $('[data-net]').disabled=!moe;$('[data-net]').setAttribute('aria-pressed',moe&&ep);
   requestAnimationFrame(draw);
  }
- root.addEventListener('compare-layer',e=>{set({model:'5.3',layer:e.detail,pick:'i'});nodes.i.focus({preventScroll:true});graph.scrollIntoView({block:'center'})});
+ root.addEventListener('compare-layer',e=>{root.querySelector('.gm-compare').open=false;set({layer:e.detail,pick:'i'});nodes.i.focus({preventScroll:true});graph.scrollIntoView({block:'center'})});
  render();const resize=new ResizeObserver(draw);resize.observe(graph);Object.values(nodes).forEach(n=>resize.observe(n));
 })();
 </script>
