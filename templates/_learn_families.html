@@ -443,7 +443,6 @@
 <small>蓝色为当前输入，绿色为保留状态。两层处理同一位置，使用各自的投影。只计单层逻辑元素，未计并行、检查点与对齐。下方整网图同步切层。</small>
 </section>
 {% endif %}{% if model in ['v4pro','v4flash'] %}
-{% if model == 'v4pro' %}
 <style>
 .v4read{scroll-margin-top:80px;line-height:1.55;font-size:14px;text-align:left;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .v4read .vbody{display:grid;grid-template-columns:minmax(156px,1fr) minmax(0,2.7fr);gap:16px;margin:12px 0}
@@ -467,7 +466,6 @@
 .v4read .groups button[aria-pressed=true]{box-shadow:inset 3px 0 var(--hue-orange);border-color:var(--hue-orange)}
 @media(max-width:760px){.v4read .vbody{grid-template-columns:minmax(0,1fr);gap:8px}.v4read .branches{grid-template-columns:minmax(0,1fr)}}
 </style>
-{% endif %}
 <section class="v4read" id="{{ model }}-cache" hidden>
   <strong>Decode · {{ 'Pro' if model=='v4pro' else 'Flash' }} · <span data-v-title></span></strong>
   <div class="vbody">
@@ -497,7 +495,7 @@
       <small>行号从 0 开始。橙框追踪压缩行。超出预算时，假设候选按行号从小到大排名，可把选中行移至末位。实际排名依赖查询与权重。</small>
     </div>
   </div>
-  <small>单层末位查询，计算有效逻辑行数。窗口和压缩行可覆盖相同来源，未计缓冲区、对齐和设备分片。下方原图可继续查看 mHC 与 MoE。</small>
+  <small>单层末位查询，计算有效逻辑行数。窗口和压缩行可覆盖相同来源，未计缓冲区、对齐和设备分片。</small>
 </section>
 {% endif %}  <div class="learn-fam-stepbar" hidden data-fex-stepbar>
     <div class="learn-fam-stepbtns">

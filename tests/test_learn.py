@@ -23,7 +23,7 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 56)
+        self.assertEqual(inference["total"], 58)
         self.assertEqual(inference["parts"][-1]["chapters"][2]["slug"], "ascend-graph")
         self.assertEqual(inference["parts"][-1]["chapters"][1]["slug"], "ascend-token")
         self.assertEqual(len(inference["parts"]), 9)
@@ -130,7 +130,9 @@ class LearnContentTest(unittest.TestCase):
             ("glm-53", 2, ['id="glm-overview"', 'id="glm-detail"', 'data-fam-model="glm53"', 'data-value="0"']),
             ("glm-53-flash", 1, ['data-fam-model="glm53f"']),
             ("glm-54", 2, ['id="glm54-overview"', 'id="glm54-loop"', 'data-unit="28"', 'data-fam-model="glm54"']),
-            ("deepseek-v4", 2, ['data-fam-model="v4pro"', 'data-fam-model="v4flash"']),
+            ("deepseek-v4", 0, ['id="v4pro-cache"', 'id="v4flash-cache"', '/deepseek-v4-pro#v4pro-cache', '/deepseek-v4-flash#v4flash-cache']),
+            ("deepseek-v4-pro", 1, ['data-fam-model="v4pro"', 'id="v4pro-cache"']),
+            ("deepseek-v4-flash", 1, ['data-fam-model="v4flash"', 'id="v4flash-cache"']),
             ("deepseek-v41-flash", 3, ['data-fam-macro="ds-v41"', 'data-fam-model="v41flash"', 'data-fam-budget="ds-v41"']),
             ("hunyuan-hy4-preview", 1, ['data-fam-model="hy4p"']),
             ("hunyuan-hy4-flash", 1, ['data-fam-model="hy4f"']),

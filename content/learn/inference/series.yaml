@@ -45,6 +45,8 @@ parts:
       - group: DeepSeek
         chapters:
           - deepseek-v4
+          - deepseek-v4-pro
+          - deepseek-v4-flash
           - deepseek-v41-flash
       - group: 腾讯混元
         chapters:

@@ -1,0 +1,159 @@
+{% from "_learn_glm_focus.html" import glm_style %}
+{% from "_learn_glm_script.html" import glm_draw %}
+{% set pro = article.slug == 'deepseek-v4-pro' %}
+{% set last = 60 if pro else 42 %}
+{% set d = 7168 if pro else 4096 %}
+{% set first = 'HCA' if pro else 'SWA' %}
+<template id="dv-sheets">
+<section class="gm" id="glm-lab" aria-label="DeepSeek V4 文本主干">
+{{ glm_style() }}
+<style>
+#glm-lab .tracks{grid-template-columns:repeat({{last+1}},minmax(0,1fr))}
+#glm-lab .tracks i.HCA:before,#glm-lab .slices i.HCA:before{background:var(--purple)}
+#glm-lab .tracks i.SWA:before,#glm-lab .slices i.SWA:before{background:var(--dim)}
+#glm-lab .stages button[data-jump] .slices i:after{background:var(--blue)}
+#glm-lab .stages button[data-jump="0"] .slices i:after,#glm-lab .stages button[data-jump="2"] .slices i:last-child:after{background:var(--green)}
+#glm-lab .gflow .gn.mix{width:80%;border-inline:4px double var(--purple);--tone:var(--purple)}
+#glm-lab .gflow .gn.bank{--tone:var(--green)}
+#glm-lab .gflow .gn.index{--tone:var(--gold)}
+#glm-lab .gside .pins{display:grid;gap:5px;margin:12px 0}
+#glm-lab .gside .pins button{text-align:left;min-height:44px}
+#glm-lab .gflow .gn[hidden]{display:none}
+#glm-lab .gflow.window .gn:is(.query,.bank){grid-column:span 3}
+#glm-lab .gflow .gn.small-bank{--tone:var(--green)}
+#glm-lab .gflow .gn.bank{border-bottom:4px double var(--green)}
+#glm-lab .gflow .gn.core{flex-wrap:wrap}
+#glm-lab .gflow .gn small{white-space:normal}
+#glm-lab .gflow .gn.tensor .ribbon{height:19px;background:repeating-linear-gradient(var(--blue) 0 3px,transparent 3px 5px)}
+#glm-lab .gside .gnav{display:grid;grid-template-columns:44px 1fr 44px;gap:4px}
+@container(max-width:610px){
+ #glm-lab .gside .pins{grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0}
+ #glm-lab .gside .pins button{font-size:12px;padding:4px 2px;text-align:center}
+ #glm-lab .gside .pins button:nth-child(4){display:none}
+ #glm-lab .gflow .gn.mix{width:87%}
+ #glm-lab .gflow .gn span{font-size:12px}
+ #glm-lab .gflow .gn.core span{flex-basis:100%}
+}
+</style>
+<figure class="learn-math bp" id="v4-overview">
+<figcaption><b>01　DeepSeek-V4-{{'Pro' if pro else 'Flash'}}</b>　/　Architecture</figcaption>
+<div class="metrics">{% for k,v in [('Total','1.6T' if pro else '284B'),('Active','49B' if pro else '13B'),('Layers',last+1),('Hidden',d)] %}<div><small>{{k}}</small><strong>{{v}}</strong></div>{% endfor %}</div>
+<div class="bus">Embedding → mHC × 4　<code>[B,T,4,{{d}}]</code></div>
+<div class="die">
+<div class="bp-title"><b>DECODER × {{last+1}}</b><output data-hot></output></div>
+<div class="ruler">{% for i in [0,last//4,last//2,last*3//4,last] %}<span>L{{i}}</span>{% endfor %}</div>
+<div class="tracks" aria-label="注意力与路由类型">{% for i in range(last+1) %}<i data-tick="{{i}}" class="{{first if i<2 else 'HCA' if i%2 else 'CSA'}} {{'moe' if i>2 else ''}}"></i>{% endfor %}</div>
+<div class="legend"><span>■ CSA {{last//2}}　<span style="color:var(--purple)">■ HCA {{31 if pro else 20}}</span>{% if not pro %}　<span style="color:var(--dim)">■ SWA 2</span>{% endif %}</span><span>▰ Hash 3　<b>▰ Learned {{last-2}}</b></span></div>
+<div class="stages">
+{% for i,label,count,types in [(0,'L0–1','2',[first,first]),(2,'L2–'+(last-1)|string,(last//2-1)|string+' × 2',['HCA','CSA']),(last,'L'~last,'1',['CSA'])] %}
+<button type="button" data-jump="{{i}}"><b>{{label}}</b><span class="slices" aria-hidden="true">{% for t in types %}<i class="{{t}}"></i>{% endfor %}</span><small>{{first if not i else 'CSA → HCA' if i==2 else 'CSA'}}</small><small class="dtype">MoE · 6 + 1</small><strong>{{count}} 层</strong></button>
+{% endfor %}</div>
+<div class="zoomline"></div>
+<div class="unitview"><b data-zoom></b><span>mHC Pre</span><span class="msa" data-att></span><em style="font:12px monospace">Post</em><span>mHC Pre</span><span class="mlp" data-ffn></span><em style="font:12px monospace">Post</em></div>
+</div>
+<div class="bus">HC Head → RMSNorm → LM Head　<code>129280</code></div>
+</figure>
+<p class="between">上轨按注意力类型分组，所有层都有 128 位滑窗。下轨标出 MoE 路由，L2 仍按 token ID 查表，L3 起根据隐藏状态打分。主干不含 MTP。</p>
+<figure class="learn-math gm" id="v4-detail">
+<figcaption><b>02　Decoder Layer</b>　/　Single token</figcaption>
+<div class="gbody"><div class="gside">
+<b data-current></b><small>Go to layer · L0–{{last}}</small>
+<div class="gnav"><button type="button" data-step="-1" aria-label="上一层">−</button><select aria-label="选择 V4 主干层"></select><button type="button" data-step="1" aria-label="下一层">＋</button></div>
+<div class="pins">{% for i in [0,2,3,last] %}<button type="button" data-layer="{{i}}">L{{i}} · {{first if i==0 else 'HCA' if i==3 else 'CSA'}}</button>{% endfor %}</div>
+<a href="#v4{{'pro' if pro else 'flash'}}-cache">追踪历史位置 ↓</a>
+</div><div>
+<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-reset>清除选择</button></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--green)">层内状态</span><span style="color:var(--gold)">位置索引</span><span style="color:var(--purple)">mHC</span></div>
+<div class="gflow"><svg aria-hidden="true"></svg>
+{% for key,cls in [('x','tensor wide'),('norm','wide mix'),('q','query'),('i','index'),('kv','bank'),('att','wide core'),('proj','wide linear'),('sum','wide mix'),('norm2','wide norm'),('ff','wide feed'),('add2','wide mix'),('y','tensor wide')] %}
+<button type="button" class="gn {{cls}}" data-node="{{key}}"><span></span><small></small>
+{% if key in ['x','y'] %}<i class="ribbon" aria-hidden="true"></i>
+{% elif key=='q' %}<i class="matrix" aria-hidden="true"></i>
+{% elif key=='kv' %}<i aria-hidden="true" class="slots">{% for j in range(8) %}<i></i>{% endfor %}</i>
+{% elif key=='ff' %}<i class="fork" aria-hidden="true"></i>{% endif %}</button>
+{% endfor %}</div></div></div>
+<div class="gtext" role="status"><strong></strong><span></span><div></div></div>
+</figure>
+<p class="between">CSA 虚线传压缩行号，绿色支路提供本层内容。侧边连线保留四路残差。选取下方实验中的 N，查看当前查询能读多少行。</p>
+</section></template>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const lab=document.querySelector('.v4read'),range=lab.querySelector('input[type=range]');
+ if(!range)return;
+ const pro={{'true' if pro else 'false'}},last=pro?60:42,D=pro?7168:4096;
+ const legacy=lab.closest('figure'),archive=document.createElement('details');
+ archive.innerHTML='<summary>展开原有分步前向演示</summary>';
+ const root=document.querySelector('#dv-sheets').content.firstElementChild.cloneNode(true);
+ legacy.setAttribute('aria-label','DeepSeek-V4-'+(pro?'Pro':'Flash')+' 分步前向计算');
+ legacy.querySelector('figcaption').textContent=legacy.getAttribute('aria-label');
+ legacy.before(root,lab,archive);archive.append(legacy);
+  const $=s=>root.querySelector(s),all=s=>Array.from(root.querySelectorAll(s));
+  const select=$('select'),graph=$('.gflow'),wires=$('.gflow svg');
+  const nodes=Object.fromEntries(all('[data-node]').map(b=>[b.dataset.node,b]));
+  let view={pick:''},edges=[],current=-1;
+  for(let i=0;i<=last;i++)select.add(new Option('L'+i,i));
+  {{ glm_draw()|replace('function draw()', 'function drawWires()') }}
+  function choose(n){
+    if(n<0||n>last)return;
+    range.value=n;range.dispatchEvent(new Event('input',{bubbles:true}));sync();
+  }
+  select.onchange=()=>choose(+select.value);
+  all('[data-step]').forEach(b=>b.onclick=()=>{choose(current+Number(b.dataset.step));if(b.disabled)select.focus({preventScroll:true})});
+  all('[data-layer]').forEach(b=>b.onclick=()=>choose(+b.dataset.layer));
+  all('[data-jump]').forEach(b=>b.onclick=()=>{choose(+b.dataset.jump);select.focus({preventScroll:true});$('#v4-detail').scrollIntoView()});
+  all('[data-node]').forEach(b=>b.onclick=()=>{view.pick=view.pick===b.dataset.node?'':b.dataset.node;paint(current)});
+  $('[data-reset]').onclick=()=>{view.pick='';paint(current)};
+  function paint(n){
+    current=n;select.value=n;
+    const L='L'+n,csa=n>=2&&n%2===0,win=!pro&&n<2,kind=win?'SWA':csa?'CSA':'HCA',hash=n<3;
+    const N=Number(lab.querySelector('[data-context]').value),rows=win?0:Math.floor(N/(csa?4:128)),limit=pro?1024:512,read=csa?Math.min(limit,rows):rows;
+    const ff=hash?'Hash MoE':'MoE',head=pro?128:64;
+    $('[data-current]').textContent=L+' · '+(n+1)+'/'+(last+1);
+    $('.gpos').textContent=L+' · '+kind+' · '+ff;
+    $('[data-hot]').textContent=$('.gpos').textContent;
+    $('[data-zoom]').textContent=L;$('[data-att]').textContent=kind;$('[data-ffn]').textContent=ff;
+    $('.die').style.setProperty('--at',((n+.5)/(last+1)*100)+'%');
+    all('[data-tick]').forEach(b=>b.classList.toggle('on',+b.dataset.tick===n));
+    all('[data-jump]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.jump===(n<2?0:n<last?2:last)));
+    all('[data-layer]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.layer===n));
+    all('[data-step]').forEach(b=>b.disabled=n+Number(b.dataset.step)<0||n+Number(b.dataset.step)>last);
+    const streams='4 × '+D,local=Math.min(128,N),mix='混合残差旁路，再把当前子层结果按系数写回四路。';
+    const spec={
+      x:['Input',streams,'本层输入','当前 token 的四路隐藏表示。各层拥有独立的历史缓存。'],
+      norm:['mHC Pre · Norm',D,'读出一条支路','四路聚合后做 RMSNorm，再分别投影到查询和各个缓存分支。'],
+      q:['Query',head+' × 512','查询投影','低秩查询宽度为 '+(pro?1536:1024)+'。'+(csa?'索引器也使用这份中间表示。':'本层不运行 Indexer。')],
+      i:csa?['Indexer','Top '+limit,'选择的是压缩行号','独立压缩索引键，64 个 128 维索引头参与打分。当前 '+rows+' 个完整条目，至多选 '+read+' 行。']:['HCA KV',rows+' × 512','完整组全部可见','每 128 个位置汇合一行，未完成组继续积累，不做 Top-k。'],
+      kv:[csa?'Window + CSA':'Window KV',csa?local+' + '+rows:local+' × 512','哪些数据已写入？','窗口保留最近 '+local+' 行。'+(csa?'主压缩器另存 '+rows+' 个 512 维条目，步长 4，除首组外覆盖 8 位。索引器只给出读哪些行。':win?'这一层没有压缩历史。':'另一支路保留 HCA 历史。')],
+      att:[win?'Window Attention':'Sparse Attention',win?local+' rows':local+' + '+read+' rows','当前查询的逻辑读集','N = '+N+'。窗口行与选中的压缩行共同参与注意力，可能覆盖相同来源。参考实现还传入逐头 sink 参数。'],
+      proj:['Grouped O',(pro?16:8)+' × 1024 → '+D,'分组输出投影','各组先映射到 1024 维，再投回隐藏宽度。'],
+      sum:['mHC Post',streams,'注意力写回',mix],
+      norm2:['mHC Pre · Norm',D,'前馈输入','从更新后的四路残差重新聚合并归一化。'],
+      ff:[ff,'6 / '+(pro?384:256)+' + 1','专家怎样确定？',(hash?'由 token ID 查表得到专家编号，门控分数决定贡献。':'用当前表示打分并选择路由专家。')+'合并 6 个路由专家的加权结果与 1 个共享专家输出。'],
+      add2:['mHC Post',streams,'前馈写回',mix],
+      y:[n===last?'HC Head 输入':'→ L'+(n+1),streams,'输出去向',n===last?'聚合四路后归一化并投影到词表。':'传递当前隐藏表示，本层缓存留给后续查询。']
+    };
+    graph.classList.toggle('window',win);nodes.i.hidden=win;
+    if(win&&view.pick==='i')view.pick='kv';
+    nodes.i.className='gn '+(csa?'index':'small-bank');
+    edges=[['x','norm'],['norm','q'],['norm','kv'],['q','att'],['kv','att','read'],['att','proj'],['proj','sum'],['x','sum','left'],['sum','norm2'],['norm2','ff'],['ff','add2'],['sum','add2','right'],['add2','y']];
+    if(!win)edges.push(['norm','i',csa?'':'read'],['i','att',csa?'ids':'read']);
+    if(csa)edges.push(['q','i','latent']);
+    for(const [id,b] of Object.entries(nodes)){
+      b.querySelector('span').textContent=spec[id][0];b.querySelector('small').textContent=spec[id][1];
+      const near=edges.some(([a,c])=>a===id&&c===view.pick||a===view.pick&&c===id);
+      b.classList.toggle('linked',near);b.classList.toggle('muted',!!view.pick&&!near&&view.pick!==id);
+      b.setAttribute('aria-pressed',view.pick===id);
+    }
+    const detail=spec[view.pick]||spec.kv,ins=$('.gtext');
+    ins.dataset.cad=detail[0].startsWith(L+' ')?detail[0]:L+' / '+detail[0];ins.children[0].textContent=detail[2];
+    ins.children[1].textContent=detail[1];ins.children[2].textContent=detail[3];
+    requestAnimationFrame(drawWires);
+  }
+  const resize=new ResizeObserver(drawWires);resize.observe(graph);Object.values(nodes).forEach(b=>resize.observe(b));
+
+  function sync(){paint(+range.value)}
+  new MutationObserver(sync).observe(lab.querySelector('[data-v-title]'),{childList:true});
+  sync();
+  if([lab.id,'v4-overview','v4-detail'].includes(location.hash.slice(1)))requestAnimationFrame(()=>document.querySelector(location.hash).scrollIntoView());
+});
+</script>

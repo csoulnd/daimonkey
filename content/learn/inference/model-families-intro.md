@@ -30,7 +30,7 @@ fam-overview-vendors
 
 ### DeepSeek：非对称编解码、极低比特 KV 与外置记忆
 
-- **[DeepSeek-V4 与 V4-Flash](/learn/inference/deepseek-v4)**（1.6T / 49B 与 284B / 13B）：浅层 SWA + 后层 **CSA / HCA** 交替混合稀疏，配合 **mHC** 多流残差覆盖多机旗舰与单机 8 卡甜点区间；
+- [DeepSeek-V4-Pro](/learn/inference/deepseek-v4-pro) 的前两层已能读取重压缩历史，[V4-Flash](/learn/inference/deepseek-v4-flash) 的前两层只读局部窗口。两者从 L2 起交替使用 CSA 和 HCA。[对照窗口与选读上限](/learn/inference/deepseek-v4)。
 - **[DeepSeek-V4.1-Flash](/learn/inference/deepseek-v41-flash)**（552B 主干 + 196B Engram · Prefill 8B / Decode 16B）：面向重输入 Agent 的 **CED 非对称双塔**、Encoder 末层投影共享 **FP4 (E2M1) KV**（~890 B/tok）、**CSA2** 分层索引、**SWA Bounded Replay** 与 **DSpark** 投机解码。
 
 ### 腾讯混元（HY4）：LatentMoE、分层 Engram 与原生草稿一体化
@@ -50,7 +50,7 @@ fam-overview-vendors
 | **[GLM-5.4](/learn/inference/glm-54)** | 智谱 | 约 750B | 官方架构说明未列 | 1M | **中间 28 层 × 2 轮** · Damp Gates · 跨循环 Hybrid KV |
 | **[GLM-5.3-Flash](/learn/inference/glm-53-flash)** | 智谱 | 320B | 18B | 1M | **Linear+Sparse** · IndexPool · mHC |
 | **[DeepSeek-V4.1-Flash](/learn/inference/deepseek-v41-flash)** | DeepSeek | 552B + 196B Engram | **8B(P) / 16B(D)** | 1M | **CED 双塔** · 投影共享 FP4 KV · CSA2 · DSpark |
-| **[DeepSeek-V4-Pro / Flash](/learn/inference/deepseek-v4)** | DeepSeek | 1.6T / 284B | 49B / 13B | 1M | SWA + **CSA / HCA** 交替 · mHC |
+| **[DeepSeek-V4-Pro / Flash](/learn/inference/deepseek-v4)** | DeepSeek | 1.6T / 284B | 49B / 13B | 1M | 前两层 HCA / 仅滑窗，L2 起 **CSA 与 HCA** 交替 · mHC |
 | **[混元 HY4-Flash](/learn/inference/hunyuan-hy4-flash)** | 腾讯 | 约 220B（含 Engram） | ~12B | 1M | **1:3 MLA+SWA** · **LatentMoE** · 4 路 iHC · DFly2 |
 | **[混元 HY4-Preview](/learn/inference/hunyuan-hy4-preview)** | 腾讯 | 770B | 49B | 1M | **Gated DSA + IndexCache** · 4 流残差 · MTP |
 | **[Qwen3.8-Flash-Next](/learn/inference/qwen-family)** | 阿里 | 125B + 51B N-gram | ~6B | 256K | **GDN + QSA** · 4 路 GR · 可卸载 N-gram |
