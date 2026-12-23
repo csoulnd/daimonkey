@@ -16,9 +16,9 @@ version: "v0.1"
 
 # 新型序列算子：MLA、稀疏索引与线性注意力（GDN）
 
-如果说上一篇的 FlashAttention / FlashInfer / FIA 覆盖了传统 MHA/GQA 架构，那么本篇则直奔 **2026 前沿主力模型（DeepSeek-V4/V4.1-Flash、GLM-5.3-Flash、Qwen3.8-Flash-Next、混元 HY4）** 最核心的三类新型序列算子：**MLA、动态稀疏索引（DSA / SFA）以及线性注意力 / SSM（GDN）**，外加长上下文 Context Parallel 跨卡归约核。
+同一份 KV，为什么 Prefill 传给算子的是展开后的 K、V，Decode 却能让 K 和 V 指向同一份缓存？先沿张量走一遍，再看稀疏算子多出的索引输入。
 
-先看三大前沿序列算子族的双栈映射全景图：
+图中列的是不同的实现选择。以实际后端和层类型为准。
 
 ```learn-diagram
 op-modern-seq-svg
@@ -26,32 +26,28 @@ op-modern-seq-svg
 
 ## 1. MLA（Multi-head Latent Attention）算子双形态
 
-第三卷和第五卷我们已经从数学和 Roofline 上证明了 MLA 的威力：每层只缓存极窄的压缩潜向量 `c_KV` + 解耦位置向量 `k_R`，但要在硬件上真正跑出极限吞吐，算子实现必须按阶段裂变成**两条完全不同的执行路径**：
+以 [DeepSeek-V2-Lite 配置](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite/blob/main/config.json) 为例。每层 16 个头，但每个位置只需一份共享的 512 维潜向量与 64 维位置键。下面取单请求、TP=1、BF16 KV、无前缀复用和投机，按 VA 的普通 MLA 路径推演。
 
-### 1.1 Prefill 路径：显式展开走标准 FlashAttention
+### 1.1 Prefill 为什么展开 K、V？ {#11-prefill-路径显式展开走标准-flashattention}
 
-- Prefill 阶段计算密集、显存读写次要；如果强行用吸收态把头维扩大到 `d_c = 512`，`Q · c_KVᵀ` 的 FLOPs 反而会比标准 `d_h = 128` 暴涨数倍；
-- 因此 Prefill 路径直接用 `W_UK` / `W_UV` 把潜向量显式展开成标准 `K, V` 送入常规高速 FlashAttention / FIA，同时通过 **`concat_and_cache_mla`** 把压缩后的 `[c_KV, k_R]` 写入 Paged KV 池。
+一段新输入可以并行算多个 Query。每头把潜向量分别投影成 128 维内容键和 128 维 Value，打分时再加 64 维位置分量的点积。这样降低了每对位置的点积宽度，代价是展开和临时存储。
+VA 这一支的 FIA 在 head_padding > 0 时拼接位置分量，否则可以单传 query_rope、key_rope。图里的 192 是逻辑宽度，不要求内存连续。
 
-### 1.2 Decode 路径：矩阵吸收态专用核（FlashMLA vs `npu_mla_prolog`）
+### 1.2 Decode 为什么能让 K、V 共用地址？ {#12-decode-路径矩阵吸收态专用核flashmla-vs-npu_mla_prolog}
 
-- Decode 阶段完全受限于 KV 带宽！算子把 `W_UK` 提前吸收进 Query（`q_absorbed = q_nope · W_UK`），于是**完全不需要还原庞大的 `K/V`**，直接让所有 Query 头共享读取同一份极窄的 `c_KV` 潜向量，把 Attention Decode 算术强度从 GQA 的 `8` 猛拉到 **`64–128 FLOPs/Byte`**！
-- **双栈真实后端**：
-  - **`vllm`（CUDA）**：`vllm/v1/attention/backends/mla/` 路由至 **`FlashMLA`**（针对 Hopper 架构手调的静态负载均衡 Split-K 核，原生支持 Paged 与 FP8/FP4 潜向量 KV）或 **`flashinfer_mla`**；
-  - **`vllm-ascend`（CANN）**：`vllm_ascend/attention/mla_v1.py` 走昇腾特有的两段超级融合大算子——先由 **`npu_mla_prolog`** 一次性融合完成 Query/KV 投影、RoPE、矩阵吸收准备与量化，再由 **`npu_multi_head_latent_attention`** 全速完成压缩潜向量注意力计算。
+把内容键投影移到 Query 一侧，点积就能直接读 512 维潜向量。位置分量仍单独参与打分。对同一批潜向量求加权和，再做线性 Value 投影，等价于先投影再求和。这样无需逐头展开历史 K、V。
 
-## 2. 动态稀疏索引与稀疏块注意力（DSA / SFA / CSA2）
+VA 的普通 metadata builder 默认以 1 个查询位置为 Decode 阈值，启用投机时加上草稿数并检查不超过 16。短扩展是否按 Decode 处理还受 PCP 分区与 DCP 重算配置影响。外接 FlashMLA 提前分流，不能拿历史长度直接选核。
 
-面向 DeepSeek-V4（DSA/CSA2）、GLM-5.3（DSA+IndexShare）与混元 HY4（Gated DSA）等 1M 上下文稀疏模型，Attention 后端裂变成严格衔接的两阶段核函数：
+### 追踪一次缓存写入，下一步谁来读？ {#mla-layout-topic}
+## 2. 稀疏算子拿到的是位置还是物理页？ {#2-动态稀疏索引与稀疏块注意力dsa-sfa-csa2}
 
-1. **Stage 1：轻量索引打分与 Top-K 筛选核（Lightning Indexer）**：
-   - 把极低维的查询索引头与全量历史索引页做低精度（FP8 / INT8）快速点积打分，并按物理 Block 粒度选出得分最高的 `Top-K` 页号（如固定 `2048` token 对应的块）；
-   - 在跨层复用层（如 `IndexShare` / `CSA2 Reuse`），直接跳过该核，复用 `ForwardContext` 缓存的索引张量！
-2. **Stage 2：稀疏物理块精算核（Sparse FlashAttention）**：
-   - 不再顺序遍历请求 `BlockTable` 里的全部物理页，而是只根据 Stage 1 产出的动态索引列表，把命中的 `Top-K` 物理页搬入片上做精确 MLA / Attention 计算——无论总上下文是 64K 还是 1M，核心计算与 HBM 读带宽被彻底常数封顶！
-- **双栈真实后端**：
-  - **`vllm`（CUDA）**：`flashinfer_mla_sparse` / `flashattn_mla_sparse`；
-  - **`vllm-ascend`（CANN + AscendC）**：`vllm_ascend/attention/sfa_v1.py`，组合调用 `npu_lightning_indexer`（以及 `csrc/` 自定义量化索引核 `quant_lightning_indexer_v2`）+ **`npu_sparse_flash_attention`**。
+这里切换到 VA 的 SFA 实现，上一例的 V2-Lite 没有这条索引分支。
+
+1. **Indexer** 接收 hidden_states、查询特征和自己的 metadata。有运行时索引器时，即使关闭 compute_topk，仍可能调用它维护缓存。静态共享层没有运行时索引器，只取已有 topk_indices。
+2. **Sparse Attention** 在有本地 Query 时接收本层查询、主 KV、topk_indices、注意力元数据及有效长度。索引约束参与计算的候选，不能当成已解析的物理页地址，复用它也不等于共享另一层的 KV。
+
+例如两个候选位置可能落在同一页。仅凭候选数，推不出实际访存事务数，更不能忽略索引阶段的成本。
 
 ## 3. 线性注意力 / SSM 状态算子（GDN / Mamba）
 
@@ -67,9 +63,26 @@ op-modern-seq-svg
 
 ## 4. 长上下文 Context Parallel（PCP / DCP）跨卡归约核
 
-承接第六卷《长上下文推理服务》，当单条 1M 序列通过 PCP/DCP 切分到多卡并行算 Attention 时，底层（如 `vllm_ascend/attention/context_parallel/` 下的 `mla_cp.py` / `sfa_cp.py` / `dsa_cp.py`）只需在标准核输出之上增加一个极轻的 **跨卡 Online Softmax LSE 合并核**——利用各卡传回的 `(O_i, LSE_i)` 一步精确还原全局注意力结果，让 MLA、稀疏与标准 Attention 全部无痛接入 1M 多卡并行！
+按位置切分历史时，还要处理查询分发、缓存归属和局部结果的[归一化合并](/learn/inference/long-context-serving#dcp-merge)。具体通信取决于后端。
 
-攻克完所有序列混合算子后，下一篇我们拆解 2026 百亿/万亿旗舰模型里最复杂、也最容易藏性能坑的算子流水线——[MoE 全链路算子：路由、重排、Grouped GEMM 与 EP 分发](/learn/inference/moe-execution-and-grouped-gemm)。
+### 在哪里核对算子边界？ {#mla-source}
+
+以下简写 VA cf80a9ee 的不同分支，省略量化、图捕获和并行细节。若 runner 交来融合缓存 Tensor，按 kv_lora_rank 切出的两段是视图，无需复制。
+
+```text
+MLA metadata → split_decodes_and_prefills
+  Prefill → FIA(Q, K, V) → head output
+  Decode  → q_nope @ W_UK_T
+          → FIA_v2(ql, latent, latent,
+                   RoPE, block_table, lengths)
+          → _v_up_proj → head output
+SFA 另路 → Indexer 或 IndexCache
+         → sparse attention(Q, KV, indices, meta)
+```
+
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L498-L508">阈值</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L730-L746">短扩展和外接后端</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L1373-L1384">Q 分头与吸收</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L1908-L1936">Prefill FIA</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L3211-L3235">Decode 页表与位置分量</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L3281-L3287">FIA v2 与输出投影</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/mla_v1.py#L3760-L3774">融合缓存视图</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/sfa_v1.py#L2189-L2234">SFA 的索引与精算边界</a></li></ul></details>
+
+下一篇看[MoE 全链路算子](/learn/inference/moe-execution-and-grouped-gemm)。
 
 ## 参考资料
 - [DeepSeek-AI: FlashMLA — Efficient MLA Decoding Kernels](https://github.com/deepseek-ai/FlashMLA)

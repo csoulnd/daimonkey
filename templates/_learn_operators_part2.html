@@ -1,52 +1,52 @@
 {% if kind == 'modern_seq_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="modern_seq" aria-label="2026 前沿新型序列算子双栈映射：MLA、动态稀疏索引与 GDN 线性注意力">
   <figcaption>2026 新型序列混合算子双栈映射：MLA 吸收态、动态稀疏索引（DSA/SFA）与 GDN 线性状态</figcaption>
-  <svg viewBox="0 0 820 455" role="img" aria-label="三条水平轨道分别展示 MLA 双路径与 FlashMLA/npu_mla_prolog、动态稀疏索引与 Lightning Indexer/SFA、以及 GDN 线性递归与 CP LSE 合并算子">
+  <svg viewBox="0 0 820 455" role="img" aria-label="三条水平轨道分别展示 MLA 双路径与 FIA、动态稀疏索引与 Lightning Indexer/SFA、以及 GDN 线性递归与 CP LSE 合并算子">
     <!-- 轨道 1: MLA 双形态 (y: 12..148) -->
     <rect x="12" y="12" width="796" height="134" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
     <rect x="12" y="12" width="796" height="28" rx="10" fill="var(--hue-blue)" fill-opacity="0.16"/>
-    <text x="26" y="31" class="fam-vendor" fill="var(--hue-blue)">① MLA 算子双形态（DeepSeek-V4 / GLM-5.3 / HY4-Flash · concat_and_cache_mla）</text>
+    <text x="26" y="31" class="fam-vendor" fill="var(--hue-blue)">① MLA 算子双形态（以 DeepSeek-V2-Lite 维度为例）</text>
 
     <rect x="26" y="50" width="234" height="84" rx="6" fill="var(--panel)" stroke="var(--hue-blue)"/>
     <text x="38" y="70" class="fam-box-t" fill="var(--hue-blue)">Prefill：显式展开标准 FA</text>
-    <text x="38" y="88" class="fam-box-s">算力充足 ➔ 用 W_UK / W_UV 展开完整 K/V</text>
+    <text x="38" y="88" class="fam-box-s">用 W_UK / W_UV 展开完整 K/V</text>
     <text x="38" y="104" class="fam-box-s">顺手把压缩潜向量 [c_KV, k_R] 写入分页池</text>
     <text x="38" y="122" class="fam-mono-dim">规避吸收态大头维的 Prefill 额外算力</text>
 
     <rect x="274" y="50" width="256" height="84" rx="6" fill="var(--hue-blue)" fill-opacity="0.12" stroke="var(--hue-blue)"/>
-    <text x="286" y="70" class="fam-box-t" fill="var(--hue-blue)">Decode：权重矩阵吸收（核心提速）</text>
+    <text x="286" y="70" class="fam-box-t" fill="var(--hue-blue)">Decode：矩阵吸收</text>
     <text x="286" y="88" class="fam-box-s">把 W_UK 吸进 q_nope ➔ 直接与潜向量 c_KV 点积</text>
-    <text x="286" y="104" class="fam-box-s">KV 读带宽暴降 ➔ OI 跃升至 64–128 FLOPs/B</text>
-    <text x="286" y="122" class="fam-mono" fill="var(--hue-blue)">单步绝不还原完整 K/V！</text>
+    <text x="286" y="104" class="fam-box-s">潜向量同时作为内容键和值</text>
+    <text x="286" y="122" class="fam-mono" fill="var(--hue-blue)">加权后再做 Value 投影</text>
 
     <rect x="544" y="50" width="250" height="84" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
     <text x="556" y="70" class="fam-mono" fill="var(--hue-green)">vLLM CUDA: FlashMLA / FlashInfer</text>
-    <text x="556" y="86" class="fam-box-s">Hopper 静态负载均衡 Split-K + FP4/FP8 KV</text>
+    <text x="556" y="86" class="fam-box-s">设备与格式按具体后端核对</text>
     <text x="556" y="108" class="fam-mono" fill="var(--hue-violet)">vllm-ascend: mla_v1.py</text>
-    <text x="556" y="124" class="fam-box-s">npu_mla_prolog + multi_head_latent_attn</text>
+    <text x="556" y="124" class="fam-box-s">FIA / FIA v2 示例</text>
 
     <!-- 轨道 2: 动态稀疏索引 DSA / SFA (y: 158..292) -->
     <rect x="12" y="158" width="796" height="132" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)" stroke-width="1.2"/>
     <rect x="12" y="158" width="796" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
-    <text x="26" y="177" class="fam-vendor" fill="var(--hue-cyan)">② 动态稀疏索引与稀疏块注意力（DSA / SFA / CSA2 / QSA · 1M 上下文主力）</text>
+    <text x="26" y="177" class="fam-vendor" fill="var(--hue-cyan)">② 动态稀疏索引与稀疏块注意力（以 VA SFA 接口为例）</text>
 
     <rect x="26" y="196" width="234" height="82" rx="6" fill="var(--panel)" stroke="var(--hue-cyan)"/>
     <text x="38" y="216" class="fam-box-t" fill="var(--hue-cyan)">Stage 1 · 轻量 Indexer 检索</text>
-    <text x="38" y="234" class="fam-box-s">低维压缩 Q_idx 扫全量索引页（FP8/INT8）</text>
-    <text x="38" y="250" class="fam-box-s">快速筛选出每个 Query 的 Top-K 物理页号</text>
-    <text x="38" y="268" class="fam-mono-dim">支持跨层复用（IndexShare / CSA2 Reuse）</text>
+    <text x="38" y="234" class="fam-box-s">索引特征 + Indexer Metadata</text>
+    <text x="38" y="250" class="fam-box-s">返回 topk_indices</text>
+    <text x="38" y="268" class="fam-mono-dim">共享层可改读 IndexCache</text>
 
     <rect x="274" y="196" width="256" height="82" rx="6" fill="var(--hue-cyan)" fill-opacity="0.12" stroke="var(--hue-cyan)"/>
-    <text x="286" y="216" class="fam-box-t" fill="var(--hue-cyan)">Stage 2 · 稀疏物理块精算</text>
-    <text x="286" y="234" class="fam-box-s">仅将命中的 Top-K 物理块（如 2K）搬入片上</text>
-    <text x="286" y="250" class="fam-box-s">精算 MLA / FlashAttention，1M 搬运常数封顶</text>
-    <text x="286" y="268" class="fam-mono" fill="var(--hue-cyan)">索引页与主 KV 页共享 BlockTable 生命周期</text>
+    <text x="286" y="216" class="fam-box-t" fill="var(--hue-cyan)">Stage 2 · Sparse Attention</text>
+    <text x="286" y="234" class="fam-box-s">本层 Query + KV + 候选索引</text>
+    <text x="286" y="250" class="fam-box-s">另传有效长度与 Attention Metadata</text>
+    <text x="286" y="268" class="fam-mono" fill="var(--hue-cyan)">索引数量 ≠ 物理页数</text>
 
     <rect x="544" y="196" width="250" height="82" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
     <text x="556" y="216" class="fam-mono" fill="var(--hue-green)">vLLM CUDA: flashinfer_mla_sparse</text>
     <text x="556" y="232" class="fam-box-s">与 flashattn_mla_sparse 变长块稀疏核</text>
     <text x="556" y="254" class="fam-mono" fill="var(--hue-violet)">vllm-ascend: sfa_v1.py + csrc/</text>
-    <text x="556" y="270" class="fam-box-s">quant_lightning_indexer_v2 + sparse_fa</text>
+    <text x="556" y="270" class="fam-box-s">Indexer / IndexCache → SFA</text>
 
     <!-- 轨道 3: 线性注意力 GDN / SSM + CP 归约 (y: 302..432) -->
     <rect x="12" y="302" width="796" height="128" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
@@ -71,6 +71,39 @@
     <text x="14" y="446" class="fam-legend">演进主线：现代推理引擎的 Attention 层已彻底升级为「标准 GQA + MLA + 动态稀疏索引 + GDN 线性状态」多态融合算子体系。</text>
   </svg>
 </figure>
+<section class="mlapath" id="mla-layout" data-math-interactive hidden>
+<style>
+.mlapath{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.mlapath .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.mlapath .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.mlapath button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.mlapath button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.mlapath button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.mlapath .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.mlapath small{display:block;font-size:13px}
+@media(max-width:760px){.mlapath .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.mlapath .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.mlapath .memory{border-color:var(--hue-green)}
+.mlapath .choice{border-color:var(--hue-orange)}
+.mlapath .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.mlapath .controls label{min-width:0}
+.mlapath [hidden]{display:none}
+.mlapath small{color:var(--dim)}
+.mlapath{font-size:14px;scroll-margin-top:84px}
+.mlapath .controls :is(select,input){margin:0;box-sizing:border-box;font-size:14px}</style>
+<b>MLA · 追踪单层的共享缓存</b>
+<div class="both"><div class="controls">
+<label>Prompt length<select data-len><option>8</option><option>128</option></select></label>
+<button type="button" data-mode="0">Prefill</button>
+<button type="button" data-mode="1">Decode +1</button>
+</div><div>
+<div class="unit"><b>Input → Q Projection</b><div data-shape></div></div>
+<div class="unit memory"><b>↓ Cache Write · latent + RoPE</b><div data-write></div></div>
+<div class="unit choice"><b data-kind></b><div data-read></div></div>
+<div class="out" data-result aria-live="polite"></div>
+<small>切换同一请求的两个时刻。Decode 输入首个已采样 token。字节只计单层有效 KV，不计页尾、对齐和临时量，不代表 HBM 流量或实测延迟。</small>
+</div></div>
+</section>
 {% elif kind == 'moe_pipeline_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="moe_pipeline" aria-label="生产级 MoE 五段式全链路算子流水线与双栈映射图">
   <figcaption>MoE 全链路五段式算子流水：从门控路由、对齐重排、EP 分发、Grouped GEMM 到共享专家并发与归约</figcaption>

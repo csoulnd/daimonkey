@@ -736,6 +736,26 @@
     draw();root.hidden=false;
   });
 
+  document.querySelectorAll("#mla-layout").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),set=(k,v)=>el(k).textContent=v;
+    const target=document.getElementById("mla-layout-topic");
+    if(target)target.after(root);
+    let decode=false;
+    const buttons=root.querySelectorAll("[data-mode]");
+    function draw(){
+      const l=+el("len").value,t=decode?1:l,s=decode?l+1:l;
+      buttons.forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.mode===Number(decode))));
+      set("shape","X ["+t+", 2048] → Q ["+t+", 16, 128 + 64]"+(decode?" → 内容分量 128 → 512，位置分量不变。":"，逐行按因果掩码计算。"));
+      set("write",(decode?"保留前 "+l+" 项，追加 1 项":"写入 "+l+" 项")+" → ["+s+", 512 + 64] · 每项 1152 B，共 "+(s*1.125)+" KiB。");
+      set("kind",decode?"↓ FIA v2 · Absorbed":"↓ FIA · Expanded");
+      set("read",decode?"页表定位 "+s+" 项。K 内容与 V 都取同一份 latent，64 维位置键只参与打分。":"本段 latent → K ["+l+", 16, 128] 与 V ["+l+", 16, 128]。位置键跨头共享，K 逻辑宽度 192。");
+      set("result",(decode?"加权和 [1, 16, 512] → Value 投影 → ":"每头直接输出 → ")+"["+t+", 16, 128] → O Projection → ["+t+", 2048]");
+    }
+    buttons.forEach(b=>b.onclick=()=>{decode=b.dataset.mode==="1";draw()});
+    el("len").onchange=draw;
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#norm-dispatch").forEach(root=>{
     const node=k=>root.querySelector("[data-n"+k+"]");
     const inputs=root.querySelectorAll("select");
