@@ -107,6 +107,10 @@ def render(root):
         page = re.sub(r'<!--pv-->.*?<!--/pv-->', '', page, flags=re.S)
         page = page.replace('<i></i>数据截至', '榜单快照').replace('>数据超过 48 小时', '>榜单快照超过 48 小时')
         page = page.replace('，可到首页点「全量更新」刷新', '，新闻独立更新')
+        page = page.replace('v1.8 · 手动更新', '榜单手动 · 新闻独立更新')
+        page = page.replace('title="数据截至（最后采集时间）">截至 ', 'title="历史采集库">快照 ')
+        page = page.replace('站点全部数据源、采集频率、授权与原始响应保留策略；每个数字都可回查原始响应。', '每日新闻源检查记录与历史采集库的来源状态。')
+        page = page.replace('可到首页点「全量更新」刷新', '新闻独立更新')
         methods = iter(['核心产品按 GitHub Stars 降序，无仓库的产品按下载及商店指标列后。',
                         '生态项目单列，按 GitHub Stars 优先排序。'])
         def note(m):
@@ -119,7 +123,7 @@ def render(root):
                 info = ('按 <a href="https://artificialanalysis.ai/">Artificial Analysis</a> 智能指数降序，'
                         '同系列取代表版本。编码与 Agent 分数为历史参考，缺值不计为零。')
             elif 'FP16' in info:
-                info = '按单 GPU 的 FP16 稠密峰值降序，缺值列后。系统型号按单 GPU 口径展示，不能用峰值推断服务吞吐。'
+                info = '按单 GPU 的 FP16 稠密峰值降序，缺值列后。系统型号按单 GPU 口径展示，非整机或集群吞吐。显存栏为规格值，可用容量以具体产品文档为准。'
             return f'<p class="dim board-sort-note">覆盖 {count} 项 · {info}</p>' + m[2]
         page = re.sub(r'<p class="dim board-sort-note">(.*?)</p>(.*?</tbody>)', note, page, flags=re.S)
         tags = ''

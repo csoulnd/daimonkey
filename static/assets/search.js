@@ -272,7 +272,7 @@
     if (!trimmed) {
       showEmpty("empty", "");
       setStatus("共 " + indexMeta.total + " 条可搜索内容" +
-                (indexMeta.generated_at ? " · 索引更新于 " + indexMeta.generated_at.slice(0, 10) : ""));
+                (indexMeta.generated_at ? " · 基础索引生成于 " + indexMeta.generated_at.slice(0, 10) : ""));
       return;
     }
     var found = search(trimmed);
