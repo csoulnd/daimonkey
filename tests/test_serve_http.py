@@ -351,6 +351,63 @@ class ServeHttpTests(unittest.TestCase):
 
     # ---- Cookie Secure 开关 ----
 
+    def test_workspace_boundaries(self):
+        conn = self.connect()
+        for name in ("reports", "clipboard", "knowledge", "notes"):
+            (self.dist / (name + ".html")).write_text("workspace")
+            for url in ("/"+name, "/"+name+".html"):
+                r, body = self.request(conn, url)
+                self.assertEqual(r.status, 401)
+                self.assertNotIn(b"workspace", body)
+                self.assertEqual(r.getheader("X-Robots-Tag"), "noindex")
+        for u in ("alice", "bob"):
+            d = self.dist / ("knowledge-" + u)
+            d.mkdir()
+            (d / "index.html").write_text(u)
+            (d / "asset.jpg").write_text("file-" + u)
+        with patch.object(SERVER.Handler, "_assistant_user", return_value="alice"), \
+                patch.object(SERVER.users, "get_knowledge_repo", return_value="custom"):
+            for path, expected in [("/knowledge", b"alice"), ("/knowledge.html", b"alice"),
+                                   ("/knowledge/asset.jpg", b"file-alice"), ("/reports", b"workspace")]:
+                r, body = self.request(conn, path, headers={"If-None-Match": "*"})
+                self.assertEqual((r.status, body), (200, expected))
+                self.assertEqual(r.getheader("Cache-Control"), "private, no-store")
+                self.assertEqual(r.getheader("X-Robots-Tag"), "noindex")
+            r, _ = self.request(conn, "/knowledge-bob/index.html")
+            self.assertEqual(r.status, 404)
+            r, _ = self.request(conn, "/")
+            self.assertIsNone(r.getheader("X-Robots-Tag"))
+        with patch.object(SERVER.Handler, "_assistant_user", return_value="newuser"), \
+                patch.object(SERVER.users, "get_knowledge_repo", return_value="custom"):
+            r, page = self.request(conn, "/knowledge")
+            self.assertIn(b'kb-sync-mine', page)
+            self.assertNotIn(b'>workspace<', page)
+            self.assertEqual(self.request(conn, "/knowledge/asset.jpg")[0].status, 404)
+
+    def test_workspace_script_refresh_and_head(self):
+        (self.dist / "clipboard.html").write_bytes(
+            b'<div id="asst-panel"></div><script src="/assets/assistant.js?v=old" defer></script>')
+        conn = self.connect()
+        with patch.object(SERVER.Handler, "_assistant_user", return_value="alice"):
+            r, body = self.request(conn, "/clipboard", headers={"Accept-Encoding":"gzip"})
+            self.assertIn(b'assistant.js?v=workspace-', body)
+            self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
+            head, empty = self.request(conn, "/clipboard", method="HEAD")
+            self.assertEqual(int(head.getheader("Content-Length")), len(body))
+            self.assertEqual(empty, b"")
+
+    def test_knowledge_job_owner(self):
+        conn = self.connect()
+        record = dict(owner="alice", id="demo", state="success", time="2026-12-23T10:00:00Z")
+        with patch.dict(SERVER._proc, knowledge_job=record):
+            for user, code in [(None, 401), ("bob", 404), ("alice", 200)]:
+                with patch.object(SERVER.Handler, "_assistant_user", return_value=user):
+                    r, body = self.request(conn, "/api/v1/update/status?job=demo")
+                    self.assertEqual(r.status, code)
+                    self.assertNotIn(b"alice", body)
+                    self.assertEqual(b"success" in body, code == 200)
+                    self.assertIn("no-store", r.getheader("Cache-Control"))
+
     def test_cookie_secure_toggle(self):
         conn = self.connect()
         with secure_cookies(None):

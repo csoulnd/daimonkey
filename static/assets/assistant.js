@@ -572,7 +572,36 @@
   }
 
   var listGeneration = 0;
+  function leavePrivatePage() {
+    if (/^\/(reports|notes|clipboard|knowledge)(?:[./]|$)/.test(location.pathname)) {
+      document.documentElement.hidden = true;
+      location.replace("/login");
+    }
+  }
+  // An expired clipboard session is different from temporary connectivity loss.
+  var clipStatus = $("clip-sync-state");
+  if (clipStatus) {
+    new MutationObserver(function () {
+      if (/登录/.test(clipStatus.textContent)) {
+        api("/session").then(function (res) {
+          if (res.status === 401 || (res.ok && !res.body.authed)) handleAuthExpired();
+        });
+      }
+    }).observe(clipStatus, {childList:true});
+  }
+  window.addEventListener("storage", function (e) {
+    if (state.authed && ((e.key === "authuser" && e.newValue !== state.user) ||
+        (e.key === "authed" && e.newValue !== "1"))) {
+      // 避免重写其他标签页刚登录的账号。
+      document.documentElement.hidden = true;
+      location.reload();
+    }
+  });
+  window.addEventListener("pageshow", function(e) {
+    if (e.persisted && state.authed) location.reload();
+  });
   function handleAuthExpired() {
+    leavePrivatePage();
     state.sessionId = null;
     state.archived.clear();
     state.running = false;
@@ -975,7 +1004,18 @@
     updateComposer();
     api("/session").then(function (res) {
       var body = res.body;
+      if (!res.ok && res.status !== 401) {
+        var link = $("nav-login") || $("account-box");
+        if (link) {
+          var again = el("button", "login-link", "重查登录状态");
+          again.type = "button";
+          again.onclick = function () { location.reload(); };
+          link.after(again);
+        }
+        return;
+      }
       var authed = !!(res.ok && body && body.authed);
+      if (!authed) leavePrivatePage();
       var lo = $("asst-logout");
       if (authed) {
         showUser(body.user || null);

@@ -30,7 +30,7 @@
       more.disabled = true;
       fetch("/api/v1/knowledge/search?" + request, { signal: controller.signal, cache: "no-store" })
         .then(function (r) {
-          if (!r.ok) throw new Error("search unavailable");
+          if (!r.ok) throw {status:r.status};
           return r.json();
         }).then(function (data) {
           if (current !== generation) return;
@@ -73,7 +73,18 @@
         }).catch(function (error) {
           if (error.name === "AbortError" || current !== generation) return;
           more.disabled = false;
-          state.textContent = "搜索暂时不可用，请重试；可继续通过左侧目录浏览。";
+          more.hidden = true;
+          if (error.status === 401 || error.status === 403) {
+            results.replaceChildren();
+            state.textContent = "登录已失效，请重新登录。";
+            return;
+          }
+          state.textContent = "本次搜索失败，已保留上次结果。";
+          var retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = "重试搜索";
+          retry.onclick = function () { search(append); };
+          state.append(" ", retry);
         });
     }
     var timer;
@@ -158,54 +169,114 @@
   });
 })();
 
-/* ---- 我的知识库配置(P2):加载/保存仓库地址 + 触发同步 ---- */
+/* 手动同步只跟踪当前用户本次提交的任务。 */
 (function () {
   "use strict";
-  function $(id) { return document.getElementById(id); }
-  var box = $("kb-config");
-  if (!box) return;
-  fetch("/api/v1/assistant/session", { credentials: "same-origin" })
-    .then(function (r) { return r.json(); })
-    .then(function (s) {
-      if (!s || !s.authed) return;
-      box.hidden = false;
-      return fetch("/api/v1/assistant/knowledge-repo", { credentials: "same-origin" });
-    })
-    .then(function (r) { if (!r) return; return r.json(); })
-    .then(function (d) {
-      if (!d) return;
-      if (d.repo) $("kb-repo-input").value = d.repo;
-    }).catch(function () { /* 忽略 */ });
-  $("kb-repo-save").addEventListener("click", function () {
-    var msg = $("kb-config-msg");
-    msg.textContent = "保存中…";
-    fetch("/api/v1/assistant/knowledge-repo", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo: $("kb-repo-input").value.trim() })
-    }).then(function (r) { return r.json(); })
-      .then(function (d) { msg.textContent = d.ok ? (d.note || "已保存") : (d.error || "保存失败"); })
-      .catch(function () { msg.textContent = "网络错误"; });
-  });
-  $("kb-sync-mine").addEventListener("click", function () {
-    var msg = $("kb-config-msg");
-    msg.textContent = "同步已启动,完成后刷新页面…";
-    fetch("/api/v1/update/knowledge", { method: "POST", credentials: "same-origin" })
-      .then(function (r) {
-        if (r.status === 401) { msg.textContent = "请先登录"; return; }
-        var tick = 0;
-        var timer = setInterval(function () {
-          if (++tick > 120) { clearInterval(timer); msg.textContent = "同步耗时异常,请查看日志"; return; }
-          fetch("/api/v1/update/status", { cache: "no-store" })
-            .then(function (r2) { return r2.json(); })
-            .then(function (st) {
-              if (st.state === "running") return;
-              clearInterval(timer);
-              msg.textContent = st.state === "success" ? "同步完成,刷新中…" : ("同步失败:" + (st.error || st.state));
-              if (st.state === "success") setTimeout(function () { location.reload(); }, 800);
-            });
-        }, 3000);
-      })
-      .catch(function () { msg.textContent = "网络错误"; });
-  });
+  var $ = id => document.getElementById(id);
+  var box = $("kb-config"), top = $("btn-kb-update");
+  if (!box && !top) return;
+  var msg = $("kb-config-msg");
+  if (!msg) {
+    msg = document.createElement("p");
+    msg.className = "dim";
+    document.querySelector("main").prepend(msg);
+  }
+  msg.setAttribute("role","status");
+  var field = $("kb-repo-input"), save = $("kb-repo-save"), mine = $("kb-sync-mine");
+  var busy = false, ready = !field, saved;
+  var repo = "/api/v1/assistant/knowledge-repo";
+  function controls() {
+    [save, mine, top, field].forEach(el => { if (el) el.disabled = busy || !ready; });
+  }
+  function retry(label, fn) {
+    var b = document.createElement("button");
+    b.type="button"; b.textContent=label; b.onclick=fn;
+    msg.append(" ",b);
+  }
+  async function request(url, opts) {
+    var controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
+    try {
+      var r=await fetch(url,{cache:"no-store",credentials:"same-origin",signal:controller.signal,...opts});
+      if(!r.ok) throw {status:r.status};
+      return await r.json();
+    } finally { clearTimeout(timer); }
+  }
+  function problem(e, text) {
+    if(e.status===401 || e.status===403) {
+      ready=false;
+      msg.textContent="登录已失效。";
+      var a=document.createElement("a");a.href="/login";a.textContent="重新登录";msg.append(a);
+      return true;
+    }
+    msg.textContent=text;
+    return false;
+  }
+  async function config() {
+    box.hidden=false;
+    // Page access is gated server-side. Keep inputs disabled until this account's GET succeeds.
+    box.classList.remove("auth-only");
+    controls();msg.textContent="正在读取配置…";
+    try {
+      var d=await request(repo);
+      if(!Object.hasOwn(d,"repo")) throw Error();
+      saved=field.value=d.repo || "";ready=true;
+      msg.textContent=saved?"已配置个人仓库。":"当前使用默认共享库。同步会触发整站构建，可能调用摘要服务。";
+    } catch(e) {
+      if(!problem(e,"未读取到仓库配置，已暂停保存。"))retry("重新读取",config);
+    } finally {controls();}
+  }
+  if(field){
+    field.setAttribute("aria-label","个人知识库仓库地址");
+    field.style.minWidth="0";
+    field.style.maxWidth="100%";
+    if (field.parentElement.classList.contains("kb-config-row")) field.parentElement.style.flexWrap="wrap";
+    config();
+    save.onclick=async function(){
+      if(!ready||busy)return;
+      busy=true;controls();msg.textContent="保存中…";
+      try{
+        var d=await request(repo,{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({repo:field.value.trim()})});
+        if(!d.ok)throw Error();
+        saved=field.value=d.repo||"";
+        msg.textContent=saved?"地址已保存，页面在同步成功后更新。":"已切换到默认共享库。";
+        if(!saved)retry("重新打开",()=>location.replace("/knowledge"));
+      }catch(e){problem(e,e.status===400?"请核对 GitHub 仓库地址。":"未能确认保存结果，请核对配置。");}
+      finally{busy=false;controls();}
+    };
+  }
+  async function poll(id, remaining) {
+    busy=true;controls();
+    try{
+      var d=await request("/api/v1/update/status?job="+encodeURIComponent(id));
+      if(d.id!==id)throw Error();
+      if(d.state==="running"){
+        if(remaining>0){msg.textContent="同步中…";setTimeout(()=>poll(id,remaining-1),3000);return;}
+        throw Error();
+      }
+      if(!["success","failed"].includes(d.state))throw Error();
+      msg.textContent=(d.state==="success"?"同步完成，正在重新打开。":"同步失败，请检查仓库地址后手动重试。")+
+        (d.time?" · "+d.time.replace("T"," ").replace("Z"," UTC"):"");
+      if(d.state==="success"){setTimeout(()=>location.reload(),900);return;}
+    }catch(e){
+      if(!problem(e,e.status===404?"已无法确认该任务，请重新打开知识库核实。":"未能确认进度，任务可能仍在运行。")&&e.status!==404)
+        retry("重查进度",()=>poll(id,120));
+    }
+    busy=false;controls();
+  }
+  async function sync(event){
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!ready||busy)return;
+    if(field && field.value.trim()!==saved){msg.textContent="地址改动尚未保存。";return;}
+    busy=true;controls();msg.textContent="正在请求同步…";
+    try{
+      var d=await request("/api/v1/update/knowledge",{method:"POST"});
+      if(!d.job||d.kind!=="knowledge")throw Error();
+      await poll(d.job,120);
+    }catch(e){
+      problem(e,e.status===409?"已有任务进行中，本次未启动。":"未能确认启动结果，请稍后核实。");
+      busy=false;controls();
+    }
+  }
+  [mine,top].forEach(b=>{if(b)b.addEventListener("click",sync,true);});
 })();

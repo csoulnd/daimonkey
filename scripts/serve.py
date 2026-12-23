@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from contextlib import closing
 import hashlib
 import gzip
@@ -174,6 +175,18 @@ UPDATE_HARD_TIMEOUT_S = 25 * 60
 
 
 def _update_watchdog(proc, kind: str) -> None:
+    try:
+        _watch_process(proc, kind)
+    finally:
+        if kind == "knowledge":
+            with _lock:
+                if _proc.get("running") is proc and _proc.get("knowledge_job"):
+                    _proc["knowledge_job"].update(
+                        state="success" if proc.returncode == 0 else "failed",
+                        time=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+
+
+def _watch_process(proc, kind: str) -> None:
     """更新子进程看门狗:超时杀进程组;退出后若状态仍卡 running 则落 failed。"""
     import subprocess as _sp
     import json as _json
@@ -214,7 +227,9 @@ def status_payload() -> dict:
         return {"state": "running", "kind": kind, "note": note}
     if STATUS_FILE.exists():
         try:
-            return json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            data = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            # Public status never includes sync logs, paths or provider diagnostics.
+            return {k: data[k] for k in ("state", "time", "mode", "kind") if k in data}
         except Exception:
             pass
     return {"state": "never", "note": "尚未执行过更新"}
@@ -296,6 +311,8 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
     def log_message(self, fmt, *args):  # 精简日志
+        if urlparse(getattr(self, "path", "")).path.startswith(("/knowledge", "/notes", "/reports", "/clipboard", "/api/v1/knowledge", "/api/v1/assistant", "/api/v1/clipboard", "/api/v1/update/status")):
+            return  # Do not log private query strings, filenames or session IDs.
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
     def version_string(self) -> str:
@@ -385,7 +402,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- helpers ----
     def _html_security_headers(self) -> None:
         """HTML 响应统一安全头(CSP 仍由 _file 按页面单独发送)。"""
-        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Referrer-Policy", "no-referrer" if getattr(self, "_noindex", False) else "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy",
                          "geolocation=(), microphone=(), camera=()")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
@@ -463,6 +480,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Vary", "Accept-Encoding")
+        self.send_header("X-Robots-Tag", "noindex")
         self.send_header("X-Content-Type-Options", "nosniff")
         for name, value in extra_headers or []:
             self.send_header(name, value)
@@ -526,21 +544,56 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def _file(self, path: str) -> None:
+        # Resolve the namespace just once, before extension and compression variants.
         rel = unquote(path).lstrip("/") or "index.html"
-        if rel.endswith("/"):
-            rel += "index.html"
-        f = (DIST / rel).resolve()
-        if not f.is_relative_to(DIST.resolve()):
+        if ".." in Path(rel).parts or "\x00" in rel:
             self._json({"error": "forbidden"}, 403)
             return
+        parts = Path(rel).parts
+        first = parts[0] if parts else ""
+        section = first.split(".", 1)[0]
+        if first.startswith(("knowledge-", "workspace-pending.")):
+            self._json({"error": "not found"}, 404)
+            return
+        private = section in ("notes", "reports", "knowledge", "clipboard")
+        if private:
+            self._noindex = True
+            user = self._assistant_user()
+            if not user:
+                self._login_denied("/" + rel)
+                return
+            if section == "knowledge" and users.get_knowledge_repo(user):
+                if not users.valid_username(user):
+                    self._json({"error": "forbidden"}, 403)
+                    return
+                folder = "knowledge-" + user
+                if not (DIST / folder / "index.html").is_file():
+                    if len(parts) > 1:
+                        self._not_found(path)
+                        return
+                    self._private_html(ROOT / "templates/workspace-pending.html")
+                    return
+                rel = str(Path(folder, *parts[1:])) if len(parts) > 1 else folder + "/index.html"
+                if len(parts) > 1 and path.endswith("/"):
+                    rel += "/"
+        if rel.endswith("/"):
+            rel += "index.html"
+        f = DIST / rel
         if not f.is_file() and "." not in f.name:
-            f = DIST / (rel + ".html")   # 无扩展名路径回退 .html（如 /rankings/unified）
+            f = DIST / (rel + ".html")
+        # A static build only serves ordinary files, never symlink targets.
+        if f.resolve() != DIST.resolve() / f.relative_to(DIST):
+            self._json({"error": "forbidden"}, 403)
+            return
         if not f.is_file():
-            self._not_found(path)   # 页面请求优先回 dist/404.html,/api/* 保持 JSON
+            self._not_found(path)
             return
         ext = f.suffix.lower()
+        if private and ext == ".html":
+            self._private_html(f)
+            return
         compressed_file = f.with_name(f.name + ".gz")
-        compressed = (self._gzip_accepted() and compressed_file.is_file()
+        compressed = (self._gzip_accepted() and not compressed_file.is_symlink() and compressed_file.is_file()
                       and compressed_file.stat().st_mtime_ns >= f.stat().st_mtime_ns)
         representation = compressed_file if compressed else f
         stat = representation.stat()
@@ -549,11 +602,13 @@ class Handler(BaseHTTPRequestHandler):
         versioned = path.startswith("/assets/") and ("v" in query or f.name == "mermaid-11.12.0.min.js")
         cache = "public, max-age=31536000, immutable" if versioned else (
             "no-cache" if ext in (".html", ".json") else "public, max-age=3600")
+        if private:
+            cache = "private, no-store"
         candidates = [v.strip() for v in self.headers.get("If-None-Match", "").split(",")]
-        not_modified = etag in candidates or "*" in candidates
+        not_modified = not private and (etag in candidates or "*" in candidates)
         self.send_response(304 if not_modified else 200)
         self.send_header("Cache-Control", cache)
-        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Vary", "Cookie, Accept-Encoding" if private else "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
         if ext == ".html":
             self._html_security_headers()
@@ -566,8 +621,9 @@ class Handler(BaseHTTPRequestHandler):
                              " frame-ancestors 'self'; object-src 'none'")
         if getattr(self, "_noindex", False):
             self.send_header("X-Robots-Tag", "noindex")
-        self.send_header("ETag", etag)
-        self.send_header("Last-Modified", formatdate(f.stat().st_mtime, usegmt=True))
+        if not private:
+            self.send_header("ETag", etag)
+            self.send_header("Last-Modified", formatdate(f.stat().st_mtime, usegmt=True))
         if not_modified:
             # 304 不得有 body;Content-Length 取 200 时的大小(RFC 7230 §3.3.2 允许),
             # 给 keep-alive 客户端明确的帧边界,不必靠猜。
@@ -584,8 +640,30 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass  # Browser cancelled a superseded request.
 
+    def _private_html(self, f: Path) -> None:
+        # Only the ordinary authenticated response is adapted. No private rebuild.
+        body = f.read_bytes()
+        if b'id="asst-panel"' in body or f.name == "workspace-pending.html":
+            body = re.sub(rb'(<script src="/assets/(?:knowledge|assistant)\.js)(?:\?v=[^"]*)?"',
+                          rb'\1?v=workspace-20261223a"', body)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Vary", "Cookie")
+        self.send_header("X-Robots-Tag", "noindex")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self._html_security_headers()
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:;"
+                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';"
+                         " frame-ancestors 'self'; object-src 'none'")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
     # ---- HTTP methods ----
     def do_GET(self) -> None:
+        self._noindex = False
         try:
             if not self._admit():
                 return
@@ -601,7 +679,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._redirect(target)
                 return
             if path == "/api/v1/knowledge/search":
-                if not self._assistant_user():
+                user = self._assistant_user()
+                if not user:
                     self._json({"error": "知识库内容登录后可见"}, 401)
                     return
                 params = parse_qs(urlparse(self.path).query)
@@ -611,33 +690,29 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     self._json({"error": "invalid pagination"}, 400)
                     return
-                user = self._assistant_user() or ""
                 kb_file_user = user if users.get_knowledge_repo(user) else ""
                 self._json(kbsearch.search(params.get("q", [""])[0],
                     params.get("group", [""])[0], params.get("path", [""])[0],
                     offset, limit, user=kb_file_user))
                 return
             if path == "/api/v1/update/status":
+                params = parse_qs(urlparse(self.path).query)
+                if "job" in params:
+                    user = self._assistant_user()
+                    with _lock:
+                        job = dict(_proc.get("knowledge_job") or {})
+                    if not user:
+                        self._json({"error": "未登录"}, 401)
+                    elif job.get("owner") != user or job.get("id") != params["job"][0]:
+                        self._json({"error": "本次同步状态不可用"}, 404)
+                    else:
+                        self._json({k: job[k] for k in ("state", "time", "id")})
+                    return
                 self._json(status_payload())
                 return
             if path in ("/api/v1/update", "/api/v1/update/news",
                         "/api/v1/update/knowledge"):
                 self._json({"error": "use POST to trigger update"}, 405)
-                return
-            if any(path == p or path.startswith(p + "/")
-                   for p in ("/notes", "/reports", "/knowledge", "/clipboard")):
-                # 讲稿/报告厅/知识库/剪贴板:仅登录账号可见(响应带 noindex)
-                user = self._assistant_user()
-                if not user:
-                    self._login_denied(path)
-                    return
-                if path == "/knowledge" or path.startswith("/knowledge/"):
-                    # 用户隔离:自配仓库且有独立构建时,改读该用户的页面
-                    if (users.get_knowledge_repo(user)
-                            and (DIST / f"knowledge-{user}" / "index.html").is_file()):
-                        path = path.replace("/knowledge", f"/knowledge-{user}", 1)
-                self._noindex = True
-                self._file(path)
                 return
             if self._assistant_get(path):
                 return
@@ -648,7 +723,7 @@ class Handler(BaseHTTPRequestHandler):
             pass  # 客户端已断开
         except Exception as e:  # 外层兜底:任何异常都返回 500,不让连接裸崩
             try:
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
             except Exception:
                 pass
         finally:
@@ -715,7 +790,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._json({"error": "not found"}, 404)
         except Exception as e:
-            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
         return True
 
     # ---- 云剪贴板（工作台：两设备间文本同步 + 小云盘，见 skills/workspace） ----
@@ -754,7 +829,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._json({"error": "not found"}, 404)
         except Exception as e:
-            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
         return True
 
     def _send_clipboard_file(self, item: dict) -> None:
@@ -812,7 +887,7 @@ class Handler(BaseHTTPRequestHandler):
         except clipboard.ClipboardError as e:
             self._json({"error": str(e)}, 400)
         except Exception as e:
-            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
         return True
 
     def _clipboard_upload(self, user: str) -> None:
@@ -883,14 +958,20 @@ class Handler(BaseHTTPRequestHandler):
                         cwd=str(ROOT), stdout=log_fh, stderr=subprocess.STDOUT)
                 _proc["running"] = proc
                 _proc["kind"] = kind
+                response = {"state": "running", "kind": kind}
+                if kind == "knowledge":
+                    job = {"id": secrets.token_hex(12), "owner": user, "state": "running",
+                           "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                    _proc["knowledge_job"] = job
+                    response["job"] = job["id"]
                 threading.Thread(target=_update_watchdog, args=(proc, kind),
                                  daemon=True).start()
-            self._json({"state": "running", "kind": kind, "log": str(log)}, 202)
+            self._json(response, 202)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
             try:
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
             except Exception:
                 pass
         finally:
@@ -955,6 +1036,8 @@ class Handler(BaseHTTPRequestHandler):
                         "repo": users.get_knowledge_repo(user_repo),
                         "note": "已保存;点击「同步我的知识库」生成页面"})
 
+            return
+
         if rest == "logout":
             cookie = f"{ASSISTANT_COOKIE}=; Path=/; Max-Age=0;"
             cookie += " HttpOnly; SameSite=Strict"
@@ -1011,7 +1094,7 @@ class Handler(BaseHTTPRequestHandler):
         except assistant.AssistantError as e:
             self._json({"error": str(e)}, 400)
         except Exception as e:
-            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
 
     def do_DELETE(self) -> None:
         try:
@@ -1050,12 +1133,12 @@ class Handler(BaseHTTPRequestHandler):
                 ok = assistant.delete_session(int(sid), owner=user)
                 self._json({"ok": bool(ok)}, 200 if ok else 404)
             except Exception as e:
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
             try:
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                self._json({"error": "请求暂时无法完成，请稍后重试"}, 500)
             except Exception:
                 pass
         finally:
