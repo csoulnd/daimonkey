@@ -501,7 +501,8 @@ news:
     product: 产品与落地
     safety: 安全与治理
     research: 研究与论文
-  keyword_rules:             # 顺序即优先级：先匹配先得
+    other: 其他
+  keyword_rules:             # 结合实体、标题和摘要评分，可跨频道
     coding:
       [claude code, claude-code, codex, cursor, copilot, devin, windsurf,
        cline, aider, opencode, openhands, kilo code, goose, swe agent,
@@ -528,7 +529,7 @@ news:
     research:
       [arxiv, 论文, paper, benchmark, swe-bench, agentbench, gaia, tau-bench,
        evaluation, 评测, survey, 综述, 研究者, 突破, researchers]
-    product:                  # 兜底类：也配少量词，未命中任何规则时落到 feed 默认分类
+    product:                  # 产品信号不足时归其他
       [融资, funding, 收购, acquisition, 估值, valuation, 发布会, 定价, pricing,
        enterprise, 企业级, 落地, 上线, generally available, partnership, 合作]
   feeds:

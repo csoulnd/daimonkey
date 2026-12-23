@@ -317,7 +317,10 @@ def match_products(text_lower: str, matcher: list, limit: int = 6) -> list[dict]
 
 def week_key(iso: str) -> str:
     dt = datetime.fromisoformat((iso or "").replace("Z", "+00:00"))
-    year, week, _ = dt.isocalendar()
+    from zoneinfo import ZoneInfo
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    year, week, _ = dt.astimezone(ZoneInfo("Asia/Shanghai")).isocalendar()
     return f"{year}-W{week:02d}"
 
 

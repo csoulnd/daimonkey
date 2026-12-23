@@ -48,8 +48,13 @@ def channel_answer(key, query):
     label, board, metric = CHANNELS[key]
     if re.search("周报|每周", query):
         src = (PUBLIC / "dir" / key / "digest.html").read_text()
-        weeks = re.findall(r'/digest/(\d{4}-W\d\d)\.html', src)
-        return f"{label}周报 · 最近可查 {max(weeks) if weeks else '暂无日期'}\n/dir/{key}/digest"
+        stamp = re.search(r'class="ai-summary-foot dim">\s*(\d{4}-W\d\d)（(\d\d-\d\d~\d\d-\d\d)）', src)
+        phase = re.search(r'class="ai-summary-body">\s*(进行中|已结束)', src)
+        if not (stamp and phase):
+            return f"{label}周报 · 暂无可核对的最新状态\n/dir/{key}/digest"
+        week, span = stamp.groups()
+        return (f"{label}周报 · {week} · {span}（北京时间）· {phase[1]}，仅覆盖已收录事件"
+                f"\n/dir/{key}/digest/{week}.html")
     if re.search("新闻|资讯|动态|消息", query):
         src = (PUBLIC / "dir" / key / "news.html").read_text()
         items = []
@@ -67,7 +72,7 @@ def channel_answer(key, query):
 
 def answer(question, page=""):
     if DENY.search(question) or (page and not re.fullmatch(
-            r"/(?:learn(?:/inference/[a-z0-9-]+)?|dir/(?:nv|harness|fm)(?:/news|/digest)?)?/?", page)):
+            r"/(?:learn(?:/inference/[a-z0-9-]+)?|dir/(?:nv|harness|fm)(?:/news|/digest(?:/\d{4}-W\d\d(?:\.html)?)?)?)?/?", page)):
         return REFUSAL
     if len(question) > 8000:
         return UNKNOWN
@@ -91,6 +96,8 @@ def answer(question, page=""):
                 if label in question or page.startswith("/dir/" + key) and not any(
                         c[0] in question for c in CHANNELS.values()):
                     return channel_answer(key, question)
+            if re.search("周报|每周",question):
+                return "\n\n".join(channel_answer(k,question) for k in CHANNELS)
             return "请选择要查看的频道，或直接问「模型榜单」「智能体周报」「硬件新闻」。\n/dir/harness\n/dir/fm\n/dir/nv"
         index = PUBLIC / "assets/search-index.json"
         docs = lessons(index, index.stat().st_mtime_ns)

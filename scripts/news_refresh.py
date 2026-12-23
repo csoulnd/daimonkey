@@ -10,6 +10,7 @@ import datetime as dt
 import fcntl
 import gzip
 import hashlib
+from html import escape
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,7 @@ from collector.sources.news_rss import NewsRssSource
 DIST = config.DIST_DIR
 STATE = config.DATA_DIR / 'public-news'
 INDEX = 'assets/search-index.json'
-PUBLIC = re.compile(r'(?:assets/search-index\.json|dir/(?:nv|harness|fm)/(?:news|digest(?:/\d{4}-W\d\d)?)\.html)(?:\.gz)?')
+PUBLIC = re.compile(r'(?:assets/search-index\.json|dir/(?:nv|harness|fm)\.html|dir/(?:nv|harness|fm)/(?:news|digest(?:/\d{4}-W\d\d)?)\.html)(?:\.gz)?')
 HOSTS = {'openai.com', 'techcrunch.com', 'www.theverge.com', 'www.technologyreview.com',
          'www.marktechpost.com', 'simonwillison.net', 'www.latent.space', 'export.arxiv.org',
          'www.qbitai.com', 'www.infoq.cn', 'hn.algolia.com'}
@@ -151,7 +152,9 @@ def env_for_news():
                           '{{ (n.published_at or n.fetched_at)[:10] }}{% if not n.published_at %} 收录{% endif %}')
         src = src.replace(' · 每条带来源与站内名次', ' · 同一事件合并')
         src = src.replace('新闻截至 {{ news_meta.last_fetched_at | dt if news_meta.last_fetched_at else \'暂无\' }}',
-                          '{{ quality }}')
+                          """{{ quality }} · <a href="/dir/news-status.html">检查记录</a>""")
+        src = src.replace('按新闻分类查看原文和来源，缺少发布时间时按收录时间归周。','按新闻分类查看原文和来源。日期显示 UTC，按北京时间归周。缺少发布时间时按收录时间归周。')
+        src = src.replace('马猴说', '来源速览')
         src = src.replace('AI 生成 · 人工可复核修改', '按来源归档 · 同一事件合并')
         src = src.replace('生成于 {{ direction_digest.created_at | dt }}', '汇总于 {{ direction_digest.created_at | dt }}')
         src = src.replace('本周总结待更新', '本周暂无匹配新闻')
@@ -229,7 +232,7 @@ def render(out, rows, batch, index):
         when = max(n['fetched_at'] for n in events)
         pub = max((n['published_at'] for n in events if n['published_at']), default='暂无')
         result[key] = dict(latest=pub, events=len(events), weeks=len(weeks))
-        quality = f'最近检查 {sitegen.fmt_dt(checked)} · 最新原文 {pub[:10]}'
+        quality = f'发布批次检查 {sitegen.fmt_dt(checked)} · 最新原文 {pub[:10]}'
         feed_names = {f['key']:f['name'] for f in reg['news']['feeds']}
         if batch["failed"]:
             quality += ' · 未完全成功：' + '、'.join(feed_names.get(f, f) for f in batch['failed'])
@@ -244,7 +247,25 @@ def render(out, rows, batch, index):
              **sitegen.direction_page_context(d, 'news'))
         w = max(by_week)
         items = by_week[w]
-        summary = f'{archive[w]["state"]} · {len(items)} 个事件，{len({a["source_key"] for n in items for a in n["sources"]})} 个来源。按时间选读：' + ' / '.join(n['title'][:72] for n in items[:3])
+        summary = f'{archive[w]["state"]} · {len(items)} 个事件，{len({a["source_key"] for n in items for a in n["sources"]})} 个来源。按时间选读：' + ' / '.join(n['title'][:72].replace('**','') for n in items[:3])
+        # Keep the ranking snapshot, scores and date intact. Only regenerate
+        # its dated editorial excerpt and the issue list, using plain text.
+        board = DIST / (prefix + '.html')
+        if board.is_file():
+            layout = board.read_text()
+            teaser = (f'<section class="ai-summary weekly-points" aria-label="周报选读">'
+                      f'<div class="ai-summary-head"><span class="ai-badge">周报选读</span>'
+                      f'<span class="ai-tag">{w}</span></div>'
+                      f'<p class="ai-summary-body">{escape(summary.replace("**", ""))}</p>'
+                      f'<div class="ai-summary-foot dim"><a href="/{prefix}/digest/{w}.html">查看原文与来源 →</a>'
+                      f' · 汇总于 {escape(sitegen.fmt_dt(checked))}</div></section>')
+            layout = re.sub(r'<section class="ai-summary weekly-points".*?</section>', lambda _:teaser,layout,flags=re.S)
+            chips = ''.join(f'<a class="chip" style="padding:var(--sp-2)" href="/{prefix}/digest/{x["week"]}.html">'
+                            f'{x["week"]} · {x["start"][5:]} 至 {x["end"][5:]}</a> ' for x in weeks)
+            layout = re.sub(r'(<details [^>]*id="board-weeks".*?<summary>[^<]+?周报 · )\d+( 期</summary>.*?<div class="digest-list">).*?</div>',
+                            lambda m:m[1]+str(len(weeks))+m[2]+chips+'</div>',layout,flags=re.S)
+            layout = layout.replace('数据超过 48 小时未更新（','榜单快照超过 48 小时未更新（').replace('），可到首页点「全量更新」刷新','），新闻独立更新')
+            atomic(out/(prefix+'.html'),layout.encode())
         page('direction_digest', 'digest',
              direction_digest=dict(week=w, summary=summary, current=w==current,
                                    week_start=archive[w]['start'], week_end=archive[w]['end'], created_at=checked),
@@ -299,7 +320,7 @@ def stage(work, batch):
             continue
         key = p.relative_to(out).as_posix()
         data = p.read_bytes()
-        if key.endswith('.html') and (b'</html>' not in data or b'href="/raw/' in data):
+        if key.endswith('.html') and (b'</html>' not in data or ('/digest' in key or '/news' in key) and b'href="/raw/' in data):
             raise ValueError('invalid template output')
         for suffix, content in [('', data), ('.gz', gzip.compress(data, mtime=0))]:
             name = key+suffix
@@ -313,13 +334,39 @@ def stage(work, batch):
             states[name] = [digest(old), digest(content)]
     if previous is not None:
         atomic(work/'old.json', previous)
-    candidate = encode(dict(checked=batch['checked'], rows=rows))
+    candidate = encode(dict(checked=batch['checked'], rows=rows, failed=batch['failed'], checks=batch['checks']))
     atomic(work/'new.json', candidate)
     manifest = dict(paths=states, state=[digest(previous), digest(candidate)],
                     checked=batch['checked'], failed=batch['failed'], checks=batch['checks'],
                     accepted=len(incoming), skipped=len(batch['rows'])-len(incoming), channels=result)
     atomic(work/'manifest.json', encode(manifest))
     return {k:v for k,v in manifest.items() if k not in ('paths','state')}
+
+
+def record_check(batch, state, added=None):
+    previous = json.loads(read(STATE/'last-check.json') or b'{}')
+    published = json.loads(read(STATE/'published.json') or b'{}')
+    record = dict(checked=batch['checked'], result=state, failed=batch['failed'],
+                  checks=batch['checks'], added=added,
+                  last_success=previous.get('last_success',{}))
+    codes = []
+    for host, statuses in sorted(batch['checks'].items()):
+        if any(code==200 or code==304 for code in statuses):
+            record['last_success'][host] = batch['checked']
+        recent = record['last_success'].get(host, '暂无')
+        codes.append(f"<li>{escape(host)} · HTTP {escape(', '.join(map(str,statuses)))}<br>最近成功响应 {escape(recent)}</li>")
+    label = {'unchanged':'无新增，沿用上次发布','partial_unchanged':'部分失败，无新增',
+             'failed':'检查失败，保留上次发布','not_modified':'未修改，沿用上次发布',
+             'partial':'已发布，部分来源未成功','success':'已发布','rollback':'已回滚'}[state]
+    status = ('<!doctype html><html lang="zh"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+              '<title>新闻源检查记录</title><main style="max-width:48rem;margin:auto;font:16px/1.65 system-ui;padding:1em;overflow-wrap:anywhere">'
+              '<a href="/">首页</a> · <a href="/dir/harness/news">智能体</a> · <a href="/dir/fm/news">模型</a> · <a href="/dir/nv/news">硬件</a>'
+              f'<h1>新闻源检查记录</h1><strong>{label}</strong><p>最近检查 {escape(batch["checked"])}<br>'
+              f'已发布批次的采集时间 {escape(published.get("checked","暂无"))}</p>'
+              '<p>时间均为 UTC。200 只表示请求返回成功，304 表示未修改，0 表示连接异常。榜单使用独立快照。</p>'
+              '<ul>'+''.join(codes)+'</ul></main></html>')
+    atomic(STATE/'last-check.json',encode(record))
+    atomic(DIST/'dir/news-status.html',status.encode())
 
 
 def deploy(work, undo=False):
@@ -353,11 +400,24 @@ def deploy(work, undo=False):
         raise
 
 
-def main():
+def restore_public_news():
+    # Explicit manual legacy rebuilds must not roll back the independent edition.
+    if not (STATE/'published.json').is_file():
+        return
+    with (STATE/'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        batch = json.loads((STATE/'published.json').read_bytes())
+        with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+            work = Path(tmp)
+            stage(work, batch)
+            deploy(work)
+
+
+def main(action=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['daily', 'stage', 'publish', 'rollback'])
     parser.add_argument('run', nargs='?')
-    args = parser.parse_args()
+    args = parser.parse_args([action] if action else None)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE/'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -365,6 +425,8 @@ def main():
             if not re.fullmatch(r'edition-[a-z0-9_]{8}', args.run or ''):
                 raise ValueError('invalid edition')
             deploy(STATE/args.run, args.action == 'rollback')
+            batch = json.loads((STATE/args.run/'incoming.json').read_bytes())
+            record_check(batch, 'rollback' if args.action=='rollback' else ('partial' if batch['failed'] else 'success'))
             print(args.action, args.run)
             return
         if args.action == 'daily':
@@ -380,16 +442,33 @@ def main():
             atomic(work/'incoming.json', encode(batch))
             if args.action == 'daily':
                 print('feed status', encode(batch['checks']).decode(), flush=True)
+            if args.action == 'daily':
+                previous = json.loads(read(STATE/'published.json') or b'{}')
+                old = {news.url_hash(n['url']) for n in previous.get('rows', [])}
+                if previous and all(code==304 for codes in batch['checks'].values() for code in codes) and batch['checks']:
+                    record_check(batch, 'not_modified')
+                    return batch
+                valid = clean(batch)
+                added = sum(news.url_hash(n['url']) not in old for n in valid)
+                def sources(rows):
+                    return {(news.url_hash(n['url']),s['source_key']) for n in rows for s in [n,*n.get('sources',[])]}
+                if previous and not added and not (sources(valid)-sources(previous['rows'])) and news.week_key(previous['checked'])==news.week_key(batch['checked']):
+                    record_check(batch, 'partial_unchanged' if batch['failed'] else 'unchanged')
+                    print("no new public items; retaining previous publication")
+                    return batch
             stats = stage(work, batch)
             print(encode(stats).decode(), flush=True)
             if args.action == 'daily':
                 deploy(work)
+                record_check(batch, 'partial' if stats['failed'] else 'success',added)
                 print('published', work.name)
                 if stats['failed']:
                     print('partial', stats['failed'])
+                return stats
         except Exception as exc:
+            record_check(locals().get('batch',dict(checked=config.now_iso(),checks={},failed=['transport'])), 'failed')
             print('failed', type(exc).__name__, 'check edition', work.name)
-            raise SystemExit(1)
+            raise RuntimeError('news edition failed') from None
 
 
 if __name__ == '__main__':

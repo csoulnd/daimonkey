@@ -60,6 +60,28 @@ class TestPublicNews(unittest.TestCase):
         self.assertEqual(m['channels']['nv']['events'],1)
         self.assertEqual((self.work/'new'/n.INDEX).read_bytes(),(self.root/'again/new'/n.INDEX).read_bytes())
 
+    def test_local_week(self):
+        self.assertEqual(n.news.week_key("2026-12-23T09:13:12Z"),"2026-W52")
+        self.assertEqual(n.news.week_key("2026-12-27T16:00:00Z"),"2026-W53")
+        self.assertEqual(n.news.week_range("2026-W53"),("2026-12-28","2027-01-03"))
+        self.assertEqual(n.news.week_key("2027-01-03T15:59:59Z"),"2026-W53")
+        self.assertEqual(n.news.week_key("2027-01-03T16:00:00Z"),"2027-W01")
+
+    def test_keep_last_publication(self):
+        n.stage(self.work,self.batch)
+        n.deploy(self.work)
+        old = (n.STATE/'published.json').read_bytes()
+        for status,rows,outcome in [(200,self.batch['rows'],'unchanged'),(304,[],'not_modified'),(503,[],'failed')]:
+            nxt = dict(self.batch,checked="2026-12-23T12:00:00Z",checks={"x":[status]},rows=rows)
+            with patch.object(n,'collect',return_value=nxt),patch.object(n,'deploy',side_effect=AssertionError):
+                if status==503:
+                    with self.assertRaises(RuntimeError):
+                        n.main("daily")
+                else:
+                    n.main("daily")
+            self.assertEqual(json.loads((n.STATE/'last-check.json').read_bytes())['result'],outcome)
+            self.assertEqual((n.STATE/'published.json').read_bytes(),old)
+
     def test_daily_transport_without_network(self):
         # An enabled feed cannot redirect to another host. No retries or site database.
         def fake_fetch(client, url):

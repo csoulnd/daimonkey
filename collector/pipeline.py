@@ -163,6 +163,8 @@ def run_build() -> list[str]:
         ai_notes.append(f"[ai] 摘要步骤异常（已跳过）: {e}")
     export.export_all()
     sitegen.build()
+    from scripts.news_refresh import restore_public_news
+    restore_public_news()
     return ai_notes
 
 
@@ -172,8 +174,22 @@ def run_update() -> dict:
 
 
 def run_news_update() -> dict:
-    """仅新闻更新：采集新闻 -> LRU -> 导出 -> 建站（不触热度数据源）。"""
-    return _update_with(run_news_collect())
+    """The site's news button uses the same bounded source pass as the timer."""
+    from scripts.news_refresh import main
+    write_status("running", kind="news")
+    try:
+        stats = main("daily")
+        failed = stats["failed"]
+        checks = stats["checks"].values()
+        result = dict(state="partial" if failed else "success", kind="news",
+                      sources_ok=sum(200 in c for c in checks),
+                      sources_failed=len(failed), http_requests=sum(map(len,checks)),
+                      notes=failed, checked=stats["checked"])
+        write_status(**result)
+        return result
+    except Exception:
+        write_status("failed", kind="news", error="新闻更新未完成，请检查任务日志")
+        raise
 
 
 def _update_with(result: dict) -> dict:

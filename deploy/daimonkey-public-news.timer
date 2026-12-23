@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily public news, isolated from ranking and private data
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=10min
+AccuracySec=1min
+Persistent=true
+Unit=daimonkey-public-news.service
+
+[Install]
+WantedBy=timers.target
