@@ -221,25 +221,25 @@
 
     <rect x="278" y="12" width="256" height="172" rx="9" fill="var(--bg)" stroke="var(--hue-violet)"/>
     <rect x="278" y="12" width="256" height="28" rx="9" fill="var(--hue-violet)" fill-opacity="0.16"/>
-    <text x="406" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">② 启动加载期权重重排（零线上耗时）</text>
-    <text x="292" y="60" class="fam-box-s">推理启动时一次性调用：</text>
+    <text x="406" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">② 加载期 · 按需处理权重</text>
+    <text x="292" y="60" class="fam-box-s">加载后处理示例：</text>
     <text x="292" y="78" class="fam-mono" fill="var(--hue-violet)">process_weights_after_loading()</text>
     <rect x="292" y="90" width="228" height="36" rx="5" fill="var(--panel)" stroke="var(--line)"/>
     <text x="302" y="106" class="fam-box-s">GPU：Marlin / CUTLASS 位打包重排</text>
-    <text x="302" y="120" class="fam-mono-dim">让 INT4/FP4 反量化完美对齐 Tensor Core</text>
+    <text x="302" y="120" class="fam-mono-dim">存储格式由后端决定</text>
     <rect x="292" y="134" width="228" height="38" rx="5" fill="var(--panel)" stroke="var(--line)"/>
-    <text x="302" y="150" class="fam-box-s">昇腾：转私有分形 NZ 内存布局</text>
-    <text x="302" y="164" class="fam-mono-dim">消除在线格式转换，直接喂满达芬奇 Cube</text>
+    <text x="302" y="150" class="fam-box-s">昇腾：转置后按条件转 NZ</text>
+    <text x="302" y="164" class="fam-mono-dim">检查硬件策略、形状和配置</text>
 
     <line x1="534" y1="98" x2="560" y2="98" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#qs-arr)"/>
 
     <rect x="564" y="12" width="244" height="172" rx="9" fill="var(--bg)" stroke="var(--hue-orange)"/>
     <rect x="564" y="12" width="244" height="28" rx="9" fill="var(--hue-orange)" fill-opacity="0.16"/>
     <text x="686" y="31" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">③ 线上执行与动态开销控制</text>
-    <text x="578" y="60" class="fam-box-s">• 激活在线量化必须与前序算子融合：</text>
+    <text x="578" y="60" class="fam-box-s">• 可融合激活量化与前序算子：</text>
     <text x="586" y="76" class="fam-mono" fill="var(--hue-orange)">RMSNorm + DynamicQuant</text>
-    <text x="578" y="98" class="fam-box-s">• 避免单独跑量化核增加 HBM 读写！</text>
-    <text x="578" y="120" class="fam-box-s">• KV Cache 写入时顺带转 FP8 / FP4</text>
+    <text x="578" y="98" class="fam-box-s">• 对照中间结果的读写量</text>
+    <text x="578" y="120" class="fam-box-s">• KV 量化需单独确认支持</text>
     <text x="578" y="142" class="fam-box-s">• Decode 省搬运，Prefill 吃低精度算力</text>
     <text x="578" y="164" class="fam-mono-dim">算力+带宽+显存三路收益按场景分化</text>
 
@@ -250,41 +250,41 @@
     <!-- 4 张精简选型卡片 -->
     <rect x="26" y="240" width="184" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-blue)"/>
     <text x="38" y="262" class="fam-box-t" fill="var(--hue-blue)">FP8（W8A8 / Block）</text>
-    <text x="38" y="282" class="fam-mono">显存 ↓2× · 算力 ↑2×</text>
-    <text x="38" y="302" class="fam-box-s">• H100/B200 原生首选</text>
-    <text x="38" y="320" class="fam-box-s">• 1×128 块量化几乎无损</text>
-    <text x="38" y="338" class="fam-box-s">• Prefill 与 Decode 通吃</text>
-    <text x="38" y="364" class="fam-mono-dim">适用：大集群高吞吐主力</text>
-    <text x="38" y="382" class="fam-mono-dim">（DeepSeek / GLM / M2.5）</text>
+    <text x="38" y="282" class="fam-mono">权重载荷约 1/2</text>
+    <text x="38" y="302" class="fam-box-s">• 检查原生 FP8 支持</text>
+    <text x="38" y="320" class="fam-box-s">• 检查尺度与误差</text>
+    <text x="38" y="338" class="fam-box-s">• 分阶段测量</text>
+    <text x="38" y="364" class="fam-mono-dim">测量整场输出吞吐</text>
+    <text x="38" y="382" class="fam-mono-dim">同时报告完成率</text>
 
     <rect x="220" y="240" width="184" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-violet)"/>
     <text x="232" y="262" class="fam-box-t" fill="var(--hue-violet)">INT8 W8A8_DYNAMIC</text>
-    <text x="232" y="282" class="fam-mono">显存 ↓2× · Cube ↑2×</text>
-    <text x="232" y="302" class="fam-box-s">• 昇腾 NPU 生态绝对主力</text>
-    <text x="232" y="320" class="fam-box-s">• 每 token 动态量化抗离群值</text>
-    <text x="232" y="338" class="fam-box-s">• 配合 NZ 布局与融合核</text>
-    <text x="232" y="364" class="fam-mono-dim">适用：昇腾 910B/C 集群</text>
-    <text x="232" y="382" class="fam-mono-dim">高并发全场景部署</text>
+    <text x="232" y="282" class="fam-mono">权重载荷约 1/2</text>
+    <text x="232" y="302" class="fam-box-s">• 按层检查量化方法</text>
+    <text x="232" y="320" class="fam-box-s">• 逐 token 计算 scale</text>
+    <text x="232" y="338" class="fam-box-s">• 按条件使用 NZ</text>
+    <text x="232" y="364" class="fam-mono-dim">比较激活量化成本</text>
+    <text x="232" y="382" class="fam-mono-dim">核对实际 TTFT</text>
 
     <rect x="414" y="240" width="184" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-orange)"/>
     <text x="426" y="262" class="fam-box-t" fill="var(--hue-orange)">W4A16（AWQ / GPTQ）</text>
-    <text x="426" y="282" class="fam-mono">显存 ↓4× · 带宽 ↑4×</text>
-    <text x="426" y="302" class="fam-box-s">• 仅压缩权重，计算走 FP16</text>
-    <text x="426" y="320" class="fam-box-s">• 低/中 Batch Decode 极快</text>
-    <text x="426" y="338" class="fam-box-s">• 大 Batch 反量化反拖算力</text>
-    <text x="426" y="364" class="fam-mono-dim">适用：卡数受限 / 私有化</text>
-    <text x="426" y="382" class="fam-mono-dim">中小并发降延迟首选</text>
+    <text x="426" y="282" class="fam-mono">权重载荷约 1/4</text>
+    <text x="426" y="302" class="fam-box-s">• 激活为 16 位</text>
+    <text x="426" y="320" class="fam-box-s">• 关注权重读取</text>
+    <text x="426" y="338" class="fam-box-s">• 计入解包与反量化</text>
+    <text x="426" y="364" class="fam-mono-dim">按批量比较 TPOT</text>
+    <text x="426" y="382" class="fam-mono-dim">检查任务质量</text>
 
     <rect x="608" y="240" width="186" height="162" rx="7" fill="var(--panel)" stroke="var(--hue-green)"/>
     <text x="620" y="262" class="fam-box-t" fill="var(--hue-green)">FP4 / W4A8 + KV C8/C4</text>
     <text x="620" y="282" class="fam-mono">权重 ↓4× · KV ↓2–4×</text>
     <text x="620" y="302" class="fam-box-s">• NVFP4/MXFP4 与昇腾 W4A8</text>
-    <text x="620" y="320" class="fam-box-s">• 叠加 FP8/FP4 KV 破并发墙</text>
+    <text x="620" y="320" class="fam-box-s">• KV 另查格式支持</text>
     <text x="620" y="338" class="fam-box-s">• 需严格守住数学/代码精度</text>
-    <text x="620" y="364" class="fam-mono-dim">适用：新一代 Blackwell 与</text>
-    <text x="620" y="382" class="fam-mono-dim">1M 超长上下文极致省本</text>
+    <text x="620" y="364" class="fam-mono-dim">区分权重和 KV</text>
+    <text x="620" y="382" class="fam-mono-dim">分别验证收益</text>
 
-    <text x="14" y="436" class="fam-legend">选型铁律：大并发吞吐选 W8A8/FP8，卡少低并发降 TPOT 选 W4A16，长上下文并发撞显存墙优先加开 FP8/FP4 KV（C8/C4）。</text>
+    <text x="14" y="436" class="fam-legend">图中载荷以 16 位为基准，未计缩放、对齐与其他内存。固定工作负载，分别验证延迟、吞吐和精度。</text>
   </svg>
 </figure>
 {% elif kind == 'spec_decode' %}
