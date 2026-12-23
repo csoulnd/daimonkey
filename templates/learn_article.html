@@ -27,5 +27,6 @@
 <script src="/assets/katex/katex.min.js?v={{ assets_v }}" defer></script>
 {% endif %}
 {% if 'data-math-interactive' in article_html or 'language-math' in article_html %}<script src="/assets/learn-math.js?v={{ assets_v }}" defer></script>{% endif %}
+{% if article.slug == "glm-53-flash" %}{% include "_learn_flash_state.html" %}{% endif -%}
 {% if article.slug == "glm-5-and-53" %}{% include "_learn_glm_script.html" %}{% endif -%}
 {% endblock %}

@@ -1,0 +1,103 @@
+<template id="flash-probe">
+<section id="flash-state" aria-label="第八个位置的两层缓存">
+<style>
+#flash-state{padding:10px 0;border-block:1px solid var(--line);margin-block:10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#flash-state .fs-box{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#flash-state .fs-box.active{border-left:4px solid var(--acc)}
+#flash-state .fs-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:6px 0}
+#flash-state .fs-grid span{text-align:center;background:var(--bg);border-radius:5px;border:1px solid var(--line);padding:4px 0}
+#flash-state .fs-grid .kv{color:var(--hue-blue);border-color:currentColor}
+#flash-state .fs-grid .pool{grid-column:span 4;color:var(--hue-green);border-color:currentColor}
+#flash-state .fs-grid .tail{grid-column:span 4;border-style:dashed}
+#flash-state button[aria-pressed=true]{color:var(--acc);border-color:currentColor;font-weight:700}
+#flash-state .fs-arrow{padding:6px;color:var(--dim);text-align:center}
+#flash-state output{display:block;color:var(--ink)}
+#flash-state .fs-track{height:8px;margin:6px 0;background:var(--bg);border-radius:4px}
+#flash-state .fs-track span{display:block;height:100%;background:var(--hue-green);border-radius:4px}
+</style>
+<strong>第 8 个 token 到来，两层各留下什么？</strong>
+<div class="glm-controls">
+<button type="button" data-t="0">到达前</button>
+<button type="button" data-t="1">写入 L3</button>
+<button type="button" data-t="2">进入 L4</button>
+</div>
+<div class="fs-box" data-sparse>
+<b>L3 · Sparse + MoE</b>　主 KV（位置从 1 起）
+<div class="fs-grid">
+{% for i in range(1,9) %}<span class="kv">{{i}}</span>{% endfor %}
+<span class="pool">1–4 → K₁</span><span class="pool" data-tail></span>
+</div>
+<output data-kv></output>
+</div>
+<div class="fs-arrow">↓ 经残差与 MoE 传递隐藏表示，主 KV 和索引留在 L3</div>
+<div class="fs-box" data-linear>
+<b>L4 · KDA + MoE</b>　读取本层上一步的短卷积历史与递推矩阵。
+<div class="glm-controls">纠错比例 β
+<button type="button" data-beta="0.5">50%</button>
+<button type="button" data-beta="0.75">75%</button>
+</div>
+<output data-state></output>
+<div class="fs-track" aria-hidden="true"><span></span></div>
+<small>标量教学例：令缩放后的 q 和 k 均为 1，旧值 4，保留率 0.5，目标 v = 6。条长按 6 归一化。真实 KDA 按通道衰减，此处省略投影、卷积和输出门。</small>
+</div>
+<output aria-live="polite" data-result></output>
+</section>
+</template>
+<script>
+document.addEventListener('DOMContentLoaded',function(){
+  const lab=document.querySelector('[data-fam-model="glm53f"] .glm-lab');
+  if(!lab)return;
+  const controls=lab.querySelector('.glm-controls'), range=controls.querySelector('input');
+  const panel=document.getElementById('flash-probe').content.firstElementChild.cloneNode(true);
+  const get=s=>panel.querySelector(s);
+  controls.after(panel);
+  let step=1,beta=0.5;
+  function draw(){
+    const layer=Number(range.value);
+    panel.hidden=layer!==3 && layer!==4;
+    if(panel.hidden)return;
+    const n=lab.querySelector('.glm-track .glm-strip').children.length*4;
+    const write=step>0, updated=step===2;
+    const end=n===16?16:8;
+    get('strong').textContent='第 '+end+' 个 token 到来，两层各留下什么？';
+    panel.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.t)===step));
+    panel.querySelectorAll('[data-beta]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.beta)===beta));
+    get('[data-sparse]').classList.toggle('active',!updated);
+    get('[data-linear]').classList.toggle('active',updated);
+    const cells=panel.querySelectorAll('.fs-grid span');
+    for(let i=0;i<8;i++){
+      const present=i<7||write;
+      cells[i].textContent=present?end-7+i:'·';
+      cells[i].classList.toggle('kv',present);
+    }
+    cells[8].textContent=(end-7)+'–'+(end-4)+' → K'+(end/4-1);
+    cells[9].textContent=(end-3)+'–'+(end-(write?0:1))+(write?' → K'+end/4:' · 等待补齐');
+    cells[9].className=write?'pool':'tail';
+    get('[data-kv]').textContent=(end===16?'仅画最后 8 格。':'')+'主 KV '+(end-(write?0:1))+' 行 · 完整索引键 '+(end/4-(write?0:1))+' 个 · 尾组 '+(write?0:3)+' 个位置。'+(write?'新组用学习到的门权重合成一个索引键，仍可按位置读取四行主 KV。':'未满组暂存索引键和门值。');
+    const next=2+beta*(6-2);
+    get('[data-state]').textContent=updated?'先衰减 4 × 0.5 = 2。再纠错 2 + '+beta+' × (6 − 2) = '+next+'。用 q 读出 '+next+'。':'旧状态 = 4，等待本层输入。';
+    get('.fs-track span').style.width=(updated?next:4)/6*100+'%';
+    get('[data-result]').textContent=updated?'L4 更新卷积历史并写回同形状的状态。切换 β，观察 L3 是否变化。':write?'L3 的主 KV 增加一行。进入 L4，看它如何更新已有状态。':'回看写入前的快照。下方结构图展示完整分组。';
+  }
+  function select(t){
+    step=t;
+    const layer=t===2?4:3;
+    at=layer;
+    if(Number(range.value)!==layer){range.value=layer;range.dispatchEvent(new Event('input',{bubbles:true}));}
+    draw();
+  }
+  panel.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.beta){beta=Number(b.dataset.beta);select(2);}
+    else select(Number(b.dataset.t));
+  });
+  let at=3;
+  const sync=()=>{
+    const current=Number(range.value);
+    if(current!==at){step=current===4?2:1;at=current;}
+    draw();
+  };
+  new MutationObserver(sync).observe(lab.querySelector('strong'),{childList:true,subtree:true,characterData:true});
+  sync();
+});
+</script>
