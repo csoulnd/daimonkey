@@ -38,14 +38,15 @@ sys-long-ctx
   - **Ring Attention**：各卡组成逻辑环，边算本地 Q 与当前 K/V 块的注意力，边把下一份 K/V 沿环异步传给邻居，用计算掩盖通信；
   - **DeepSpeed-Ulysses**：进入 Attention 前做一次 `All-to-All`，把「按序列 `S` 切分」临时转成「按注意力头 `H` 切分」，算完本地标准 FlashAttention 后再 `All-to-All` 换回——通信量更低、对超长 `S` 极其友好，但受限于头数 `H` 必须能被 `CP` 整除。
 
-### 1.2 DCP（Decode Context Parallel）：多卡并行扫 1M 历史 KV
+### 1.2 DCP：两卡各算一半，为什么不能平均？ {#12-dcpdecode-context-parallel多卡并行扫-1m-历史-kv}
 
-即便 Prefill 算完了，在 Decode 阶段如果把一条 1M 请求的历史 KV 全塞在 1 张卡上，单步光读完这 1M KV 就可能卡死 TPOT。
+PCP 拆预填充工作，DCP 把解码要读的历史位置分给多卡。取**同一个查询、同一层、同一头**，各卡看到互不重叠的有效 KV。两卡都把局部权重归一到 1，因此仅看局部输出，已经看不出哪边的原始分数更高。
 
-- **DCP** 把同一条长请求的历史 KV 分散存放在 `P` 张卡的 HBM 上（每张卡只存 `1/P` 段历史 KV）；
-- 每步 Decode 时，把当前极轻的新查询 `q_t` 广播给各卡，每张卡独立并行扫描本地那 `1/P` 段历史 KV，各自产出局部输出 `O_i` 和对数归一化因子 **`LSE_i`（Log-Sum-Exp）**；
-- 最后只需做一次极轻量的跨卡规约（传输 `[B, H, d_h]` + `LSE` 标量），按 **Online Softmax / LSE 数学等价公式**（完整推导见[《概率基础》第 1.4 节](/learn/inference/probability)）精准合并为全局精确输出 `O`！
-- **收益**：既把超长单请求的 KV 容量扩展了 `P` 倍，又把扫描历史 KV 的 HBM 带宽聚合了 `P` 倍！
+试试把 B 的每个分数都减去 ln 2。卡内相对比例没变，但 B 的指数和减半。归并时，每卡每个查询头都要带回自己的对数归一化因子 LSE，才能恢复它在全局里的份额。推导见[概率基础 §1.4](/learn/inference/probability#14-分块与跨卡-softmaxonline-softmaxlse-归约与-pcp-dcp-sp)。
+
+**逻辑分片如何落到页上？** TP 常按头拆分，MLA 的压缩历史可能在 TP 组内重复。DCP 可沿位置重新分配这些历史。设交错粒度为 I，两卡轮转时位置 t 属于 ⌊t/I⌋ mod 2。I=1 是逐 token 交错，I 等于页长则逐页交错。若每页 128 位、历史长 129，按页切是 128 与 1，两个 rank 都可能各占一页。页尾、复制的当前片段、工作区和预留池都影响 HBM。
+
+**读量少一半，延迟也减半吗？** 查询可能先要跨卡收集，局部输出向量和逐行 LSE 也要交换。最慢分片、链路、同步和计算重叠决定收益。配对数不能直接换算成传输字节、带宽或 TPOT。
 
 ## 2. 稀疏注意力在推理系统层的两段式调度
 
@@ -65,6 +66,32 @@ sys-long-ctx
 
 - **Token 预算严控**：开启 Chunked Prefill，强制把超长 Prompt 切成固定上限（如 `4K–8K`）的 Chunk 逐步消化，避免单步前向耗时失控；
 - **长短请求分池路由（Length-Tiered Routing）**：大型生产集群通常在接入层按输入长度分流——例如 `< 32K` 走低延迟标准快车道池，`≥ 32K / 128K+` 路由到专门开启 **PCP/DCP + 大容量 DRAM/SSD Prefix 池** 的长上下文专线池，互不干扰！
+
+### Ascend MLA 怎样归并历史分片？ {#dcp-source}
+
+固定 VA cf80a9ee / core f990bbe3。按该版 Ascend 指南，A2/A3 的普通 MLA 在 PCP=1 时复用 TP ranks，TP 必须能被 DCP 整除。例如 TP2 + DCP2 共用两卡。独立 SFA 开启 DCP 要求 DCP=TP。**GQA/MQA 目标模型须保持 DCP=1**，草稿模型另看其自身切分。通用交错公式不代表可以任意配粒度，该版常规路径建议省略配置或与最终 KV 块大小一致。
+
+```text
+AscendMlaDCPImpl.reorg_decode_q
+  ↓ 已复制完整组头则复用，否则按头收集 Q
+Local Attention → 各行输出 + LSE
+  ↓ DCPImplMixin._merge_dcp_attention_output
+dcp_a2a_fused → 按头交换，归并各历史片
+```
+
+若走历史与当前分算的分支，先延后归并，复制的当前片只计一次。以下是简化转写，省略形状、掩码和流同步。
+
+```python
+recv = self._merge_dcp_attention_output(
+    history_output, history_lse, defer_combine=True)
+out = fused_dcp_lse_combine(
+    recv, self.kv_lora_rank, scatter_dim=1,
+    local_output=current_output, local_lse=current_lse)
+```
+
+此合并算子屏蔽非有限 LSE 及对应输出。示例只讨论至少一侧有效的情况，不能据此推断所有后端的全遮蔽行为。
+
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/docs/source/user_guide/feature_guide/context_parallel.md#L47-L63">VA · 设备与后端支持表</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/docs/source/user_guide/feature_guide/context_parallel.md#L163-L206">VA · 独立 DCP 拓扑与交错</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/config/parallel.py#L640-L650">core · 交错粒度语义</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/block_table/compute_slot_mappings.py#L78-L117">VA · 位置到本地槽位</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/context_parallel/mla_cp.py#L458-L467">VA · Q 投影分片收集</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/context_parallel/common_cp.py#L169-L193">VA · 组内交换</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/attention/context_parallel/mla_cp.py#L771-L807">VA · 历史与当前分开计算</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/docs/fused_dcp_lse_combine.md#L6-L14">VA · 有效行与空分片处理</a></li></ul></details>
 
 讲完长上下文服务治理，接下来进入[系统视角量化优化：精度、显存与吞吐权衡](/learn/inference/quantization-memory)，把第二卷学过的数值精度落到真实引擎的部署选型与加载期重排上。
 

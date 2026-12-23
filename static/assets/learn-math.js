@@ -610,6 +610,44 @@
     render();
   });
 
+  document.querySelectorAll("#dcp-merge").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),buttons=root.querySelectorAll("[data-dcp]");
+    const fmt=x=>String(+x.toFixed(4)),list=v=>"["+v.map(fmt).join(", ")+"]";
+    function reduce(scores,values){
+      const max=Math.max(...scores),terms=scores.map(x=>Math.exp(x-max));
+      const den=terms.reduce((a,b)=>a+b,0),w=terms.map(x=>x/den);
+      return {max,den,w,lse:max+Math.log(den),out:w.reduce((y,x,i)=>y+x*values[i],0)};
+    }
+    function paint(mode){
+      buttons.forEach(b=>b.setAttribute("aria-pressed",b.dataset.dcp===mode));
+      const expA=[1,3],expB={base:[6,2],equal:[3,1],one:[6],empty:[]}[mode];
+      const va=[0,4],vb=[8,0].slice(0,expB.length);
+      const sa=expA.map(Math.log),sb=expB.map(Math.log);
+      const a=reduce(sa,va),b=sb.length?reduce(sb,vb):null;
+      function local(name,r,e,v){
+        const caption="<b>Rank "+name+" · "+e.length+" 个有效位置</b>";
+        if(!r)return caption+"无有效 key，Z = 0，LSE = −∞。不计算局部输出，合并时跳过。";
+        return caption+"s = "+e.map(n=>n===1?"0":"ln "+n).join("，")+"<br>V = "+list(v)+
+          "<br>m = "+fmt(r.max)+" · Z = "+fmt(r.den)+"<br>Softmax "+list(r.w)+
+          "<br>O = "+fmt(r.out)+" · LSE = ln "+e.reduce((x,y)=>x+y)+" ≈ "+fmt(r.lse);
+      }
+      el("ranka").innerHTML=local("A",a,expA,va);el("rankb").innerHTML=local("B",b,expB,vb);
+      const shards=b?[a,b]:[a],merge=reduce(shards.map(t=>t.lse),shards.map(t=>t.out));
+      const direct=reduce(sa.concat(sb),va.concat(vb)),w=merge.w;
+      const masses=[4,expB.reduce((x,y)=>x+y,0)];
+      el("global").textContent="全局 LSE = ln ("+masses.join(" + ")+") ≈ "+fmt(merge.lse);
+      root.querySelectorAll(".share span").forEach((s,i)=>s.style.width=(w[i]||0)*100+"%");
+      el("weights").textContent="各卡权重 exp(LSEᵢ − 全局 LSE) · A "+fmt(w[0])+" / B "+fmt(w[1]||0);
+      el("answer").textContent="合并输出 "+fmt(merge.out)+(b?" · 简单平均 "+fmt((a.out+b.out)/2):" · B 无局部均值");
+      el("why").textContent={base:"两边各有两个位置，但指数和为 4 与 8。B 占 ⅔，不能各取一半。",equal:"B 的局部比例和输出没变，指数和从 8 降到 4。此时两卡恰好等权。",one:"B 只剩一个位置，指数和仍大于 A。有效位置个数不能代替权重。",empty:"A 占全部权重。先排除空片，避免未定义的局部结果污染合并。"}[mode];
+      el("direct").textContent="全局权重 "+list(direct.w)+" · V "+list(va.concat(vb))+" → 直接输出 "+fmt(direct.out)+"，与合并差值 "+fmt(Math.abs(direct.out-merge.out))+"（四舍五入）。";
+    }
+    const section=document.getElementById("12-dcpdecode-context-parallel多卡并行扫-1m-历史-kv");
+    if(section?.nextElementSibling?.matches("p"))section.nextElementSibling.after(root);
+    buttons.forEach(b=>b.onclick=()=>paint(b.dataset.dcp));
+    paint("base");root.hidden=false;
+  });
+
   document.querySelectorAll("#spec-slots").forEach(root=>{
     const get=key=>root.querySelector("[data-"+key+"]"), buttons=root.querySelectorAll("[data-phase]");
     let phase=2;

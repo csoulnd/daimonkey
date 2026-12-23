@@ -151,7 +151,7 @@
     <!-- DCP: Decode Context Parallel -->
     <rect x="26" y="236" width="396" height="156" rx="8" fill="var(--panel)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
     <text x="38" y="256" class="fam-box-t" fill="var(--hue-orange)">DCP（Decode 上下文并行 · 多卡并行扫历史 KV）</text>
-    <text x="38" y="274" class="fam-box-s">单条 1M 历史 KV 拆散存在多卡 HBM，每步广播 q_t 并行算局部：</text>
+    <text x="38" y="274" class="fam-box-s">同一查询对不同历史分片计算局部结果：</text>
 
     <rect x="38" y="286" width="116" height="44" rx="5" fill="var(--hue-orange)" fill-opacity="0.15" stroke="var(--hue-orange)"/>
     <text x="96" y="305" text-anchor="middle" class="fam-mono">GPU 0 局部</text>
@@ -167,7 +167,7 @@
 
     <rect x="38" y="340" width="372" height="40" rx="5" fill="var(--panel2)" stroke="var(--hue-orange)"/>
     <text x="224" y="358" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Online Softmax LSE 跨卡归约合并 ➔ 精确全局 O</text>
-    <text x="224" y="373" text-anchor="middle" class="fam-box-s">聚合多卡 HBM 带宽扫 1M KV，直接打破单卡 KV 带宽墙</text>
+    <text x="224" y="373" text-anchor="middle" class="fam-box-s">收益取决于分片均衡、访存与通信开销</text>
 
     <!-- 右栏：稀疏索引调度与超长序列内存治理 -->
     <rect x="450" y="12" width="358" height="394" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
@@ -196,6 +196,49 @@
     <text x="14" y="432" class="fam-legend">核心结论：冲 1M 实用服务靠三层合力——CP 并行扩算力与带宽、稀疏索引封顶访存量、长短池隔离保线上 SLA。</text>
   </svg>
 </figure>
+<section id="dcp-merge" class="dcplab" data-math-interactive hidden>
+<style>
+.dcplab{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.dcplab .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.dcplab .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.dcplab button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.dcplab button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.dcplab button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.dcplab .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.dcplab small{display:block;font-size:13px}
+@media(max-width:760px){.dcplab .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.dcplab .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.dcplab .memory{border-color:var(--hue-green)}
+.dcplab .choice{border-color:var(--hue-orange)}
+.dcplab .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.dcplab .controls label{min-width:0}
+.dcplab [hidden]{display:none}
+.dcplab small{color:var(--dim)}
+.dcplab{font-size:14px;scroll-margin-top:84px}
+.dcplab .shards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:8px}
+.dcplab .share{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin-block:6px}
+.dcplab .share span{background:var(--hue-blue)}
+.dcplab .share span+span{background:var(--hue-green)}
+.dcplab summary{cursor:pointer;padding:10px 0;min-height:44px}
+.dcplab .unit b{display:block}
+</style>
+<b>同一行 Query · 局部输出不变，全局输出会变吗？</b>
+<small>单头教学例 · s 是缩放和掩码后的有效分数，V 只看一个分量。固定查询，只改 B 的有效分数或掩码。自然对数，计算保留内部精度。</small>
+<div class="both"><div class="controls">
+<button data-dcp="base">原始分数</button>
+<button data-dcp="equal">B 整体 −ln 2</button>
+<button data-dcp="one">B 仅留首项</button>
+<button data-dcp="empty">B 全遮蔽</button>
+</div><div>
+<div class="shards"><div class="unit" data-ranka></div><div class="unit memory" data-rankb></div></div>
+<small>m = max s，Z = Σ exp(s − m)，局部 LSE = m + ln Z。用局部 Softmax 权重乘 V 再求和得到 O。</small>
+<div class="unit choice"><b>↓ Merge · 对两卡 LSE 做 Softmax</b>
+<div data-global></div>
+<div class="share" aria-hidden="true"><span></span><span></span></div>
+<div data-weights></div></div>
+<div class="out" aria-live="polite"><b data-answer></b><div data-why></div></div>
+<details><summary>直接用全部有效位置验算</summary><div data-direct></div></details>
+</div></div></section>
 {% elif kind == 'quant_system' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="quant_sys" aria-label="系统视角量化全链路：离线重排、在线执行与精度显存吞吐权衡矩阵">
   <figcaption>系统视角量化优化全链路：离线压缩与硬件重排 ➔ 线上执行路径选择 ➔ 精度/显存/吞吐三维权衡</figcaption>
