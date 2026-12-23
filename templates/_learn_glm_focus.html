@@ -11,8 +11,8 @@
 .gm button:disabled{opacity:.45;cursor:default}
 .gm .gbody{display:grid;grid-template-columns:184px minmax(0,1fr);gap:16px;align-items:start}
 .gm .gside{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel2)}
-.gm .gtiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:8px 0}
-.gm .gtiles button{min-height:24px;padding:0;font:12px/1.2 monospace;border-radius:4px;border-color:var(--line);border-bottom:3px solid var(--green)}
+.gm .gtiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:8px 0}
+.gm .gtiles button{min-height:36px;padding:0;font:12px/1.2 monospace;border-radius:4px;border-color:var(--line);border-bottom:3px solid var(--green)}
 .gm .gtiles button.reuse{border-bottom:3px dotted var(--gold)}
 .gm .gtiles button.origin{outline:2px solid var(--gold)}
 .gm .gtiles button[aria-pressed=true]{color:var(--panel);background:var(--blue);border-color:var(--blue);font-weight:700}
@@ -40,15 +40,24 @@
 .gm .gkey{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:12px}
 .gm .gkey span:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;margin-right:4px;border-radius:2px}
 .gm .gpos{font-weight:650;line-height:1.5}
+.gm [data-segments]{display:grid;gap:5px;margin:8px 0}
+.gm [data-segments] button{display:block;text-align:left;line-height:1.55;padding:7px}
+.gm [data-segments] button[aria-pressed=true]{box-shadow:inset 3px 0 var(--blue);border-color:var(--blue)}
+.gm .gcycles{display:flex;gap:3px;align-items:center;justify-content:space-between}
+.gm .gcycles[hidden]{display:none}
+.gm .gcycles button{padding:4px 8px}
 .gm .gcaption{font-size:12px;color:var(--dim);margin-top:8px}
 @container (max-width:610px){
 .gm .gbody{grid-template-columns:minmax(0,1fr);gap:10px}
 .gm .gtiles{gap:2px}
-.gm .gtiles button{min-height:24px;font-size:11px}
+.gm [data-segments]{grid-template-columns:repeat(auto-fit,minmax(66px,1fr))}
+.gm [data-segments] button{font-size:12px;padding:6px 4px;text-align:center}
+.gm [data-segments] small{display:none!important}
+.gm .gtiles button{min-height:36px;font-size:11px}
 .gm .gside{padding:8px}
 .gm .gnav button,.gm .gnav select{min-height:44px;min-width:44px}
-.gm .gtiles{grid-template-columns:repeat(auto-fit,minmax(24px,1fr))}
-.gm .gtiles button{min-height:26px}
+.gm .gtiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.gm .gtiles button{min-height:40px}
 .gm .gside{display:flex;flex-direction:column}
 .gm .gnav{order:-1;margin:0 0 6px}
 .gm .gside b,.gm .gside small{display:inline}
@@ -67,12 +76,14 @@
 </div>
 <div class="gbody">
 <div class="gside">
-<b>词嵌入 ↓ 78 层</b><small>零基编号 · 从左到右逐行</small>
+<b>Embedding ↓ 78 层</b><small>零基编号 · 按结构分段</small>
+<div data-segments role="group" aria-label="切换结构段"></div>
+<div class="gcycles" hidden><button type="button" aria-label="上一组">‹</button><small></small><button type="button" aria-label="下一组">›</button></div>
 <div class="gtiles" role="group" aria-label="选择主干层，方向键移动"></div>
 <small><span style="color:var(--green)">实线 自选</span>　<span style="color:var(--gold)">点线 复用</span></small>
-<small>L0–2 稠密 · L3–77 MoE</small>
-<div class="gnav"><button type="button" data-move="-1" aria-label="上一层">−</button><select aria-label="选择层号"></select><button type="button" data-move="1" aria-label="下一层">＋</button></div>
-<b>↓ 末端归一化 → 词表投影</b><small>6144 → 154880 个 logits</small>
+<small>Go to layer · L0–77</small>
+<div class="gnav"><button type="button" data-move="-1" aria-label="上一层">−</button><select aria-label="Go to layer · 选择层号"></select><button type="button" data-move="1" aria-label="下一层">＋</button></div>
+<b>↓ Norm → LM Head</b><small>6144 → 154880 个 logits</small>
 </div>
 <div>
 <div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-pick="">全层</button></div>
