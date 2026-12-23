@@ -1,5 +1,5 @@
 ---
-title: "GLM-5.3-Flash：Linear+Sparse、IndexPool 与 mHC"
+title: "GLM-5.3-Flash：为什么 L3 追加 KV，L4 却改写状态？"
 type: guide
 domain: inference
 status: active
@@ -7,40 +7,48 @@ one_liner: "拆解 320B/18B 混合多模态底座：Linear+Sparse、IndexPool �
 prereq: [glm-5-and-53]
 related: []
 sources:
-  - https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json
-  - https://github.com/huggingface/transformers/blob/main/src/transformers/models/glm5_next/modeling_glm5_next.py
+  - https://huggingface.co/zai-org/GLM-5.3-Flash/blob/46a050bec13002ad29ee795c16e61cf4fa3c4a9c/config.json
+  - https://github.com/huggingface/transformers/blob/fe275240f1d891e3411c1d688cfeb14dab5f3a6e/src/transformers/models/glm5_next/modeling_glm5_next.py
   - https://z.ai/blog
   - https://docs.bigmodel.cn/cn/guide/models/text/glm-5
 version: "v0.1"
 ---
 
-# GLM-5.3-Flash：Linear+Sparse、IndexPool 与 mHC
+# GLM-5.3-Flash：为什么 L3 追加 KV，L4 却改写状态？ {#glm-53-flashlinearsparseindexpool-与-mhc}
 
-**GLM-5.3-Flash / FlashX** 并非把 GLM-5.3 简单剪枝缩小，而是面向推理经济性重新设计的 **320B 总参 / 18B 激活** 原生多模态底座（1M 输入 / 128K 长输出）。
+让一个 token 经过相邻的两层。L3 会在主缓存里多留一行，L4 则把新信息写进已有矩阵。两层都能利用过去，但恢复同一段前缀时，需要找回的东西不同。
 
-## 1. 同一个 token 经过 L3 和 L4，为什么只有一层追加主 KV？ {#1-三件套架构突破}
+## 1. 两层都用 MoE，历史存在哪里？ {#1-三件套架构突破}
 
-按文本主干零基编号，45 层里有 11 层稀疏注意力（L3、L7、…、L43），其余 34 层用 KDA。先看相邻两层。L3 和 L4 的前馈部分都是 MoE，变化发生在注意力怎么保存历史。
-
-- **L3 · Sparse Attention** 追加主 KV。IndexPool 把四个索引键加权合成一个，选中一组后再按位置读取本层主 KV。这里沿序列池化，和 GLM-5.3 跨层复用位置表不同。
-- **L4 · KDA** 读本层上一步的短卷积历史和递推矩阵，更新后再读出结果。序列增长时，单个活跃序列的当前状态形状不变。前缀复用若另存多个检查点，仍要额外占用内存。
-- 两层经 **mHC** 多流残差连接传递隐藏表示。图中选 L3，回到写入前，再进入 L4。试着改写入比例，观察哪些缓存保持原样。
+GLM-5.3-Flash 约有 320B 参数，每个 token 激活约 18B。按文本主干零基编号，45 层中有 11 层稀疏注意力（L3、L7、…、L43），其余 34 层使用 KDA。选 L3 和 L4，对照绿色的状态分支。前馈都是 MoE，只有 L3 能按位置回读主 KV。
 
 ```learn-diagram
 fam-glm-53-flash
 ```
 
-## 2. 显存账本与部署清单
+## 2. 四个索引键合成一个，为什么主 KV 仍多一行？ {#2-显存账本与部署清单}
 
-- **权重能放下，能接多少请求？** 若全部按 1 字节估算，320B 权重约 320 GB，均分八卡约 40 GB/卡。还要扣掉量化元数据、复制权重、运行时工作区和缓存，不能由此推算吞吐。
-- **前缀恢复** 既要定位稀疏层的 KV 和索引，也要拿到对应边界的 KDA 状态。若没有可用快照，需从可恢复位置重算。图中的尾组规则采用 Transformers 参考实现，短序列只展示分组，不模拟长上下文的实际 Top-k 选择。
-- **多模态与 128K 长输出调度**：防范视觉编码器与 Prefill 抢占调度气泡，并合理设置长输出 KV 抢占水位。
+在 L3，把实验从第 7 个位置推进到第 8 个。尾部的三个索引键等到第四个到齐，IndexPool 才用学到的权重把它们合成一个组键。**索引按组打分，注意力按位置取值**。这四个位置在主缓存里仍各有一行 512 维潜向量。
 
-下一篇[GLM-5.4：Loop Transformer、Damp Gates 与混合 KV](/learn/inference/glm-54)将深入智谱最新的 26–28×2–24 循环深度旗舰。
+长序列中，参考实现最多选 512 个完整组，展开得到至多 2048 个位置，另处理尚未成组的尾部。短例只演示分组。与 [GLM-5.3](/learn/inference/glm-53) 沿层号复用位置不同，这里改变的是沿序列检索的粒度。
+
+## 3. L4 不追加主 KV，为什么还得保存两种状态？
+
+Q、K、V 投影先经过核宽 4 的因果短卷积，因此下一步仍要用到最近的投影。随后，KDA 对每个头的 128 × 128 矩阵先衰减，再根据预测误差更新，最后用查询读出。64 个头的当前矩阵大小不随序列长度增加。
+
+图里的标量例把旧值 4 衰减为 2，目标值是 6。令键和缩放后的查询都为 1，更新结果为 **2 + β × (6 − 2)**。把 β 从 50% 调到 75%，输出从 4 变成 5，L3 的主 KV 长度不变。
+
+## 4. mHC 的四路信号也要按历史位置保存吗？
+
+mHC 在层间传递当前 token 的四路残差。每个子层先读出一个 4096 维向量，计算后再把结果分配回四路。它连接注意力和前馈，和 KDA 跨时间步更新的记忆承担不同职责。
+
+恢复前缀时，稀疏层要找到对应的主 KV 和索引状态，KDA 层则要恢复同一边界的卷积历史和递推矩阵。没有匹配的快照就得从更早的可恢复位置重算，保存多个边界也会增加内存占用。
+
+[GLM-5.4](/learn/inference/glm-54) 把复用放在另一个维度。同一组权重再执行一轮时，哪些历史还可以沿用？
 
 ## 参考资料
-- [GLM-5.3-Flash 官方层配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json)
-- [Transformers 的 KDA 递推](https://github.com/huggingface/transformers/blob/main/src/transformers/models/glm5_next/modeling_glm5_next.py#L495-L514)与[尾组处理](https://github.com/huggingface/transformers/blob/main/src/transformers/models/glm5_next/modeling_glm5_next.py#L987-L1025)
+- [GLM-5.3-Flash 官方层配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/46a050bec13002ad29ee795c16e61cf4fa3c4a9c/config.json)
+- [Transformers 的 KDA 递推](https://github.com/huggingface/transformers/blob/fe275240f1d891e3411c1d688cfeb14dab5f3a6e/src/transformers/models/glm5_next/modeling_glm5_next.py#L714-L820)与[尾组处理](https://github.com/huggingface/transformers/blob/fe275240f1d891e3411c1d688cfeb14dab5f3a6e/src/transformers/models/glm5_next/modeling_glm5_next.py#L835-L1025)
 
 - [Z.ai Technical Blog](https://z.ai/blog)
 - [智谱开放平台：GLM-5 系列文档](https://docs.bigmodel.cn/cn/guide/models/text/glm-5)

@@ -24,9 +24,9 @@ fam-overview-vendors
 
 ### 智谱 GLM：从 MLA(DSA) 到混合底座与 Loop 深度循环
 
-- **[GLM-5 与 GLM-5.3](/learn/inference/glm-5-and-53)**（744B–753B / 40B）：确立前 3 层 Dense + MLA(DSA) 旗舰骨架，5.3 引入 **IndexShare** 跨层复用稀疏索引打通 1M 上下文；
-- **[GLM-5.3-Flash](/learn/inference/glm-53-flash)**（320B / 18B）：重设计的高吞吐多模态底座，靠 **Linear + Sparse 混合栈**、**IndexPool** 与 **mHC** 把算力压低 ~3×、KV 压低 ~4.4×；
-- **[GLM-5.4](/learn/inference/glm-54)**（~750B / 40B · 106 有效层）：首创 **26 Prelude + 28×2 Loop + 24 Coda** 权重共享循环架构，配合 **Damp Gates** 逐 Token 门控、跨循环 Hybrid KV 与索引复用，以 750B 显存撬动 2T–3T 级推理深度。
+- [GLM-5](/learn/inference/glm-5) 每层都选历史位置。[GLM-5.3](/learn/inference/glm-53) 在 78 层中只让 21 层独立选择。两款均约 744B，每个 token 激活约 40B。[对照两代的缓存归属](/learn/inference/glm-5-and-53)。
+- [GLM-5.3-Flash](/learn/inference/glm-53-flash)（320B / 18B）在 11 层稀疏注意力中按组检索，在其余 34 层用 KDA 更新递推状态。
+- [GLM-5.4](/learn/inference/glm-54) 在约 750B 规模的主干中将中间 28 层执行两轮，第二轮同时利用首轮稀疏 KV 和本轮窗口 KV。
 
 ### DeepSeek：非对称编解码、极低比特 KV 与外置记忆
 
@@ -47,7 +47,7 @@ fam-overview-vendors
 
 | 型号 | 厂商 | 总参 / 外置记忆 | 单 Token 激活 | 上下文 | 核心架构标签 |
 |---|---|---|---|---|---|
-| **[GLM-5.4](/learn/inference/glm-54)** | 智谱 | ~750B（78 物理层） | ~40B（106 有效层） | 1M | **26–28×2–24 Loop** · Damp Gates · 跨循环 Hybrid KV |
+| **[GLM-5.4](/learn/inference/glm-54)** | 智谱 | 约 750B | 官方架构说明未列 | 1M | **中间 28 层 × 2 轮** · Damp Gates · 跨循环 Hybrid KV |
 | **[GLM-5.3-Flash](/learn/inference/glm-53-flash)** | 智谱 | 320B | 18B | 1M | **Linear+Sparse** · IndexPool · mHC |
 | **[DeepSeek-V4.1-Flash](/learn/inference/deepseek-v41-flash)** | DeepSeek | 552B + 196B Engram | **8B(P) / 16B(D)** | 1M | **CED 双塔** · 投影共享 FP4 KV · CSA2 · DSpark |
 | **[DeepSeek-V4-Pro / Flash](/learn/inference/deepseek-v4)** | DeepSeek | 1.6T / 284B | 49B / 13B | 1M | SWA + **CSA / HCA** 交替 · mHC |
