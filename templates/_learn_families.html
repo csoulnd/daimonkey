@@ -120,6 +120,8 @@
   </svg>
   <div class="learn-math-caption">注：参数口径整理自 2026 公开技术报告、模型卡与配置预览；各柱宽采用平方根比例尺，以便在同一视野内兼顾 6B 极低激活与 1.6T 超大旗舰。</div>
 </figure>
+{% elif kind == 'model' and fam == 'glm' and model in ['glm5','glm53'] %}
+{% include '_learn_glm_focus.html' %}
 {% elif kind == 'model' %}
 <figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
   <figcaption>{{ title }}</figcaption>
