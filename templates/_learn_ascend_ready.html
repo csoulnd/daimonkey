@@ -31,3 +31,40 @@
 {% endfor %}
 <small>启动顺序示意。信号名称用于定位源码，页面不连接实际推理服务。</small>
 </section>
+
+<section id="boot-map" class="mechanism-routes" aria-label="服务启动进程与类关系">
+<style>
+#boot-map{display:block;overflow-wrap:anywhere;font-size:.93rem;line-height:1.55}
+#boot-map .obj,#boot-map .flow{padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-top:6px}
+#boot-map .obj{border-left:3px solid var(--acc)}
+#boot-map .obj b{display:block}
+#boot-map .flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px}
+#boot-map .boot-link{text-align:center;color:var(--acc);font-size:.85rem;margin:6px 0}
+#boot-map summary{cursor:pointer;min-height:44px;padding:8px 0}
+#boot-map summary:focus-visible{outline:2px solid var(--acc)}
+</style>
+<strong>进程与对象 · 谁持有谁？</strong>
+<div class="obj"><b>API 进程 · AsyncLLM</b>◆ renderer · InputProcessor · OutputProcessor<br>◆ EngineCoreClient · 接收引擎输出</div>
+<div class="boot-link">↕ IPC · 前端连接引擎</div>
+<div class="obj"><b>EngineCore 进程 · EngineCore</b>◆ MultiprocExecutor · 管理设备进程<br>◆ Scheduler · KV 规划之后构造</div>
+<div class="boot-link">↕ Executor RPC · 消息队列</div>
+<div class="obj"><b>Worker 进程 × 2 · 每个 rank 一份</b>WorkerProc ◆ WorkerWrapperBase ◆ NPUWorker<br>NPUWorker ◆ NPUModelRunner</div>
+<small>◆ 左侧对象持有右侧对象。上下箭头表示进程间通信。</small>
+<details><summary>展开继承关系与平台选择</summary>
+<div class="obj">NPUWorker ▷ GPUWorker<br>NPUModelRunner ▷ GPUModelRunner</div>
+<p>▷ 指向基类。每个 rank 的设备对象是 NPUWorker。继承上游类不会额外创建 GPU 进程。</p>
+<p>NPUPlatform ┄配置选择┄→ worker_cls。平台写入类路径，Wrapper 在 Worker 进程里解析并实例化。</p>
+</details>
+<details open><summary>启动时序 · 哪个进程先发信号？</summary>
+{% for owner,action in [
+('API','setup_server 绑定地址 → 构造配置、选择插件 → 通过客户端拉起 EngineCore'),
+('EngineCore','构造 Executor → 启动全部本地 Worker'),
+('各 Worker','init_worker → init_device 与 HCCL → 建 Runner → load_model → 发 Worker READY'),
+('Core ↔ Worker','获取层配置 → 测量各 rank 预算 → 规划与分配 KV → 按配置预热'),
+('EngineCore','构造 Scheduler → 完成初始化与 READY 握手'),
+('API','初始化应用状态 → serve_http → 用 HTTP 响应确认可用')
+] %}
+<div class="flow"><b>{{loop.index}} · {{owner}}</b><span>{{action}}</span></div>
+{% endfor %}
+</details>
+</section>
