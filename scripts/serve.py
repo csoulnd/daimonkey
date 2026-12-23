@@ -13,7 +13,7 @@
     POST /api/v1/update/knowledge         -> 同步知识库代码仓并重建（子进程 scripts/sync_knowledge.py）
     智能助手（账号登录，签名 Cookie 携带用户名）：
     GET/POST /api/v1/assistant/session|login|logout、GET sessions|sessions/{id}/messages|
-    status|usage|workflows、POST chat|workflows/{name}、DELETE sessions/{id}
+    status|usage、POST chat、DELETE sessions/{id}
     云剪贴板（工作台：两设备间文本同步 + 小云盘，全部需登录）：
     GET /api/v1/clipboard/items|usage、GET /api/v1/clipboard/files/{id}（下载）、
     POST /api/v1/clipboard/items（文本）|files（raw body 上传，文件名在 X-Filename 头）、
@@ -285,37 +285,6 @@ def session_user(value: str | None) -> str | None:
     if not secrets.compare_digest(_sign_session(username, expires), sig):
         return None
     return username
-
-
-def _chat_task_worker(session_id, message: str, workflow: str | None,
-                      payload: dict) -> None:
-    with _chat_lock:
-        _chat_state.update(state="running", error=None, session_id=session_id,
-                           workflow=workflow, started_at=time.time(), reply=None)
-    try:
-        if workflow:
-            result = assistant.run_internal(workflow, payload, channel="interactive")
-            _chat_state["reply"] = result["reply"]  # 工作流结果直接回显到对话面板
-        else:
-            assistant.run_chat(session_id, message)
-        _chat_state["state"] = "success"
-    except Exception as e:  # 状态机兜底：任何异常都落到 failed，界面可读
-        _chat_state.update(state="failed",
-                           error=str(e) if isinstance(e, assistant.AssistantError)
-                           else f"{type(e).__name__}: {e}")
-
-
-def _start_chat_task(session_id, message: str, workflow: str | None,
-                     payload: dict) -> bool:
-    """占用执行位并起后台线程；已被占用返回 False（调用方回 409）。"""
-    with _chat_lock:
-        if _chat_state["state"] == "running":
-            return False
-        _chat_state["state"] = "running"  # 先占位，worker 再补全字段
-    threading.Thread(target=_chat_task_worker,
-                     args=(session_id, message, workflow, payload),
-                     daemon=True).start()
-    return True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -721,8 +690,7 @@ class Handler(BaseHTTPRequestHandler):
             user = self._assistant_user()
             role = users.get_role(user) if user else None
             self._json({"authed": user is not None, "user": user,
-                        "role": role,
-                        "ops_enabled": assistant.ops_enabled()})
+                        "role": role, "capabilities": ["public_qa"] if user else []})
             return True
         user = self._assistant_user()
         if not user:
@@ -734,37 +702,9 @@ class Handler(BaseHTTPRequestHandler):
                             "default": "https://github.com/csoulnd/InferTechNote"})
             elif rest == "sessions":
                 self._json({"sessions": assistant.list_sessions(owner=user)})
-            elif rest == "usage":
-                self._json({"usage": assistant.usage_summary(),
-                            "user": user,
-                            "limits": {k: v for k, v in assistant.cfg().items()
-                                       if k in ("interactive", "internal", "ops", "execution")}})
-            elif rest == "status":
-                with _chat_lock:
-                    state = dict(_chat_state)
-                state.pop("started_at", None)
-                self._json(state | {"usage": assistant.usage_summary()})
-            elif rest == "workflows":
-                from collector import workflows
-                self._json({"workflows": workflows.describe()})
-            elif rest.startswith("ops/runs/"):
-                # 运维 run 轮询:?after=N 只回增量事件
-                rid = rest[len("ops/runs/"):]
-                if "/" in rid or not rid:
-                    self._json({"error": "bad run id"}, 400)
-                    return True
-                params = parse_qs(urlparse(self.path).query)
-                try:
-                    after = int(params.get("after", ["0"])[0])
-                except ValueError:
-                    after = 0
-                state = assistant.run_status(rid, owner=user)
-                if state is None:
-                    self._json({"error": "run 不存在或已过期"}, 404)
-                else:
-                    state["events"] = [e for e in state["events"]
-                                       if int(e.get("seq", 0)) > after]
-                    self._json(state)
+            elif rest in ("status", "usage"):
+                self._json({"state": "idle", "usage": {"interactive": assistant.usage_summary()["interactive"]},
+                            "limits": {"interactive": {"max_message_chars": assistant.cfg()["interactive"]["max_message_chars"]}}})
             elif rest.endswith("/messages") and rest.startswith("sessions/"):
                 sid = rest[len("sessions/"):-len("/messages")]
                 if sid.isdigit():
@@ -1030,17 +970,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if rest == "sessions":
                 body = self._read_json() or {}
-                mode = str(body.get("mode", "chat"))
-                if mode == "ops":
-                    if not users.is_admin(user):
-                        self._json({"error": "仅管理员可创建运维会话"}, 403)
-                        return
-                    if not assistant.ops_enabled():
-                        self._json({"error": "运维模式未启用"}, 403)
-                        return
-                sid = assistant.create_session(str(body.get("title", "")),
-                                               owner=user, mode=mode)
-                self._json({"session_id": sid, "mode": "ops" if mode == "ops" else "chat"}, 201)
+                if body.get("mode", "chat") != "chat" or set(body) - {"title", "mode"}:
+                    self._json({"error": "仅支持站内问答"}, 403)
+                    return
+                sid = assistant.create_session(str(body.get("title", "")), owner=user)
+                self._json({"session_id": sid, "mode": "chat"}, 201)
             elif rest.startswith("sessions/") and rest.endswith("/rename"):
                 sid = rest[len("sessions/"):-len("/rename")]
                 if not sid.isdigit():
@@ -1051,91 +985,25 @@ class Handler(BaseHTTPRequestHandler):
                                               owner=user)
                 self._json({"ok": bool(ok)} if ok else {"error": "会话不存在或标题为空"},
                            200 if ok else 404)
-            elif rest.startswith("sessions/") and rest.endswith("/mode"):
-                sid = rest[len("sessions/"):-len("/mode")]
-                if not sid.isdigit():
-                    self._json({"error": "bad session id"}, 400)
-                    return
-                body = self._read_json() or {}
-                mode = str(body.get("mode", "chat"))
-                if mode not in ("chat", "ops"):
-                    self._json({"error": "mode 只能是 chat 或 ops"}, 400)
-                    return
-                if mode == "ops":
-                    if not users.is_admin(user):
-                        self._json({"error": "仅管理员可切换运维模式"}, 403)
-                        return
-                    if not assistant.ops_enabled():
-                        self._json({"error": "运维模式未启用"}, 403)
-                        return
-                ok = assistant.set_session_mode(int(sid), mode, owner=user)
-                self._json({"ok": True, "mode": mode} if ok
-                           else {"error": "会话不存在"}, 200 if ok else 404)
             elif rest == "chat":
                 body = self._read_json() or {}
-                sid, message = body.get("session_id"), str(body.get("message", ""))
-                if not isinstance(sid, int):
-                    self._json({"error": "session_id 必填"}, 400)
+                sid, message, page = body.get("session_id"), body.get("message"), body.get("page", "")
+                if set(body) - {"session_id", "message", "page"}:
+                    self._json({"error": "只接受站内问题"}, 403)
                     return
-                if not message.strip():
-                    self._json({"error": "message 不能为空"}, 400)
-                    return
-                if not assistant.session_owned(sid, user):
-                    self._json({"error": "会话不存在"}, 404)
-                    return
-                assistant.check_quota("interactive")  # 提前拒绝，避免空跑
-                if _start_chat_task(sid, message, None, {}):
-                    self._json({"state": "running"}, 202)
-                else:
-                    self._json({"state": "running", "note": "已有一个任务进行中"}, 409)
-            elif rest.startswith("workflows/"):
-                name = rest[len("workflows/"):]
-                payload = self._read_json() or {}
-                assistant.check_quota("interactive")
-                if _start_chat_task(None, "", name, payload):
-                    self._json({"state": "running", "workflow": name}, 202)
-                else:
-                    self._json({"state": "running", "note": "已有一个任务进行中"}, 409)
-            elif rest == "ops/chat":
-                if not assistant.ops_enabled():
-                    self._json({"error": "运维模式未启用"}, 403)
-                    return
-                if not users.is_admin(user):
-                    self._json({"error": "仅管理员可使用运维模式"}, 403)
-                    return
-                body = self._read_json() or {}
-                sid = body.get("session_id")
-                message = str(body.get("message", ""))
-                if not isinstance(sid, int):
-                    self._json({"error": "session_id 必填"}, 400)
-                    return
-                if not message.strip():
-                    self._json({"error": "message 不能为空"}, 400)
+                if type(sid) is not int or not isinstance(message, str) or not isinstance(page, str):
+                    self._json({"error": "问题或会话格式错误"}, 400)
                     return
                 if not assistant.session_owned(sid, user):
                     self._json({"error": "会话不存在"}, 404)
                     return
-                run_id = assistant.start_ops_turn(sid, message, user)
-                self._json({"run_id": run_id, "state": "running"}, 202)
-            elif rest.startswith("ops/runs/"):
-                tail = rest[len("ops/runs/"):]
-                parts = tail.split("/")
-                rid = parts[0]
-                if len(parts) == 2 and parts[1] == "abort":
-                    ok = assistant.abort_run(rid, owner=user)
-                    self._json({"ok": True} if ok else {"error": "run 不存在"}, 200 if ok else 404)
-                elif len(parts) == 3 and parts[1] == "approvals":
-                    body = self._read_json() or {}
-                    ok = assistant.resolve_approval(rid, parts[2],
-                                                    bool(body.get("allow")), owner=user)
-                    self._json({"ok": True} if ok else {"error": "审批不存在或已失效"},
-                               200 if ok else 404)
-                else:
-                    self._json({"error": "not found"}, 404)
+                with _chat_lock:
+                    assistant.check_quota("interactive")
+                    assistant.run_chat(sid, message, owner=user, page=page)
+                self._json({"state": "success"})
             else:
-                self._json({"error": "not found"}, 404)
-        except assistant.AssistantPermission as e:
-            self._json({"error": str(e)}, 403)
+                self._read_json()
+                self._json({"error": "仅支持站内问答"}, 403)
         except assistant.AssistantBusy as e:
             self._json({"error": str(e)}, 409)
         except assistant.AssistantQuota as e:

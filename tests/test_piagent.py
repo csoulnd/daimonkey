@@ -120,26 +120,13 @@ class RunTests(unittest.TestCase):
 
 
 class ChatTaskTests(unittest.TestCase):
-    """assistant._chat_task:多轮历史重组为单次提示词。"""
-
-    def test_history_composition_and_budget(self):
-        import collector.assistant as assistant
-        importlib.reload(assistant)
-        history = [{"role": "user", "content": "第一问"},
-                   {"role": "assistant", "content": "第一答"}]
-        task = assistant._chat_task("第二问", history)
-        self.assertIn("第一问", task)
-        self.assertIn("第一答", task)
-        self.assertIn("第二问", task)
-        self.assertIn("对话记录", task)
-        # 空历史:直接透传消息
-        self.assertEqual(assistant._chat_task("只有一条", []), "只有一条")
-        # 预算截断:超长历史保留尾部
-        long_history = [{"role": "user", "content": "x" * 2000}
-                        for _ in range(30)]
-        task = assistant._chat_task("最新", long_history)
-        self.assertLessEqual(len(task), 17000)
-        self.assertTrue(task.endswith("用户: 最新"))
+    def test_no_rpc_or_history_replay(self):
+        from collector import assistant
+        for name in ("_chat_task", "start_ops_turn", "resolve_approval", "abort_run", "set_session_mode"):
+            self.assertFalse(hasattr(assistant, name))
+        self.assertFalse(hasattr(piagent, "run_turn"))
+        self.assertFalse(hasattr(piagent, "build_turn_args"))
+        self.assertNotIn("ops", assistant.cfg())
 
 
 if __name__ == "__main__":
