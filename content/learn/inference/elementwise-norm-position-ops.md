@@ -15,11 +15,11 @@ version: "v0.1"
 
 # 逐元素、归一化与位置编码融合算子
 
-如果你打开一次 70B 或 Flash 模型的 Decode Profiler（如 Nsight Systems 或 Ascend msProf），常常会惊讶地发现：那些在第五卷算力账本里 **FLOPs 占比不到 5%** 的“配角”——`Residual Add`、`RMSNorm`、`SwiGLU`、`RoPE / mRoPE` 和 `Dynamic Quant`——如果没做好融合，竟然能吃掉 **20%–35% 的真实解码时间**！
+明明只多了几次逐元素计算，为什么时间线上会出现一串小核？沿一次门控激活检查输入、中间结果和必须保留的输出，就能找到真正可省的搬运。
 
-原因在 Roofline 模型里一目了然：它们的算术强度大多只有 **`0.25–2 FLOPs/Byte`**，属于最极端的 Memory-bound 算子；每拆开多跑一个独立 Kernel，就要多付出一次 CPU Launch 延迟和两趟完整的 HBM 读写往返。
+先区分算子边界上的逻辑读写与设备测出的 HBM 流量。缓存、编译器融合、布局调整和图重放都会影响结果。
 
-先看融合前后的 HBM 访存差距以及四大高频融合族的双栈对照：
+先看归一化与激活的常见融合位置。
 
 ```learn-diagram
 op-elem-fuse-svg
@@ -33,23 +33,23 @@ op-elem-fuse-svg
   1. `Add`：读 `x` (`M`) + 读 `residual` (`M`) + 写 `h` (`M`) = `3M`；
   2. `RMSNorm`：读 `h` (`M`) + 读 `weight` + 写 `y` (`M`) ≈ `2M`；
   3. `Dynamic Quant`：读 `y` (`M`) + 写 `y_q` (`0.5M`) + 写 `scale` ≈ `1.5M`；
-  - 合计 **3 次 Kernel Launch、高达 `6.5M` 的 HBM 访存**！
-- **片上紧融合（1 个 Fused Kernel）**：
-  - 只需把 `x` 和 `residual` 从 HBM 读进片上寄存器/SRAM（或昇腾 Vector 的 Unified Buffer）一次，在片上依次完成加法、平方和归约求 RMS、乘缩放权重、求每行最大值 `amax` 并完成 INT8/FP8 量化，最后把更新后的 `residual` 和压缩后的 `y_q` 写回 HBM——**仅 1 次 Launch、访存降至 `~3.5M`，带宽开销直接砍掉近一半！**
+  - 若中间结果都物化，忽略参数与 scale，合计约 6.5M 逻辑读写。
+- **理想融合的下界**：
+  - 读两个输入 2M，写量化输出 0.5M。若残差和 h 仍要返回，再写 M，合计 3.5M。实际接口若还返回未量化的 y，也要计入。
 
-## 2. 生产框架里的四大核心融合模式（双栈实测对照）
+## 2. 四种融合的适用边界 {#2-生产框架里的四大核心融合模式双栈实测对照}
 
 ### 2.1 残差 + 归一化（+ 在线量化）融合
 
 - **计算契约**：给定 `(x, residual, weight, eps)`，原地更新 `residual = x + residual`，同时输出归一化（以及可选的量化）结果，供紧随其后的 QKV 或 FFN 量化线性层直接消费；
 - **`vllm`（CUDA）**：位于 `vllm/model_executor/layers/layernorm.py` 与 `csrc/layernorm_kernels.cu`，核心为 **`fused_add_rms_norm`**；启用 FP8/INT8 时结合 `torch.compile` 或融合核直接产出 `(quantized_out, scales)`；
-- **`vllm-ascend`（CANN）**：位于 `vllm_ascend/ops/layernorm.py`，直接调用 **`torch_npu.npu_add_rms_norm`**（及带量化输出的融合变体），一次在 Vector 单元 UB 内跑完残差加、归约与量化。
+- **VA**：普通 AscendRMSNorm 是否带上残差、偏置，要看[实际分派条件](/learn/inference/operator-dispatch-and-fusion#norm-dispatch)。动态量化需要另外核对调用。
 
 ### 2.2 门控激活融合（SwiGLU / GeGLU + 反量化/量化）
 
 - **计算契约**：第三卷学过，现代 FFN 的 `W_gate` 与 `W_up` 通常合并为一次宽 GEMM 输出 `[T, 2·D_ff]`。激活核把后一维对半切开，原地算出 `SiLU(gate) ⊙ up`（输出 `[T, D_ff]`），直接避免把切分后的两个中间张量落回 HBM；
 - **`vllm`（CUDA）**：`vllm/model_executor/layers/activation.py` → **`silu_and_mul`** / **`gelu_and_mul`**（及 FP8 量化输出融合版）；
-- **`vllm-ascend`（CANN）**：`vllm_ascend/ops/activation.py` → **`npu_swiglu`** / **`AscendSwigluOAIAndMul`**，在量化 MoE/FFN 路径中进一步将“上投影输出反量化 → SwiGLU 激活 → 下投影前动态量化”压成极少数片上步骤。
+- **VA**：普通 AscendSiluAndMul 调用 npu_swiglu。Step 变体另有上下限处理，不能直接用普通 SwiGLU 替代。
 
 ### 2.3 位置编码旋转（RoPE 与多模态 mRoPE 原地核）
 
@@ -58,12 +58,28 @@ op-elem-fuse-svg
 
 ### 2.4 跨通信边界的图级融合：`AllReduce → Add → RMSNorm → Quant`
 
-在 TP 多卡推理中，每层 `O-proj` 和 `FFN down-proj` 之后紧跟着一次 `AllReduce`，紧接着又是 `Add + RMSNorm + Quant`：
+部分 TP 配置中，输出投影的规约后紧接残差、归一化及量化。相邻调用只提供融合机会，还要满足图模式匹配、张量布局和通信组约束。
 
 - **`vllm`**：在 `vllm/compilation/` 中开启 `PassConfig` 下的 **`fuse_allreduce_rms`**，由 Functional IR 自动匹配这一模式，把跨卡归约完成的数据直接送进融合 RMSNorm+Quant 核；
-- **`vllm-ascend`**：与 **MC2 通算融合大算子**（第七篇详述）衔接，把矩阵乘+AllReduce 与后续的 `npu_add_rms_norm` 紧连编排，把层间边界气泡压到最低。
+- **VA**：矩阵乘与通信的融合、归一化与激活的融合属于不同边界。需检查实际生成图和算子时间线。
 
-清扫完这些最容易拖慢 Decode 的轻量融合算子后，下一篇我们正面硬刚整网最重、算力与带宽占比最高的基石——[稠密与量化矩阵乘（FP8 / INT8 / W4A16 / FP4）](/learn/inference/dense-and-quantized-gemm)。
+### SwiGLU Step 少写了什么，什么时候又要复制？ {#gate-traffic-topic}
+
+VA cf80a9ee 的 Step Triton 实现按行读入连续的 [gate | up]，前后各 N 项。注意限幅顺序。令 L=7，若 gate=8、up=−9，先算 SiLU(8)≈7.997，再截成 7，乘以 −7，结果是 −49。
+
+```text
+AscendSwigluStepAndMul.forward_oot
+  ↓ swiglustep_forward_triton
+[... , 2N] → 连续行 → 切成 gate 和 up
+  ↓ FP32 计算，再转回输入 dtype
+min(SiLU(gate), L) × clamp(up, −L, L)
+  ↓ [... , N]
+```
+
+末维必须是偶数。非连续输入先 contiguous()，随后检查输出行对齐。直接 forward_oot 不会因为对齐失败而自动退回。另一个 swiglustep_forward 入口要求提供 limit，缺少 Triton 才走 native。以上约束仅针对这里的 Step 实现。
+
+实测时固定输入、精度和步数，先对齐输出，再分别检查布局复制、启动次数与内存计数器。下一篇转到[矩阵乘分块](/learn/inference/dense-and-quantized-gemm)。
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/activation.py#L37-L97">普通与 Step 入口</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/activation/swiglustep.py#L61-L76">逐行计算与限幅次序</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/activation/swiglustep.py#L78-L119">连续化、对齐和输出形状</a></li></ul></details>
 
 ## 参考资料
 - [vLLM Model Executor Layers (LayerNorm / Activation / RoPE)](https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers)

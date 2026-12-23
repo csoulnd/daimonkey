@@ -119,7 +119,7 @@
 </div></div></section>
 {% elif kind == 'elem_fuse_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="elem_fuse" aria-label="逐元素、归一化与位置编码融合前后 HBM 访存对比图">
-  <figcaption>轻量算子融合威力：为什么不到 5% FLOPs 的 Memory-bound 核在 Decode 阶段必须紧融合？</figcaption>
+  <figcaption>轻量算子融合：哪些中间结果可以留在片上？</figcaption>
   <svg viewBox="0 0 820 440" role="img" aria-label="上方展示未融合残差加、RMSNorm、动态量化与 RoPE 产生 6 次以上 HBM 读写往返，下方展示融合后仅 1 次片上流水读写与四种典型融合模式对照">
     <defs>
       <marker id="ef-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -129,7 +129,7 @@
 
     <!-- 上半区：未融合 vs 融合 HBM 读写对比 -->
     <rect x="12" y="12" width="796" height="196" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
-    <text x="26" y="35" class="fam-vendor" fill="var(--hue-red)">① 未融合（逐个独立 Kernel）：每步都要写回再读出 HBM，带宽与 Launch 延迟成倍浪费</text>
+    <text x="26" y="35" class="fam-vendor" fill="var(--hue-red)">① 未融合（逐个独立 Kernel）：物化中间结果增加逻辑读写</text>
 
     <rect x="26" y="48" width="118" height="36" rx="5" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.7"/>
     <text x="85" y="70" text-anchor="middle" class="fam-mono">Residual Add</text>
@@ -153,18 +153,18 @@
     <text x="26" y="114" class="fam-vendor" fill="var(--hue-green)">② 片上紧融合（Fused Kernel）：中间态常驻寄存器 / SRAM / 昇腾 UB，不落回 HBM！</text>
 
     <rect x="26" y="128" width="96" height="62" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
-    <text x="74" y="155" text-anchor="middle" class="fam-mono">HBM 读 1 次</text>
+    <text x="74" y="155" text-anchor="middle" class="fam-mono">读取输入</text>
     <text x="74" y="172" text-anchor="middle" class="fam-box-s">(x, residual)</text>
     <line x1="122" y1="159" x2="148" y2="159" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#ef-arr)"/>
 
     <rect x="152" y="126" width="494" height="66" rx="8" fill="var(--hue-green)" fill-opacity="0.13" stroke="var(--hue-green)" stroke-width="1.3"/>
     <text x="399" y="146" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">单次 Kernel 内片上流水（Registers / SRAM / Ascend UB）</text>
     <text x="399" y="166" text-anchor="middle" class="fam-mono">Residual Add ➔ 方差归约 RMSNorm ➔ 在线求 Scale ➔ INT8/FP8 量化</text>
-    <text x="399" y="182" text-anchor="middle" class="fam-box-s">仅 1 次 Launch，减少 60%–75% 显存带宽消耗！</text>
+    <text x="399" y="182" text-anchor="middle" class="fam-box-s">理想融合减少中间读写，实际流量需测量</text>
 
     <line x1="646" y1="159" x2="672" y2="159" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#ef-arr)"/>
     <rect x="676" y="128" width="116" height="62" rx="6" fill="var(--panel2)" stroke="var(--hue-green)"/>
-    <text x="734" y="155" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">HBM 写 1 次</text>
+    <text x="734" y="155" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">写回输出</text>
     <text x="734" y="172" text-anchor="middle" class="fam-box-s">(低精度输出+Scale)</text>
 
     <!-- 下半区：四大经典融合族双栈对照 -->
@@ -211,6 +211,39 @@
     <text x="14" y="431" class="fam-legend">核心原则：对于算术强度极低的逐元素与归约算子，一切优化的唯一目标就是「合并 Launch、把中间态锁死在片上高速缓存里」。</text>
   </svg>
 </figure>
+<section class="gatepass" id="gate-traffic" data-math-interactive hidden>
+<style>
+.gatepass{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.gatepass .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.gatepass .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.gatepass button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.gatepass button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.gatepass button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.gatepass .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.gatepass small{display:block;font-size:13px}
+@media(max-width:760px){.gatepass .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.gatepass .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.gatepass .memory{border-color:var(--hue-green)}
+.gatepass .choice{border-color:var(--hue-orange)}
+.gatepass .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.gatepass .controls label{min-width:0}
+.gatepass [hidden]{display:none}
+.gatepass small{color:var(--dim)}
+.gatepass{font-size:14px;scroll-margin-top:84px}
+.gatepass .controls :is(select,input){margin:0;box-sizing:border-box;font-size:14px}</style>
+<b>SwigluStep · 追踪一次临时张量写回</b>
+<div class="both"><div class="controls">
+<label>Rows M<select data-m><option>1</option><option>16</option></select></label>
+<label>Half width N<select data-n><option>1280</option><option>1281</option><option>256</option></select></label>
+<label>输入布局<select data-layout><option value="dense">连续</option><option value="copy">非连续</option></select></label>
+</div><div>
+<div class="unit" data-shape></div>
+<div class="unit choice"><b>Separate · 教学拆分</b><div data-parts></div></div>
+<div class="unit memory"><b>Fused · Step Triton</b><div data-fused></div></div>
+<div class="out" data-total aria-live="polite"></div>
+<small>固定 BF16。每份 U 为 M×N×2 字节。拆分对照假设 SiLU、两次限幅、乘法独立，三份临时量都以 BF16 写回并重读。仅比较算子边界的逻辑字节，未模拟中间舍入，也不代表 native 实际启动次数。</small>
+</div></div>
+</section>
 {% elif kind == 'gemm_quant_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="gemm_quant" aria-label="稠密与量化 GEMM 双硬件微架构直觉及三大执行范式对照图">
   <figcaption>稠密与量化矩阵乘：双硬件分块微架构直觉（Tensor Core vs 达芬奇 Cube）与三大量化 GEMM 路径</figcaption>

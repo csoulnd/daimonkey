@@ -720,6 +720,22 @@
     draw();root.hidden=false;
   });
 
+  document.querySelectorAll("#gate-traffic").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),set=(k,v)=>el(k).textContent=v;
+    const target=document.getElementById("gate-traffic-topic");
+    if(target)target.after(root);
+    function draw(){
+      const m=+el("m").value,n=+el("n").value,copy=el("layout").value==="copy",u=m*n*2;
+      const size=k=>Number((k*u/1024).toFixed(4))+" KiB";
+      set("shape","X ["+m+", "+2*n+"] · U = "+u+" B · 输出行 "+n*2+" B");
+      set("parts","读 gate、up 与写出结果共 3U。SiLU 输出、限幅后的 gate 与 up 额外读写 6U，共 "+size(9)+"。");
+      set("fused",(copy?"连续化另读写 4U（"+size(4)+"）。":"连续输入无需复制。")+(n%16?"输出行未对齐 32 B。":"每行一次读入两半，写回结果，合计 3U = "+size(3)+"。"));
+      set("total",n%16?"停止 · N 不是 16 的倍数，触发对齐断言。":"Y ["+m+", "+n+"] · 含准备共 "+size(copy?7:3)+"。对比可直接读原布局的拆分模型，少 "+size(copy?2:6)+"。");
+    }
+    root.querySelectorAll("select").forEach(x=>x.onchange=draw);
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#norm-dispatch").forEach(root=>{
     const node=k=>root.querySelector("[data-n"+k+"]");
     const inputs=root.querySelectorAll("select");
