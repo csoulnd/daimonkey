@@ -185,7 +185,71 @@
 {% elif kind == 'model' %}
 <figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
   <figcaption>{{ title }}</figcaption>
-{% if model in ['v4pro','v4flash'] %}
+{% if model == 'qwen35' %}
+<section class="q35state" id="q35-state" hidden>
+<style>
+.q35state{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.q35state .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.q35state .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.q35state button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.q35state button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.q35state button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.q35state .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.q35state small{display:block;font-size:13px}
+@media(max-width:760px){.q35state .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.q35state{scroll-margin-top:80px;font-size:14px}
+.q35state .controls button{text-align:left;padding-left:8px}
+.q35state :is(select,input){display:block;width:100%;min-height:44px;font:inherit;color:var(--ink);background:var(--panel);accent-color:var(--hue-blue);border-radius:6px}
+.q35state .tile{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.q35state .memory{border-color:var(--hue-green)}
+.q35state .gate{border-color:var(--hue-orange)}
+.q35state .strip{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:4px 0}
+.q35state .strip span{padding:4px 7px;background:var(--hue-green-line);border-radius:5px}
+.q35state .strip .new{background:var(--hue-blue-line);font-weight:700}
+.q35state .controls label{min-width:0}
+.q35state [hidden]{display:none}
+.q35state small{color:var(--dim)}
+</style>
+<strong>Qwen3.5-397B-A17B · Decode · <span data-q-title></span></strong>
+<div class="both">
+  <div class="controls">
+    <b>Layer · 零基</b>
+    <button type="button" data-q-layer="2">L2 · Gated DeltaNet</button>
+    <button type="button" data-q-layer="3">L3 · Full GQA</button>
+    <label data-q-range>逐层查看</label>
+    <label>已有前缀 P<select data-q-prefix>{% for n in [4,1024,8192,65536] %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select></label>
+    <b>Decode Step</b>
+    <button type="button" data-q-step="1">追加第 1 位</button>
+    <button type="button" data-q-step="2">追加第 2 位</button>
+    <button type="button" data-q-omit>漏恢复 S₀</button>
+    <button type="button" data-q-reset>恢复示例</button>
+  </div>
+  <div>
+    <div class="tile"><b data-q-input></b><small data-q-desc></small></div>
+    <div data-q-linear>
+      <div class="tile memory"><b>↓ Conv State · 写入卷积前投影</b>
+      <div class="strip" data-q-conv></div><small data-q-drop></small>
+      <small>[B, 12288, 4] · (16 Q + 16 K + 64 V) × 128 通道</small></div>
+      <div class="tile gate"><b>↓ Causal Conv + SiLU → q, k, v</b>
+      <div data-q-value></div><small>标量教学假设，直接给定卷积后输入。衰减 α 和纠错门 β 来自并行投影，均设为 0.5。</small></div>
+      <div class="tile memory"><b>↓ Delta Rule · 先衰减，再纠错</b>
+      <div data-q-decay></div><div data-q-delta></div><div data-q-write></div>
+      <small>本层矩阵 [B, 64, 128, 128]，末两维为 K、V。示例将单头缩成 1×1，忽略归一化微量项。</small></div>
+    </div>
+    <div data-q-full>
+      <div class="tile memory"><b>↓ KV Cache · 旧行保留，末尾追加</b>
+      <div class="strip" data-q-keys></div><div class="strip" data-q-values></div>
+      <small data-q-shape></small></div>
+      <div class="tile gate"><b>↓ Causal Attention → Output Gate</b>
+      <div data-q-read></div><small>32 个 Q 头共享 2 组 K/V，每组服务 16 个 Q 头。旧位置不重新投影。</small></div>
+    </div>
+    <div class="out" aria-live="polite"><b data-q-out></b><div data-q-note></div></div>
+    <small data-q-compare></small>
+  </div>
+</div>
+<small>蓝色为当前输入，绿色为保留状态。两层处理同一位置，使用各自的投影。只计单层逻辑元素，未计并行、检查点与对齐。下方整网图同步切层。</small>
+</section>
+{% endif %}{% if model in ['v4pro','v4flash'] %}
 {% if model == 'v4pro' %}
 <style>
 .v4read{scroll-margin-top:80px;line-height:1.55;font-size:14px;text-align:left;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

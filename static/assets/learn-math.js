@@ -2411,7 +2411,7 @@
           stack: [
             ["多模态输入嵌入", "262K 原生上下文", "blue"],
             ["3 × GDN 线性层", "Gated DeltaNet · O(1) 状态", "green"],
-            ["1 × Full GQA 层", "每 4 层保 1 次精准全局回忆", "blue"],
+            ["1 × Full GQA 层", "每 4 层有 1 层可见全局前缀", "blue"],
             ["397B MoE（17B 激活）", "高性价比稀疏 FFN 主干", "orange"],
             ["LM Head 输出", "奠定 Qwen 混合架构路线", "violet"]
           ],
@@ -2423,13 +2423,13 @@
             { t: "② RMSNorm + 局部短卷积（GDN 层）", s: "经 causal_conv1d 提取局部时间特征", shape: "[T, D] ➔ Q, K, V, 衰减门控", hw: "变长 causal_conv1d 融合核", spec: "每 4 层中有 3 层走 GDN",
               note: "GDN 层先做极轻的短因果卷积与门控投影，为状态更新准备好衰减系数与写入增量。" },
             { t: "③ 3×GDN 线性状态 + 1×Full GQA", s: "75% 层定长状态不涨 KV，25% 层全局精算", shape: "GDN O(1) 状态 / Full KV", hw: "Prefill 块并行 · Decode 递归", spec: "整网常规 KV 暴降 75%！",
-              side: ["O(1) 定长状态槽", "无论多长上下文一字节不涨", "green"],
+              side: ["O(1) 定长状态槽", "单份矩阵和卷积历史定长", "green"],
               note: "通过 3:1 混排，既用 GDN 砍掉了 3/4 层的常规 KV Cache 膨胀，又靠周期性 Full Attention 兜底精确检索与多跳推理。" },
             { t: "④ 残差回汇与归一化", s: "O-proj + AddRMSNorm 原地更新", shape: "[T, D] ➔ [T, D]", hw: "融合 AddRMSNorm", spec: "标准单流 Pre-Norm",
               note: "输出投影回残差主干后立即进入 MoE 路由层。" },
             { t: "⑤ 397B MoE（17B 激活）", s: "细粒度专家 + 共享专家 SwiGLU", shape: "[T, D] ➔ 17B Grouped GEMM", hw: "FP8 / W8A8 Grouped GEMM", spec: "397B 总参 / 17B 激活",
               side: ["高并发部署友好", "17B 激活兼顾质量与速度", "orange"],
-              note: "配合 3:1 混合线性显著省下的 KV 显存，单机 8 卡即可支持超高并发的 262K 请求。" },
+              note: "可承载的请求数还受权重精度、全注意力层历史长度和状态池预算影响。" },
             { t: "⑥ LM Head 输出", s: "大词表免排序采样", shape: "[B, D] ➔ [B, V]", hw: "FlashInfer / npu_top_k_top_p", spec: "验证了 GDN 大规模可行性",
               note: "Qwen3.5 的痛点在于剩余 25% 的 Full Attention 层在更长上下文下仍有 O(L²) 压力，由此催生了 Qwen3.8-Next 的 QSA 升级。" }
           ]
@@ -3079,7 +3079,81 @@
       return {mode:mode,items:items,detail:detail,index:index,labels:labels};
     }
 
+    const stateLab=figure.querySelector("#q35-state");
+    let prefixSize=4, stepNo=1, missingState=false;
+    function qField(name){return stateLab.querySelector("[data-q-"+name+"]");}
+    function syncQ(){
+      length=prefixSize+stepNo;
+      curStep=2;
+      render();
+    }
+    function initQ(){
+      panel.hidden=true;
+      panel.style.display="none";
+      stateLab.hidden=false;
+      qField("range").appendChild(range);
+      stateLab.querySelectorAll("[data-q-layer]").forEach(b=>b.onclick=()=>{
+        pathLayer=+b.dataset.qLayer; syncQ();
+      });
+      stateLab.querySelectorAll("[data-q-step]").forEach(b=>b.onclick=()=>{
+        stepNo=+b.dataset.qStep; syncQ();
+      });
+      qField("prefix").onchange=e=>{prefixSize=+e.target.value;syncQ();};
+      qField("omit").onclick=()=>{missingState=!missingState;syncQ();};
+      qField("reset").onclick=()=>{prefixSize=4;stepNo=1;missingState=false;pathLayer=2;syncQ();};
+    }
+    function drawQ(n,linear){
+      const set=(name,val)=>{qField(name).textContent=val;};
+      const len=prefixSize+stepNo, pos=len-1;
+      stateLab.querySelectorAll("[data-q-layer]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.qLayer===n));
+      stateLab.querySelectorAll("[data-q-step]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.qStep===stepNo));
+      qField("prefix").value=prefixSize;
+      qField("linear").hidden=!linear;
+      qField("full").hidden=linear;
+      qField("omit").hidden=!linear;
+      qField("omit").setAttribute("aria-pressed",missingState);
+      set("omit",missingState?"恢复 S₀ = 2":"漏恢复 S₀");
+      set("title","L"+n+" · "+(linear?"Gated DeltaNet":"Full GQA"));
+      set("input","t"+pos+" → L"+n+" · "+(linear?"QKV Projection":"Q/K/V Projection + RoPE (Q, K)"));
+      set("desc","前缀 "+prefixSize+" 位 + 新增 "+stepNo+" 位。当前只计算 t"+pos+"。");
+      const append=(node,t,fresh)=>node.appendChild(el("span",fresh?"new":"",t));
+      if(linear){
+        const conv=qField("conv");
+        conv.replaceChildren();
+        for(let i=pos-3;i<=pos;i++)append(conv,"t"+i,i===pos);
+        set("drop","移出 t"+(pos-4)+"，写入 t"+pos+"。标签代表投影向量。");
+        let state=missingState?0:2;
+        const trace=[state];
+        for(let i=1;i<=stepNo;i++){
+          const v=2+i, decay=state*0.5, delta=(v-decay)*0.5;
+          set("value","q = k = 1，v = "+v+"。");
+          set("decay","D = α × "+state+" = "+decay);
+          set("delta","δ = β × (v − D × k) = 0.5 × ("+v+" − "+decay+") = "+delta);
+          state=decay+delta;
+          trace.push(state);
+          set("write","S"+i+" = D + k × δ = "+state);
+        }
+        const diff=(stepNo===1?2:2.5)-state;
+        set("out","Core Readout · q × S"+stepNo+" = "+state);
+        set("note","S 路径 "+trace.join(" → ")+(missingState?"。只漏恢复前缀矩阵，读出比完整恢复少 "+diff+"。":"。之后还需门控归一化和输出投影。"));
+      }else{
+        for(const [key,tag] of [["keys","K"],["values","V"]]){
+          const strip=qField(key);
+          strip.replaceChildren();
+          append(strip,tag+"[0…"+(prefixSize-1)+"]",false);
+          if(stepNo===2)append(strip,tag+"["+prefixSize+"]",false);
+          append(strip,"+ "+tag+"["+pos+"]",true);
+        }
+        set("shape","K、V 各 [B, 2, "+len+", 256]，本步每条序列新增 2 × 2 × 256 = 1024 个元素。");
+        set("read","t"+pos+" 的每个查询头可读取 t0–t"+pos+"，共 "+len+" 个位置。");
+        set("out","本层每条序列共 "+(len*1024).toLocaleString("en-US")+" 个 K/V 元素");
+        set("note","本层不读 GDN 的递归矩阵。隐藏表示仍由上一层传入。");
+      }
+      set("compare","同一长度下，每条序列、每层的状态对照 · GDN 1,048,576 个矩阵元素 + 49,152 个卷积元素，Full GQA "+(len*1024).toLocaleString("en-US")+" 个 K/V 元素。");
+    }
+    if(stateLab)initial=2;
     var pathLayer = initial, length = isV4 ? (pro ? 128 : 2052) : 8192;
+    if(stateLab)length=prefixSize+stepNo;
     var cacheView = figure.querySelector(".v4read");
     var tracePos=126, lineNo=0, lowered=false;
     function cacheEl(key) { return cacheView.querySelector("[data-"+key+"]"); }
@@ -3215,6 +3289,7 @@
       }
       bridge.append(familyLink,overview,official);
       if (isV4 && cacheView) connectCache();
+      if(stateLab)initQ();
     }
     function attentionView(base) {
       var steps = base.steps.map(function (s) {return Object.assign({},s);});
@@ -3253,6 +3328,7 @@
         steps[4].shape = "[T, D] → [T, D]";
       } else {
         var linear = n%4!==3;
+        if(stateLab)drawQ(n,linear);
         mode = linear ? "Gated DeltaNet" : qsa ? "QSA" : "Full GQA";
         index = linear ? 1 : 2;
         var budget = Math.min(length,2048);
@@ -3512,6 +3588,7 @@
     if (nextBtn) nextBtn.addEventListener("click", function () { if (curStep < fam.models[curModel].steps.length - 1) { curStep++; render(); } });
     if (resetBtn) resetBtn.addEventListener("click", function () {
       if (probe || isV4 || isQ) { pickedBlock=0; pathLayer = initial; length = 8192; }
+      if(stateLab){prefixSize=4;stepNo=1;missingState=false;length=5;}
       if(isV4){length=pro?128:2052;tracePos=126;lineNo=0;lowered=false;}
       if (flash) { flashLayer = 3; tokens = 8; poolPick = 0; }
       if (loop) { gates = [0.25,0.75]; kvPick = 7; }

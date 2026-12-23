@@ -27,11 +27,15 @@ version: "v0.4"
 
 ### 2.1 演进基线 Qwen3.5：`3×GDN + 1×Full` 线性混合栈
 
-**Qwen3.5（397B 总参 / 17B 激活，262K）** 是通义家族全面拥抱混合线性注意力的里程碑——每 4 层为一组，前 3 层运行 **Gated DeltaNet（GDN）** 定长递归状态，第 4 层保留一层 **Gated Full Attention** 做全局精确召回，再接稀疏 MoE，在大幅削减 KV Cache 的同时守住了复杂推理精度：
+**同一条请求又来一个 token，为什么 L2 改写旧状态，L3 却要追加一行？** [Qwen3.5-397B-A17B 文本配置](https://huggingface.co/Qwen/Qwen3.5-397B-A17B/blob/main/config.json) 的 60 层主干按 3+1 重复。零基 L0–2 各自保存 Gated DeltaNet 的卷积历史和递归矩阵，L3 单独保存 Full GQA 的 K/V。每层传给下一层的是隐藏表示，各层的缓存留在本层。
+
+先追加两步，再模拟只漏恢复 L2 的递归矩阵。切换到 L3 对照可见位置数。图中保持其他输入不变，以便隔离误差，真实网络的后续层也会受上游变化影响。
 
 ```learn-diagram
 fam-qwen-35
 ```
+
+**分块算和逐步算，什么时候能接上？** 起始递归矩阵、卷积历史、输入顺序与门控相同，且块间正确传递末态时，两种算法表达同一递推，浮点舍入仍可能不同。[Transformers v5.5.0 参考实现](https://github.com/huggingface/transformers/blob/v5.5.0/src/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py#L287-L485) 在本层已有缓存且输入长度为 1 时走增量路径。该版本的 chunk 分支传入 `initial_state=None`，不能据此假定任意多 token 续块会自动接上已有状态。
 
 ### 2.2 Qwen3.8-Flash-Next（Qwen4 预览）：`GDN + QSA`、4 路 `GR` 与 51B 外置 N-gram
 
@@ -54,7 +58,7 @@ fam-qwen-38-next
 ## 4. 推理部署与算子适配清单
 
 1. **GDN + QSA 混合内核支持**：确认推理框架（vLLM / SGLang）支持 `Gated DeltaNet` 的 chunked-prefill 融合核与 `QSA` 微块索引稀疏核；
-2. **Prefix Cache 与线性状态快照**：与所有混合线性注意力模型一样，GDN 层的历史状态不是按 token 切片拼接的 KV 块，开启 Prefix Caching 时必须依赖框架的 **Recurrent State Checkpoint** 机制；
+2. **混合缓存与前缀复用**。缓存管理器要在同一前缀边界找齐逐位置缓存和各 GDN 层的卷积、递归状态，或补算缺失部分。单份 GDN 状态大小固定，保留多个检查点仍要额外空间。实际页布局、状态精度和复用粒度依后端而定。
 3. **51B N-gram 主机预取配置**：检查主机内存带宽、锁页内存配额与 PCIe 通道，确保 N-gram 异步预取能被前序层计算完全掩盖。
 
 下一篇也是本卷压轴篇——[MiniMax 系列：M2.5 / M2.7 到 M3](/learn/inference/minimax-family)将复盘 MiniMax 极具特色的架构钟摆演进。
