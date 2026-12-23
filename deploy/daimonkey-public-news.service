@@ -1,0 +1,22 @@
+[Unit]
+Description=Public news only (isolated feed pass, no private build)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=daimonkey
+Group=daimonkey
+WorkingDirectory=__INSTALL_ROOT__
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=__INSTALL_ROOT__/.venv/bin/python -m scripts.news_refresh daily
+TimeoutStartSec=15min
+Restart=no
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=__INSTALL_ROOT__/data/public-news __INSTALL_ROOT__/dist/dir __INSTALL_ROOT__/dist/assets
+MemoryMax=384M
+CPUQuota=50%
