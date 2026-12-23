@@ -276,7 +276,7 @@
     <text x="26" y="304" class="fam-box-s">• DeepGEMM（1×128×128 细粒度缩放）</text>
     <text x="26" y="330" class="fam-mono" fill="var(--hue-violet)">vllm-ascend（INT8 W8A8_DYNAMIC）</text>
     <text x="26" y="348" class="fam-box-s">• npu_dynamic_quant + npu_quant_matmul</text>
-    <text x="26" y="364" class="fam-box-s">• NZ 权重直喂 Cube，双倍吞吐</text>
+    <text x="26" y="364" class="fam-box-s">• 按实际布局与形状评估吞吐</text>
     <text x="26" y="406" class="fam-mono-dim">Prefill 与大 Batch Decode 全能王者</text>
 
     <rect x="282" y="222" width="256" height="202" rx="9" fill="var(--bg)" stroke="var(--hue-orange)"/>
@@ -287,7 +287,7 @@
     <text x="296" y="304" class="fam-box-s">• 寄存器内极速解包成 FP16 喂 TensorCore</text>
     <text x="296" y="330" class="fam-mono" fill="var(--hue-violet)">vllm-ascend（W4A16 / W8A16）</text>
     <text x="296" y="348" class="fam-box-s">• npu_weight_quant_batchmatmul</text>
-    <text x="296" y="364" class="fam-box-s">• 加载期对齐硬件分形块，省 4× HBM</text>
+    <text x="296" y="364" class="fam-box-s">• 低比特打包另计缩放和对齐</text>
     <text x="296" y="406" class="fam-mono-dim">小 Batch Decode 速度极快，大 Batch 受限</text>
 
     <rect x="552" y="222" width="256" height="202" rx="9" fill="var(--bg)" stroke="var(--hue-green)"/>
@@ -304,6 +304,37 @@
     <text x="14" y="445" class="fam-legend">核心要点：高效量化 GEMM 拼的不是数学公式，而是「硬件友好内存排布 + 异步分块搬运 + 反量化/缩放核内 Epilogue 融合」。</text>
   </svg>
 </figure>
+<section class="tilemath" id="tile-scale" data-math-interactive hidden>
+<style>
+.tilemath{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.tilemath .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.tilemath .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.tilemath button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.tilemath button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.tilemath button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.tilemath .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.tilemath small{display:block;font-size:13px}
+@media(max-width:760px){.tilemath .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.tilemath .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.tilemath .memory{border-color:var(--hue-green)}
+.tilemath .choice{border-color:var(--hue-orange)}
+.tilemath .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.tilemath .controls label{min-width:0}
+.tilemath [hidden]{display:none}
+.tilemath small{color:var(--dim)}
+.tilemath{font-size:14px;scroll-margin-top:84px}
+.tilemath .controls :is(select,input){margin:0;box-sizing:border-box;font-size:14px}</style>
+<b>Scale × Partial Sum · M=1，K=4，N=2</b>
+<small>教学整数码 · Xq=[1,2,1,2]，激活 scale=0.5。Wq 两列为 [2,1,2,1] 和 [1,1,−1,−1]。切换 scale 时整数码固定，表示的实数权重随之变化。</small>
+<div class="both"><div class="controls">
+<button data-scale="group">按组和列</button><button data-scale="column">仅按列</button>
+<label>Tile K<select data-bk><option>2</option><option>1</option><option>4</option></select></label>
+</div><div>
+<div class="unit"><b>Tile → K 范围</b><div data-tiles></div></div>
+<div class="unit memory" data-left></div><div class="unit memory" data-right></div>
+<div class="unit choice" data-wrong></div><div class="out" data-total aria-live="polite"></div>
+<small>缩例不对应特定硬件 tile。只有缩放乘积沿 K 不变时，统一后乘才对任意输入都成立。</small></div></div>
+</section>
 {% elif kind == 'paged_attn_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="paged_attn" aria-label="KV 写入、Online Softmax 分块 PagedAttention、Split-K 与双后端对照图">
   <figcaption>KV 写入与标准 Attention 后端：Slot 散列写页、Online Softmax 分块免落盘与 FlashAttn / FlashInfer / 昇腾 FIA 对照</figcaption>

@@ -16,7 +16,7 @@ version: "v0.1"
 
 # 稠密与量化矩阵乘（FP8 / INT8 / W4A16 / FP4）
 
-如果把 Transformer 里的线性投影（`QKV`、`O-proj`、`Gate/Up/Down`、`LM Head`）加起来，它们贡献了 Prefill 阶段 **70%–90% 的 FLOPs** 与 Decode 阶段**绝大部分权重读带宽**。在 `vllm` 与 `vllm-ascend` 源码中，稠密线性层（`linear.py`）和量化线性层（`quantization/`）共享同一套抽象骨架，只在底层按硬件与精度路由到不同的矩阵乘内核。
+Transformer 的 QKV、输出投影和前馈层都用到矩阵乘。矩阵维度相同，缩放因子的分组方式不同，也可能改变累加顺序。
 
 先通过一张图建立 **GPU Tensor Core vs 昇腾 Cube 的分块微架构直觉**，并横览三大量化 GEMM 范式：
 
@@ -26,12 +26,12 @@ op-gemm-quant-svg
 
 ## 1. 微架构直觉专栏：为什么 GEMM 必须分块（Tiling）？
 
-第五卷 Roofline 已经说明，HBM 带宽（~1.6–3.35 TB/s）比片上算力（320–1979 TFLOPS）慢了两个数量级。如果算一次 `[M, K] × [K, N]` 的每个输出元素都要去 HBM 现读一整行 `A` 和一整列 `B`，芯片 99% 的时间都会饿死。
+同一块 A 可以服务多个输出列，同一块 B 可服务多个输出行。Roofline 比较的是计算强度与峰值算力除以带宽得到的门槛，两者单位都是 FLOP/Byte。
 
-**分块（Tiling）+ 双缓冲（Double Buffering）** 是所有高性能 GEMM 的共同灵魂：
+**分块与流水**分别解决数据复用和等待问题。
 
 - 把大矩阵切成能放进片上高速缓存的小块 `BM × BK` 与 `BK × BN`，搬进片上一次后，让硬件矩阵引擎在极高的片上带宽下反复乘加复用 `BM` 和 `BN` 次；
-- **双缓冲隐藏搬运**：当矩阵单元正在算第 `k` 块乘加时，异步搬运引擎已经把第 `k+1` 块从 HBM 预搬进另一块片上缓冲区！
+- **双缓冲**让第 k 块计算与下一块搬运有机会重叠。能否遮住搬运取决于块大小、片上资源和两段耗时。
 
 对比两大硬件平台的具体数据通路：
 
@@ -51,34 +51,45 @@ Prefill 的矩阵行数取决于本轮实际获批的输入量，Decode 则取�
 
 ## 2. 三大量化 GEMM 执行范式（双栈源码对照）
 
-### 2.1 W8A8 缩放矩阵乘（高并发生产绝对主力）
+### 2.1 W8A8 缩放矩阵乘 {#21-w8a8-缩放矩阵乘高并发生产绝对主力}
 
-权重和激活都是 8-bit，矩阵乘直接跑在硬件 **2× 峰值算力** 档位上，关键差异在于 **缩放因子（Scale）的粒度与融合位置**：
+某些设备上低精度矩阵乘的峰值更高。实际收益还取决于 M/N/K、尾块、缩放和访存。固定形状与输出精度，对比完整调用的耗时，再单独看 TTFT 与整场吞吐。
 
 - **NVIDIA / `vllm`（FP8 路线）**：
-  - `Per-Tensor / Per-Token FP8`：由 **`cutlass_scaled_mm`** 或 PyTorch **`torch._scaled_mm`** 执行，FP8 乘加累加到 FP32 后，在 Epilogue 阶段乘上 `scale_a · scale_b`；
-  - `Block-wise FP8（DeepSeek 1×128 / 128×128 路线）`：传统单次 Epilogue 缩放扛不住细粒度每 128 个元素换一次 Scale，**`DeepGEMM`** 在内层 K 维循环中每累加完一个 128 块就即时把 Tensor Core 结果推送到 CUDA Core 按块做精确缩放再累回 FP32，以极小代价换来几乎零掉点的 FP8 精度！
+  - 当激活按行、权重按输出列缩放时，固定输出元素的缩放乘积不随 K 变化，可以先累加再还原。
+  - 若采用分块缩放，沿 K 的不同区间可能使用不同因子。需要保留每组的贡献，组长和计算 tile 宽度可以不同。
 - **昇腾 / `vllm-ascend`（INT8 `W8A8_DYNAMIC` 路线）**：
-  - 位于 `vllm_ascend/quantization/` 与 `ops/linear/`，前序核通过 **`npu_dynamic_quant`** 实时算出每个 token 的 INT8 激活与 `per-token scale`，紧接着调用 **`npu_quant_matmul`**（权重加载期已转为分形 **NZ 布局**）直接驱动达芬奇 Cube 单元全速计算，并由 Fixpipe 核内完成反量化缩放。
+  - [动态量化篇](/learn/inference/quantization-memory)已拆解激活量化。这里专看分组方式如何改变点积的还原顺序。
 
 ### 2.2 Weight-Only 混合精度（W4A16 / W8A16）：极速在线解包
 
 当显存极度紧张或处于中小并发 Decode（Memory-bound）时，只把权重压到 4-bit 搬运，算的时候在片上实时解包成 FP16/BF16：
 
-- **NVIDIA / `vllm`（Marlin 内核神话）**：
-  - 为什么早期 INT4 核慢？因为按位解压 INT4 需要大量串行移位掩码指令，反而卡住了指令发射；
-  - **`Marlin`**（`vllm/model_executor/layers/quantization/kernels/mixed_precision/`）在**加载期（`process_weights_after_loading`）**就把 INT4 权重按极其精巧的**位交错排布**重新打包；运行时搬进寄存器后，仅需寥寥几条并行位运算（`lop3` 技巧）就能瞬间把 4-bit 解包成完美对齐 Tensor Core 寄存器布局的 FP16，实现逼近理论 `4×` 带宽极限的 Decode 提速！
+- **NVIDIA / Marlin**：
+  - 打包降低了权重存储量，也引入解包与缩放开销。
+  - 与 FP16 相比，4-bit 纯权重编码占四分之一。实际还要计入元数据和对齐，不能换算成四倍 Decode 提速。
 - **昇腾 / `vllm-ascend`（`W4A16 / W8A16`）**：
-  - 调用 CANN 的 **`npu_weight_quant_batchmatmul`**，加载期同样将低比特权重按硬件块重排，运行时在片上完成在线反量化后送入 Cube 执行 FP16 矩阵乘。
+  - 部分实现调用 npu_weight_quant_batchmatmul。具体打包和可用精度需按设备与量化方案核对。
 
 ### 2.3 4-bit 激活与微缩放前沿（NVFP4 / MXFP4 与昇腾 W4A8 / W4A4）
 
 2026 年新一代硬件正在把矩阵乘本身推向 4-bit：
 
-- **NVIDIA / `vllm`**：Blackwell 架构提供原生 **NVFP4 / MXFP4** 微块缩放 Tensor Core 算子（每 16/32 个元素共享极轻的 FP8/E8M0 缩放因子）；在 Hopper 等旧架构上，vLLM 通过 **`marlin_utils_fp4.py`** 自动将 FP4 权重重排回退到 Marlin W4A16 混合精度核运行；
-- **昇腾 / `vllm-ascend`**：通过 **`W4A8_DYNAMIC`**（4-bit 权重 + 8-bit 动态激活）与 **`W4A4_DYNAMIC`** 量化路径，配合专属重排与量化矩阵乘算子，进一步压低百亿/千亿 MoE 模型的单卡显存与算力门槛。
+- **NVIDIA**：NVFP4 与 MXFP4 都使用微块缩放，块长和 scale 格式有别，选核还受硬件及软件版本限制。
+- **昇腾**：权重位宽与激活位宽要分别核对。仅凭模型文件的 4-bit 标记无法确定实际乘法或累加精度。
 
-拿下线性矩阵乘这座大山后，下一篇我们攻克推理中最复杂的第二座大山——[KV 写入与标准 Attention 后端（FA / FlashInfer / FIA）](/learn/inference/paged-attention-and-kv-ops)。
+### 为什么两个整数部分和抵消，结果却不是零？ {#tile-scale-topic}
+
+计算 tile 决定一次处理多少项，量化组决定哪些项共用 scale。若一个 tile 跨越两组，就必须保留分界或在相加前完成相应的还原。下面是零点为 0 的数学伪码，不限定后端和指令。
+
+```python
+# X[1,K] × W[K,N] → Y[1,N]
+for g in groups_along_K:
+    partial = Xq[:, g] @ Wq[g, :]
+    Y += partial * sx * sw[g, :]
+```
+
+这里 Y 从零开始。每组部分和可以留在片上。非零零点还要引入修正项。接下来看[分页 KV 寻址](/learn/inference/paged-attention-and-kv-ops)，理解分块计算如何配合不连续存储。
 
 ## 参考资料
 - [DeepSeek-AI: DeepGEMM — Clean and Efficient FP8 GEMM Kernels](https://github.com/deepseek-ai/DeepGEMM)

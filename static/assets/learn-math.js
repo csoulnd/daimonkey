@@ -610,6 +610,32 @@
     render();
   });
 
+  document.querySelectorAll("#tile-scale").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),set=(k,v)=>el(k).textContent=v;
+    const target=document.getElementById("tile-scale-topic");
+    if(target)target.after(root);
+    let group=true;
+    const buttons=root.querySelectorAll("[data-scale]"),vec=v=>"["+v.join(", ")+"]";
+    function draw(){
+      const k=+el("bk").value,scales=[[0.5,1],group?[1,0.5]:[0.5,1]];
+      buttons.forEach(b=>b.setAttribute("aria-pressed",(b.dataset.scale==="group")===group));
+      const x=[1,2,1,2],w=[[2,1,2,1],[1,1,-1,-1]],answer=[0,0],raw=[0,0],tile=[];
+      for(let i=0;i<4;i+=k)tile.push("["+i+", "+(i+k)+")");
+      set("tiles",tile.join(" → ")+(k===4&&group?" · 一个 tile 跨两组，不能先合并":""));
+      scales.forEach((s,g)=>{
+        const i=g*2,p=w.map(col=>col[i]*x[i]+col[i+1]*x[i+1]);
+        const val=p.map((n,j)=>n*0.5*s[j]);
+        val.forEach((n,j)=>{answer[j]+=n;raw[j]+=p[j];});
+        set(g?"right":"left","K "+i+"–"+(i+1)+" · 部分和 "+vec(p)+" × 0.5 × "+vec(s)+" → "+vec(val));
+      });
+      set("wrong","先合整数 "+vec(raw)+"，再套首组 scale → [2, 0]。"+(group?"第二列 3 与 −3 被提前抵消。":"两段共用列缩放，结果一致。"));
+      set("total","Restore → Sum · Y = "+vec(answer));
+    }
+    buttons.forEach(b=>b.onclick=()=>{group=b.dataset.scale==="group";draw();});
+    el("bk").onchange=draw;
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#norm-dispatch").forEach(root=>{
     const node=k=>root.querySelector("[data-n"+k+"]");
     const inputs=root.querySelectorAll("select");
