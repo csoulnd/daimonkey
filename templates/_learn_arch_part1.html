@@ -107,6 +107,12 @@
     <button type="button" data-rope-n="4">n=4</button>
     <button type="button" data-rope-n="6">n=6</button>
   </div>
+  <svg data-phase viewBox="0 0 300 104" width="100%" style="display:block;max-width:410px;margin:auto" role="img" aria-label="单位向量旋转示意，实线 Q，虚线 K">
+    <g stroke="currentColor" opacity=".25" fill="none"><circle cx="66" cy="53" r="43"/><path d="M12 53H120 M66 4V100"/></g>
+    <g data-axis-q transform="rotate(-60 66 53)" stroke="#3988ca" stroke-width="3" fill="none"><path d="M66 53H109 M101 49L109 53 101 57"/></g>
+    <g data-axis-k transform="rotate(-30 66 53)" stroke="#cd8731" stroke-width="2.5" fill="none"><path d="M66 53H109" stroke-dasharray="4 3"/><circle cx="109" cy="53" r="3"/></g>
+    <g font-size="13" font-family="monospace" fill="currentColor"><text x="136" y="29" data-phase-q>Q → 60°</text><text x="136" y="56" data-phase-k>K ○ 30°</text><text x="136" y="83" data-phase-dot>Q · K = 0.866</text></g>
+  </svg>
   <div class="learn-scheme-flow" data-rope-flow>
     <div class="learn-scheme-box is-part-a"><small>Query 旋转角</small><strong>m · θ = 4 × 15° = 60°</strong><span>对 (q₀, q₁) 二维平面逆时针旋转 60°</span></div>
     <div class="learn-scheme-box is-part-b"><small>Key 旋转角</small><strong>n · θ = 2 × 15° = 30°</strong><span>对 (k₀, k₁) 二维平面逆时针旋转 30°</span></div>
@@ -134,6 +140,6 @@
     <div class="learn-scheme-box is-part-c"><small>宽度轴 W 频段</small><strong>图像 Patch 列号</strong><span>精准表达视觉二维空间邻接关系</span></div>
     <div class="learn-scheme-box is-part-d"><small>推理元数据要求</small><strong>3 组 position_ids</strong><span>shape [3, S]；Decode 续写须接续最大坐标</span></div>
   </div>
-  <div class="learn-math-calculation" data-ext-note aria-live="polite">mRoPE 把单头维度的旋转频段切给 (T, H, W) 三条轴：同一框架里同时统一纯文本、多图与视频输入，推理引擎必须按 [3, S] 传递位置元数据。</div>
+  <div class="learn-math-calculation" data-ext-note aria-live="polite">mRoPE 把单头维度的旋转频段切给 (T, H, W) 三条轴：同一框架里同时统一纯文本、多图与视频输入，[3, S] 为省略批维的示意。</div>
 </figure>
 {% endif %}

@@ -904,13 +904,13 @@
   document.querySelectorAll('[data-num-diagram="bits"]').forEach(function (figure) {
     var fmts = {
       fp32: { w: "32 bit (4 B)", layout: "1S + 8E + 23M", max: "≈ 3.40 × 10³⁸", role: "累加器 / Norm / Softmax", cells: [["S", 1, "is-part-d"], ["E", 8, "is-part-a"], ["M", 12, "is-part-b", "23M (示意12格)"]], note: "FP32 兼具超大动态范围与约 7 位十进制精度，是矩阵乘内部累加与数值稳定计算的黄金基准。" },
-      fp16: { w: "16 bit (2 B)", layout: "1S + 5E + 10M", max: "65504", role: "半精度权重/激活（防溢出）", cells: [["S", 1, "is-part-d"], ["E", 5, "is-part-a"], ["M", 10, "is-part-b"]], note: "FP16 尾数比 BF16 更细（10 位），但指数只有 5 位：激活或点积超过 65504 就会直接溢出为 Inf。" },
-      bf16: { w: "16 bit (2 B)", layout: "1S + 8E + 7M", max: "≈ 3.39 × 10³⁸", role: "主流权重与激活存储", cells: [["S", 1, "is-part-d"], ["E", 8, "is-part-a"], ["M", 7, "is-part-b"]], note: "BF16 与 FP32 拥有相同的 8 位指数，因此几乎不会溢出；代价是尾数缩减到 7 位（约 2~3 位有效十进制数字）。" },
+      fp16: { w: "16 bit (2 B)", layout: "1S + 5E + 10M", max: "65504", role: "半精度权重/激活", cells: [["S", 1, "is-part-d"], ["E", 5, "is-part-a"], ["M", 10, "is-part-b"]], note: "FP16 尾数比 BF16 更细（10 位），但指数只有 5 位：激活或点积过大有上溢风险，结果取决于舍入方式。" },
+      bf16: { w: "16 bit (2 B)", layout: "1S + 8E + 7M", max: "≈ 3.39 × 10³⁸", role: "主流权重与激活存储", cells: [["S", 1, "is-part-d"], ["E", 8, "is-part-a"], ["M", 7, "is-part-b"]], note: "BF16 与 FP32 拥有相同的 8 位指数，动态范围接近；代价是尾数缩减到 7 位（约 2~3 位有效十进制数字）。" },
       fp8e4m3: { w: "8 bit (1 B)", layout: "1S + 4E + 3M", max: "448", role: "前向推理权重/激活/KV", cells: [["S", 1, "is-part-d"], ["E", 4, "is-part-a"], ["M", 3, "is-part-b"]], note: "FP8 E4M3 把更多比特留给尾数，相对精度优于 E5M2，搭配外置 per-tensor/per-group scale 是当前 FP8 推理主力。" },
       fp8e5m2: { w: "8 bit (1 B)", layout: "1S + 5E + 2M", max: "57344", role: "大动态范围张量 / 梯度", cells: [["S", 1, "is-part-d"], ["E", 5, "is-part-a"], ["M", 2, "is-part-b"]], note: "FP8 E5M2 指数位与 FP16 相同、动态范围很大，但尾数仅 2 位，相邻可表示数步长较粗。" },
       int8: { w: "8 bit (1 B)", layout: "8 bit 定点整数", max: "[-128, 127]", role: "W8A8 / KV8 线性量化", cells: [["I", 8, "is-part-c"]], note: "INT8 没有指数位，256 个刻度等距分布；必须配合外置浮点 scale 才能表示小数或大数。" },
-      int4: { w: "4 bit (0.5 B)", layout: "4 bit 定点整数", max: "仅 16 个刻度", role: "W4A16 / W4A8 极致权重压缩", cells: [["I", 4, "is-part-c"]], note: "INT4 只有 16 个离散值（2 个数打包进 1 字节），几乎必须采用 Per-Group（如每 128 元素一组 scale）才能保住精度。" },
-      mxfp4: { w: "4.25 bit/元素 (4+8/32)", layout: "单元素 1S+2E+1M (E2M1) + 块共享 8E (E8M0)", max: "单元素 ±6.0 · 乘 2^(±127)", role: "新一代硬件低比特权重/激活/KV", cells: [["S", 1, "is-part-d"], ["E", 2, "is-part-a"], ["M", 1, "is-part-b", "单元素 FP4 (E2M1)"], ["E", 8, "is-part-a", "+ 每32元素共享 8-bit 块指数 (E8M0)"]], note: "MXFP4 把每个元素压缩到 4 bit（仅 16 个浮点值 ±{0, 0.5, 1, 1.5, 2, 3, 4, 6}），再由每 32 个相邻元素共享 1 个 8-bit 纯指数 E8M0（2 的幂次缩放），平均仅占 4.25 bit/元素，兼顾 FP32 级动态范围与硬件原生 FP4 乘加加速。" }
+      int4: { w: "4 bit (0.5 B)", layout: "4 bit 定点整数", max: "[-8, 7]", role: "W4A16 / W4A8 极致权重压缩", cells: [["I", 4, "is-part-c"]], note: "INT4 只有 16 个离散值（2 个数打包进 1 字节），分组可降低局部舍入误差，也增加元数据。" },
+      mxfp4: { w: "4.25 bit/元素 (4+8/32)", layout: "单元素 1S+2E+1M (E2M1) + 块共享 8E (E8M0)", max: "单元素 ±6.0 · 乘 2^e，e ∈ [−127,127]", role: "新一代硬件低比特权重/激活/KV", cells: [["S", 1, "is-part-d"], ["E", 2, "is-part-a"], ["M", 1, "is-part-b", "单元素 FP4 (E2M1)"], ["E", 8, "is-part-a", "+ 每32元素共享 8-bit 块指数 (E8M0)"]], note: "MXFP4 把每个元素压缩到 4 bit（仅 16 个浮点值 ±{0, 0.5, 1, 1.5, 2, 3, 4, 6}），再由每 32 个相邻元素共享 1 个 8-bit 纯指数 E8M0（2 的幂次缩放），平均仅占 4.25 bit/元素，原生乘加支持另查硬件。" }
     };
     var tabs = figure.querySelectorAll("[data-bit-fmt]");
     var strip = figure.querySelector("[data-bit-strip]");
@@ -944,6 +944,18 @@
   });
 
   document.querySelectorAll('[data-num-diagram="quant"]').forEach(function (figure) {
+    function quantExample(grouped) {
+      var rows = [0.15, 0.42, 0.80, 1, 12].map(function (x, i) {
+        var scale = (grouped && i < 4 ? 1 : 12) / 7;
+        var q = Math.round(x / scale); // positive examples, no ties
+        var value = q * scale;
+        return [x.toFixed(2), String(q), value.toFixed(3), Math.abs(x-value).toFixed(3), !q];
+      });
+      return {range:"[0.15, 12]", grid:"INT4 [-7, 7]", scale:grouped ? "1/7 · 12/7" : "12/7", zp:"0",
+        util:grouped ? "两组" : "整张量", warn:!grouped, rows:rows,
+        note:grouped ? "前四项共用 1/7，12 单列。0.80 恢复到 6/7，多存一份 scale。" :
+          "五项共用 12/7。0.80 小于半步 6/7，舍入到 0。切到分组，比较同一列。"};
+    }
     var modes = {
       sym_bal: {
         range: "[-1.20, +1.20]", grid: "INT8 [-127, 127]", scale: "0.00945", zp: "0", util: "100%", warn: false,
@@ -951,7 +963,7 @@
           ["-1.20", "-127", "-1.200", "0.000"], ["-0.45", "-48", "-0.454", "0.004"],
           ["0.00", "0", "0.000", "0.000"], ["0.62", "66", "0.624", "0.004"], ["1.20", "127", "1.200", "0.000"]
         ],
-        note: "对称量化（居中分布）：scale = max(|r|) / 127，zp = 0；整数网格全部用满，且矩阵乘直接满足 r̂₁·r̂₂ = (s₁s₂)·(q₁q₂)，无额外零点交叉项。"
+        note: "对称量化（居中分布）：scale = max(|r|) / 127，zp = 0；覆盖对称网格两端，且矩阵乘直接满足 r̂₁·r̂₂ = (s₁s₂)·(q₁q₂)，无额外零点交叉项。"
       },
       sym_skew: {
         range: "[0.00, +4.00]", grid: "INT8 [-127, 127]", scale: "0.03150", zp: "0", util: "50% (负半轴闲置)", warn: true,
@@ -967,16 +979,10 @@
           ["0.00", "0", "0.000", "0.000"], ["0.35", "22", "0.345", "0.005"],
           ["1.25", "80", "1.255", "0.005"], ["2.70", "172", "2.698", "0.002"], ["4.00", "255", "4.000", "0.000"]
         ],
-        note: "非对称量化把 [0.0, 4.0] 拉满整段 255 格：scale 从 0.0315 减半到 0.0157，最大误差降一半；代价是矩阵乘展开多出零点交叉修正项。"
+        note: "区间 [0, 4] 用满 255 个间隔，步长约减半。这里 zp 恰为 0，没有额外零点项。"
       },
-      outlier: {
-        range: "含离群值 12.0", grid: "INT4 [-7, 7]", scale: "Per-Tensor=1.71 vs Group=0.14", zp: "0", util: "离群值挤压普通值", warn: true,
-        rows: [
-          ["0.15", "0 (塌陷!)", "0.00", "0.150", true], ["0.42", "0 (塌陷!)", "0.00", "0.420", true],
-          ["0.80", "0 (塌陷!)", "0.00", "0.800", true], ["1.00", "1", "1.71", "0.710", true], ["12.0", "7 (离群)", "12.00", "0.000", false]
-        ],
-        note: "INT4 下一个离群值 12.0 会把 Per-Tensor scale 拉到 1.71，导致 [0.15~0.80] 普通值全部塌缩成 0！拆成 Per-Group（每 128 项独立 scale）可隔离离群值。"
-      }
+      outlier: quantExample(false),
+      group: quantExample(true)
     };
     var tabs = figure.querySelectorAll("[data-q-mode]");
     var grid = figure.querySelector("[data-q-grid]");
@@ -1018,28 +1024,28 @@
     var schemes = {
       w16a16: {
         boxes: [["W · 权重存储", "BF16 / FP16", "2 B / 元素（基线）", "is-part-a"], ["A · 激活输入", "BF16 / FP16", "2 B / 元素（基线）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "2 B / 元素（基线）", "is-part-c"], ["计算与累加器", "16-bit 矩阵单元", "FP32 累加 → 输出 BF16", "is-part-d"]],
-        badges: [["权重显存: ", "1.0×"], ["KV 显存: ", "1.0×"], ["Prefill 算力: ", "基线"], ["Decode 带宽: ", "基线"]],
-        note: "W16A16（BF16 基线）：精度最稳、无需校准，但 70B 模型光权重就需要 ~140 GB 显存，Decode 阶段 HBM 带宽压力最大。"
+        badges: [["权重载荷: ", "1×"], ["KV 载荷: ", "1×"]],
+        note: "BF16 基线，70B 个权重按每个 2 B 计算，共 140 GB。"
       },
       w4a16: {
-        boxes: [["W · 权重存储", "INT4 (+Group Scale)", "0.5 B / 元素（省 ~4× 权重显存）", "is-part-a"], ["A · 激活输入", "BF16 / FP16", "保持 16-bit（不量化激活）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "默认保持 16-bit", "is-part-c"], ["计算与累加器", "片上反量化→16-bit GEMM", "INT4 读入片上解包为 FP16/BF16 计算", "is-part-d"]],
-        badges: [["权重显存: ", "~0.28×"], ["KV 显存: ", "1.0×"], ["Prefill 算力: ", "持平/略降"], ["Decode 带宽: ", "权重读取降 ~4×（极高收益）"]],
-        note: "W4A16（如 AWQ / GPTQ）：专为显存紧张与低并发 Decode 设计——减少 HBM 权重搬运近 4 倍，但 Prefill 计算单元仍是 16-bit。"
+        boxes: [["W · 权重存储", "INT4 (+Group Scale)", "0.5 B / 元素（裸载荷为四分之一）", "is-part-a"], ["A · 激活输入", "BF16 / FP16", "保持 16-bit（不量化激活）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "本例保持 16-bit", "is-part-c"], ["计算与累加器", "片上反量化→16-bit GEMM", "INT4 读入片上解包为 FP16/BF16 计算", "is-part-d"]],
+        badges: [["权重载荷: ", "0.25×"], ["KV 载荷: ", "1×"]],
+        note: "本例在片上解包权重，激活仍为 16 位。"
       },
       w8a8: {
-        boxes: [["W · 权重存储", "INT8 / FP8", "1 B / 元素（省 ~2× 权重显存）", "is-part-a"], ["A · 激活输入", "INT8 / FP8", "1 B / 元素（动态/静态量化）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "默认保持 16-bit", "is-part-c"], ["计算与累加器", "8-bit Tensor/Cube", "直接 8-bit 矩阵乘 · INT32/FP32 累加", "is-part-d"]],
-        badges: [["权重显存: ", "~0.5×"], ["KV 显存: ", "1.0×"], ["Prefill 算力: ", "理论翻倍（高收益）"], ["Decode 带宽: ", "权重读取减半"]],
-        note: "W8A8（FP8 或 INT8）：权重与激活直入 8-bit 矩阵计算单元，Prefill 算力与 Decode 权重带宽双双受益，是大吞吐线上服务主力。"
+        boxes: [["W · 权重存储", "INT8 / FP8", "1 B / 元素（裸载荷减半）", "is-part-a"], ["A · 激活输入", "INT8 / FP8", "1 B / 元素（动态/静态量化）", "is-part-b"], ["C · KV Cache", "BF16 / FP16", "本例保持 16-bit", "is-part-c"], ["计算与累加器", "8-bit Tensor/Cube", "直接 8-bit 矩阵乘 · INT32/FP32 累加", "is-part-d"]],
+        badges: [["权重载荷: ", "0.5×"], ["KV 载荷: ", "1×"]],
+        note: "本例输入取 8 位，KV 单独保留 16 位。"
       },
       w8a8c8: {
-        boxes: [["W · 权重存储", "INT8 / FP8", "1 B / 元素（省 ~2× 权重显存）", "is-part-a"], ["A · 激活输入", "INT8 / FP8", "1 B / 元素（动态/静态量化）", "is-part-b"], ["C · KV Cache", "INT8 / FP8", "1 B / 元素（省 ~2× KV 显存）", "is-part-c"], ["计算与累加器", "8-bit 矩阵单元 + KV8 Attn", "INT32 / FP32 累加 → 反量化输出 BF16", "is-part-d"]],
-        badges: [["权重显存: ", "~0.5×"], ["KV 显存: ", "~0.5×（并发翻倍）"], ["Prefill 算力: ", "高收益"], ["Decode 带宽: ", "权重 + KV 双降"]],
-        note: "W8A8C8：权重、激活与 KV Cache 全走 8-bit；长上下文高并发场景同时缓解算力、权重带宽与 KV 容量三类压力。"
+        boxes: [["W · 权重存储", "INT8 / FP8", "1 B / 元素（裸载荷减半）", "is-part-a"], ["A · 激活输入", "INT8 / FP8", "1 B / 元素（动态/静态量化）", "is-part-b"], ["C · KV Cache", "INT8 / FP8", "1 B / 元素（裸载荷减半）", "is-part-c"], ["计算与累加器", "8-bit 矩阵单元 + KV8 Attn", "INT32 / FP32 累加 → 反量化输出 BF16", "is-part-d"]],
+        badges: [["权重载荷: ", "0.5×"], ["KV 载荷: ", "0.5×"]],
+        note: "本例 KV 载荷减半，仍需核对 scale、页布局和实际 Attention 内核。"
       },
       w4a8: {
-        boxes: [["W · 权重存储", "INT4 / FP4", "0.5 B / 元素（极致压缩权重）", "is-part-a"], ["A · 激活输入", "FP8 / INT8", "1 B / 元素", "is-part-b"], ["C · KV Cache", "FP8 / BF16", "可独立选配 C8 或 C16", "is-part-c"], ["计算与累加器", "片上反量化→8-bit 矩阵单元", "4-bit 解包至 8-bit 再跑高吞吐 8-bit GEMM", "is-part-d"]],
-        badges: [["权重显存: ", "~0.28×"], ["KV 显存: ", "按需配 C8/C16"], ["Prefill 算力: ", "8-bit 高算力"], ["Decode 带宽: ", "权重读取降 ~4×"]],
-        note: "W4A8：兼顾 W4A16 的极致权重压缩与 W8A8 的 8-bit 矩阵算力，适合超大参数模型的高并发部署。"
+        boxes: [["W · 权重存储", "INT4 / FP4", "0.5 B / 元素（未计分组参数）", "is-part-a"], ["A · 激活输入", "FP8 / INT8", "1 B / 元素", "is-part-b"], ["C · KV Cache", "FP8 / BF16", "可独立选配 C8 或 C16", "is-part-c"], ["计算与累加器", "片上反量化→8-bit 矩阵单元", "本例解包到 8 位再计算", "is-part-d"]],
+        badges: [["权重载荷: ", "0.25×"], ["KV 载荷: ", "按配置"]],
+        note: "本例先转换权重。实际路径由量化配方和内核决定。"
       }
     };
     var tabs = figure.querySelectorAll("[data-sch-key]");
@@ -1807,6 +1813,14 @@
       var dm = curM - curN;
       var angM = curM * 15, angN = curN * 15, angD = dm * 15;
       var cosVal = Math.cos(angD * Math.PI / 180).toFixed(3);
+      var phase = figure.querySelector("[data-phase]");
+      if (phase) {
+        phase.querySelector("[data-axis-q]").setAttribute("transform", "rotate(" + -angM + " 66 53)");
+        phase.querySelector("[data-axis-k]").setAttribute("transform", "rotate(" + -angN + " 66 53)");
+        phase.querySelector("[data-phase-q]").textContent = "Q → " + angM + "°";
+        phase.querySelector("[data-phase-k]").textContent = "K ○ " + angN + "°";
+        phase.querySelector("[data-phase-dot]").textContent = "Q · K = " + cosVal + (dm < 0 ? "  MASK" : "");
+      }
       var boxes = [
         ["Query 旋转角", "m · θ = " + curM + " × 15° = " + angM + "°", "对 (q₀, q₁) 二维平面逆时针旋转 " + angM + "°", "is-part-a"],
         ["Key 旋转角", "n · θ = " + curN + " × 15° = " + angN + "°", "对 (k₀, k₁) 二维平面逆时针旋转 " + angN + "°", "is-part-b"],
@@ -1837,15 +1851,15 @@
     var modes = {
       mrope: {
         boxes: [["时间轴 T 频段","视频帧 / 文本步号","分配给每头特征的前段维度对","is-part-a"],["高度轴 H 频段","图像 Patch 行号","文本 token 时 T=H=W 退化为标准 1D RoPE","is-part-b"],["宽度轴 W 频段","图像 Patch 列号","精准表达视觉二维空间邻接关系","is-part-c"],["推理元数据要求","3 组 position_ids","shape [3, S]；Decode 续写须接续最大坐标","is-part-d"]],
-        note: "mRoPE 把单头维度的旋转频段切给 (T, H, W) 三条轴：同一框架里同时统一纯文本、多图与视频输入，推理引擎必须按 [3, S] 传递位置元数据。"
+        note: "mRoPE 把单头维度的旋转频段切给 (T, H, W) 三条轴：同一框架里同时统一纯文本、多图与视频输入，[3, S] 为省略批维的示意。"
       },
       pi: {
-        boxes: [["核心操作","m → m / s","把目标长度强行除以倍数 s 压缩回原窗口","is-part-a"],["低频表现","角度留在训练区","避免越界旋转崩塌","is-part-c"],["高频代价","相邻词分辨率变钝","秒针也被压慢，削弱局部语序敏感度","is-part-b"],["工程条件","通常需长文本微调","直接零微调外推易掉点","is-part-d"]],
-        note: "位置插值（PI）对所有维度一刀切压缩：保住了低频不越界，却牺牲了高频对相邻词的精细分辨力。"
+        boxes: [["核心操作","m → m / s","把目标长度强行除以倍数 s 压缩回原窗口","is-part-a"],["低频表现","角度留在训练区","减小未见相位的风险","is-part-c"],["高频代价","相邻词分辨率变钝","秒针也被压慢，削弱局部语序敏感度","is-part-b"],["工程条件","通常需长文本微调","直接零微调外推易掉点","is-part-d"]],
+        note: "PI 取 s = 4，上图两步夹角从 30° 缩至 7.5°，同向单位向量的点积从 0.866 升至约 0.991。"
       },
       yarn: {
-        boxes: [["高频段（秒针）","不插值（原速旋转）","完整保留相邻 token 的局部语序精度","is-part-c"],["中频段（过渡）","线性平滑混合","避免频段跳变引起的分布不连续","is-part-a"],["低频段（时针）","按比例插值 / 调大 base","平滑拉伸长程周期覆盖 128K+ 窗口","is-part-b"],["温度补偿","注意力 logits 缩放 √t","稳定外推后的 Softmax 熵，极少微调即生效","is-part-d"]],
-        note: "NTK / YaRN 的核心洞察：高频看局部不该压，低频看全局才插值——现代长上下文 LLM 的主流 RoPE 缩放方案。"
+        boxes: [["高频段（秒针）","不插值（原速旋转）","保留这部分原始角频率","is-part-c"],["中频段（过渡）","线性平滑混合","避免频段跳变引起的分布不连续","is-part-a"],["低频段（时针）","按比例插值","延长慢频段周期","is-part-b"],["温度补偿","调整注意力尺度","效果需按长度评测","is-part-d"]],
+        note: "这里画的是 YaRN 的分段处理。NTK-aware 可改 base，两者的频率映射不同。"
       }
     };
     var tabs = figure.querySelectorAll("[data-ext-mode]");
@@ -2347,11 +2361,13 @@
     var note = figure.querySelector("[data-mem-note]");
     if (!tabs.length || !sSel || !hbmSel || !bars) return;
 
+    // Illustrative resident weights (decimal GB), logical payload in bytes.
     var presets = {
-      "70b_gqa": { name: "70B Dense (GQA-8 · BF16)", wHbm: 140, wHost: 0, kvBytesPerTok: 327680, fixedMb: 0, desc: "经典 GQA-8 BF16（320 KB/tok），长上下文下 KV 迅速吃光剩余 HBM。" },
-      m25: { name: "MiniMax-M2.5 (229B FP8)", wHbm: 229, wHost: 0, kvBytesPerTok: 131072, fixedMb: 0, desc: "229B MoE 总参驻留 HBM（FP8 ≈ 229 GB），标准 GQA + FP8 缓存估算约 128 KB/tok。" },
-      qwen_next: { name: "Qwen3.8-Flash-Next (125B+51B)", wHbm: 125, wHost: 51, kvBytesPerTok: 16384, fixedMb: 36, desc: "51B N-gram 卸载至主机 DRAM；GDN 线性层占 O(1) 定长状态（~36 MB/req），仅周期 QSA 层随 S 增长。" },
-      ds_v41: { name: "DeepSeek-V4.1-Flash (FP4 KV)", wHbm: 552, wHost: 196, kvBytesPerTok: 890, fixedMb: 0, desc: "552B 主干放 HBM，196B Engram 卸载主机 DRAM；MLA + CSA2 + FP4 KV 压至仅 ~890 B/tok！" }
+      "70b_gqa": { wHbm:140, wHost:0, token:327680, desc:"80 层 GQA · BF16，每位置 320 KiB。" },
+      m25: { wHbm:229, wHost:0, token:126976, limit:196608, desc:"M2.5 · 假设 FP8 权重与 FP8 KV，每位置 124 KiB，不计 scale。" },
+      m25_bf: { wHbm:229, wHost:0, token:253952, limit:196608, desc:"M2.5 · 假设 FP8 权重与 BF16 KV，每位置 248 KiB。" },
+      qwen_next: { wHbm:125, wHost:51, token:24576, fixed:108*1048576, limit:262144, desc:"假设 QSA 主 KV 每位置 12×2×2×256×2 B = 24 KiB，GDN 矩阵 36×48×128²×4 B = 108 MiB。未计卷积和索引。" },
+      ds_v41: { wHbm:552, wHost:196, token:890, desc:"仅估全局缓存平均 890 B/位置，忽略滑窗等开销。" }
     };
     var cur = "70b_gqa";
 
@@ -2361,10 +2377,11 @@
       var p = presets[cur];
       var S = parseInt(sSel.value, 10);
       var hbm = parseFloat(hbmSel.value);
-      var reserve = Math.round(hbm * 0.10);
-      var kvPool = hbm - reserve - p.wHbm;
-      var perReqGb = (p.kvBytesPerTok * S) / (1024 * 1024 * 1024) + (p.fixedMb / 1024);
-      var maxB = kvPool > 0 ? Math.floor(kvPool / perReqGb) : 0;
+      var reserve = hbm / 10;
+      var poolBytes = hbm * 900000000 - p.wHbm * 1e9;
+      var kvPool = poolBytes / 1e9;
+      var perReq = p.token * S + (p.fixed || 0);
+      var maxB = Math.max(0, Math.floor(poolBytes / perReq));
 
       if (sVal) sVal.textContent = fmtS(S);
       if (hbmVal) hbmVal.textContent = hbm + " GB";
@@ -2372,34 +2389,36 @@
       bars.textContent = "";
       var bar = el("div", "learn-mem-bar");
       if (kvPool <= 0) {
-        var over = el("div", "learn-mem-seg is-over", "权重 " + p.wHbm + " GB 已超过可用 HBM（需多卡 TP/PP/EP 切分！）");
+        var over = el("div", "learn-mem-seg is-over", "权重与预留已耗尽容量");
         over.style.width = "100%";
         bar.appendChild(over);
       } else {
-        var wPct = Math.max(8, (p.wHbm / hbm) * 100);
-        var rPct = Math.max(8, (reserve / hbm) * 100);
+        var wPct = 100 * p.wHbm / hbm;
+        var rPct = 10;
         var kPct = Math.max(0, 100 - wPct - rPct);
-        var sW = el("div", "learn-mem-seg is-w", wPct >= 14 ? ("权重 " + p.wHbm + " GB") : "");
-        sW.style.width = wPct.toFixed(1) + "%"; sW.title = "权重 " + p.wHbm + " GB";
-        var sK = el("div", "learn-mem-seg is-kv", kPct >= 16 ? ("状态可用池 " + kvPool.toFixed(0) + " GB") : (kPct >= 8 ? (kvPool.toFixed(0) + "G") : ""));
-        sK.style.width = kPct.toFixed(1) + "%"; sK.title = "状态可用池 " + kvPool.toFixed(0) + " GB";
-        var sR = el("div", "learn-mem-seg is-res", rPct >= 10 ? ("预留 " + reserve + " GB") : "");
-        sR.style.width = rPct.toFixed(1) + "%"; sR.title = "预留 " + reserve + " GB";
-        bar.appendChild(sW); bar.appendChild(sK); bar.appendChild(sR);
+        var sW = el("div", "learn-mem-seg is-w", wPct >= 14 ? String(p.wHbm) : "");
+        sW.style.width = wPct.toFixed(3) + "%"; sW.title = "权重 " + p.wHbm + " GB";
+        var sK = el("div", "learn-mem-seg is-kv", kPct >= 40 ? ("状态池 " + kvPool + " GB") : (kPct >= 16 ? String(kvPool) : ""));
+        sK.style.width = kPct.toFixed(3) + "%"; sK.title = "状态可用池 " + kvPool + " GB";
+        var sR = el("div", "learn-mem-seg is-res", "10%");
+        sR.style.width = rPct.toFixed(3) + "%"; sR.title = "预留 " + reserve + " GB";
+        [sW, sK, sR].forEach(function (seg) { seg.style.paddingInline = "0"; bar.appendChild(seg); });
       }
       bars.appendChild(bar);
 
       if (meta) {
         meta.textContent = "";
         addBadge(meta, "HBM 权重: ", p.wHbm + " GB");
-        addBadge(meta, "主机 DRAM 卸载表: ", p.wHost + " GB");
-        addBadge(meta, "单请求 " + fmtS(S) + " 状态: ", perReqGb >= 1 ? (perReqGb.toFixed(2) + " GB") : ((perReqGb * 1024).toFixed(0) + " MB"));
-        addBadge(meta, "理论最大并发: ", kvPool <= 0 ? "0（HBM 不足，需切分）" : ("~" + maxB + " 路"), "is-warn");
+        addBadge(meta, "预留: ", reserve + " GB");
+        if (p.wHost) addBadge(meta, "主机表: ", p.wHost + " GB");
+        addBadge(meta, "单请求 " + fmtS(S) + " 状态: ", (perReq / 1073741824).toFixed(3) + " GiB");
+        addBadge(meta, "容量上界: ", maxB + " 路", "is-warn");
       }
       if (note) {
-        note.textContent = kvPool <= 0
-          ? p.name + " 仅 HBM 主干权重就需要 " + p.wHbm + " GB，在 " + hbm + " GB 节点下无法单池装入——必须先扩容节点 HBM 或按下一篇《多卡切分》做 TP/PP/EP 切分。"
-          : p.desc + " 当前 " + hbm + " GB HBM 扣除权重与 10% 预留后剩 " + kvPool.toFixed(0) + " GB 状态池，按 " + fmtS(S) + " 长度可承载约 " + maxB + " 路并发。";
+        note.textContent = p.desc + (kvPool <= 0 ? "权重与预留合计超过节点容量。" :
+          "扣除权重与 " + reserve + " GB 预留，还剩 " + kvPool + " GB。" +
+          (maxB ? "按每条 " + perReq.toLocaleString("en-US") + " B 取整，可放 " + maxB + " 路。" : "不足一条满长请求。")) +
+          (S > p.limit ? "该长度超过所引配置上限，仅作容量推算。" : "");
       }
     }
 

@@ -28,7 +28,7 @@
     <span class="learn-tensor-badge">最大有限值: <code>≈ 3.39 × 10³⁸</code></span>
     <span class="learn-tensor-badge">典型角色: <code>主流权重与激活存储</code></span>
   </div>
-  <div class="learn-math-calculation" data-bit-note aria-live="polite">BF16 与 FP32 拥有相同的 8 位指数，因此几乎不会溢出；代价是尾数缩减到 7 位（约 2~3 位有效十进制数字）。</div>
+  <div class="learn-math-calculation" data-bit-note aria-live="polite">BF16 与 FP32 拥有相同的 8 位指数，动态范围接近；代价是尾数缩减到 7 位（约 2~3 位有效十进制数字）。</div>
   <div class="learn-math-caption">浮点靠指数位换取极大动态范围，整数去掉指数位换取固定均匀刻度与更低硬件乘加成本。</div>
 </figure>
 {% elif kind == 'quant' %}
@@ -38,9 +38,10 @@
     <button type="button" role="tab" aria-selected="true" class="is-active" data-q-mode="sym_bal">① 对称量化（居中）</button>
     <button type="button" role="tab" aria-selected="false" data-q-mode="sym_skew">② 对称量化（偏斜浪费）</button>
     <button type="button" role="tab" aria-selected="false" data-q-mode="asym_skew">③ 非对称量化（偏斜拉满）</button>
-    <button type="button" role="tab" aria-selected="false" data-q-mode="outlier">④ 离群值：Per-Tensor vs Group</button>
+    <button type="button" role="tab" aria-selected="false" data-q-mode="outlier">④ INT4 · 整体</button>
+    <button type="button" role="tab" aria-selected="false" data-q-mode="group">⑤ INT4 · 分组</button>
   </div>
-  <div class="learn-quant-grid" data-q-grid role="group" aria-label="量化与反量化数值对照">
+  <div class="learn-quant-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr))" data-q-grid role="group" aria-label="量化与反量化数值对照">
     {% for r, q, rh, err in [('-1.20', '-127', '-1.200', '0.000'), ('-0.45', '-48', '-0.454', '0.004'), ('0.00', '0', '0.000', '0.000'), ('0.62', '66', '0.624', '0.004'), ('1.20', '127', '1.200', '0.000')] %}
     <div class="learn-quant-card">
       <small>原浮点 r</small><b>{{ r }}</b>
@@ -59,8 +60,8 @@
     <span class="learn-tensor-badge">zero_point: <code>0</code></span>
     <span class="learn-tensor-badge">刻度利用率: <code>100%</code></span>
   </div>
-  <div class="learn-math-calculation" data-q-note aria-live="polite">对称量化（居中分布）：scale = max(|r|) / 127，zp = 0；整数网格全部用满，且矩阵乘直接满足 r̂₁·r̂₂ = (s₁s₂)·(q₁q₂)，无额外零点交叉项。</div>
-  <div class="learn-math-caption">核心本质：用「整组共享一个高精度外置标尺 scale + 每个元素存低比特整数刻度 q」替代每元素自带指数位。</div>
+  <div class="learn-math-calculation" data-q-note aria-live="polite">对称量化（居中分布）：scale = max(|r|) / 127，zp = 0；覆盖对称网格两端，且矩阵乘直接满足 r̂₁·r̂₂ = (s₁s₂)·(q₁q₂)，无额外零点交叉项。</div>
+  <div class="learn-math-caption">误差按未舍入的比例尺计算，结果显示到小数点后三位。</div>
 </figure>
 {% elif kind == 'schemes' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-num-diagram="schemes" aria-label="W16A16、W4A16、W8A8、W8A8C8、W4A8 推理量化方案对照">
@@ -73,18 +74,16 @@
     <button type="button" role="tab" aria-selected="false" data-sch-key="w4a8">W4A8</button>
   </div>
   <div class="learn-scheme-flow" data-sch-flow>
-    <div class="learn-scheme-box is-part-a"><small>W · 权重存储</small><strong>INT8 / FP8</strong><span>1 B / 元素（省 ~2× 权重显存）</span></div>
+    <div class="learn-scheme-box is-part-a"><small>W · 权重存储</small><strong>INT8 / FP8</strong><span>1 B / 元素（裸载荷减半）</span></div>
     <div class="learn-scheme-box is-part-b"><small>A · 激活输入</small><strong>INT8 / FP8</strong><span>1 B / 元素（动态/静态量化）</span></div>
-    <div class="learn-scheme-box is-part-c"><small>C · KV Cache</small><strong>INT8 / FP8</strong><span>1 B / 元素（省 ~2× KV 显存）</span></div>
+    <div class="learn-scheme-box is-part-c"><small>C · KV Cache</small><strong>INT8 / FP8</strong><span>1 B / 元素（裸载荷减半）</span></div>
     <div class="learn-scheme-box is-part-d"><small>计算与累加器</small><strong>8-bit 矩阵单元</strong><span>INT32 / FP32 累加 → 反量化输出 BF16</span></div>
   </div>
   <div class="learn-tensor-meta" data-sch-meta>
-    <span class="learn-tensor-badge">权重显存: <code>~0.5×</code></span>
-    <span class="learn-tensor-badge">KV 显存: <code>~0.5×</code></span>
-    <span class="learn-tensor-badge">Prefill 算力: <code>高收益（8-bit Tensor/Cube）</code></span>
-    <span class="learn-tensor-badge">Decode 带宽: <code>权重 + KV 双降</code></span>
+    <span class="learn-tensor-badge">权重载荷: <code>0.5×</code></span>
+    <span class="learn-tensor-badge">KV 载荷: <code>0.5×</code></span>
   </div>
-  <div class="learn-math-calculation" data-sch-note aria-live="polite">W8A8C8：权重、激活与 KV Cache 全走 8-bit；长上下文高并发场景同时缓解算力、权重带宽与 KV 容量三类压力。</div>
+  <div class="learn-math-calculation" data-sch-note aria-live="polite">本例 KV 载荷减半，仍需核对 scale、页布局和实际 Attention 内核。</div>
   <div class="learn-math-caption">字母约定：W = Weight（权重），A = Activation（激活），C / KV = KV Cache（键值缓存）；累加器通常保持 FP32 / INT32。</div>
 </figure>
 {% endif %}

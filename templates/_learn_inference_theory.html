@@ -195,12 +195,13 @@
 </figure>
 {% elif kind == 'memory_lab' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-theory-lab="memory" aria-label="交互式 LLM 推理显存全景与最大并发账本计算器">
-  <figcaption>交互账本：按真实模型与上下文长度拆解 HBM 静态权重、动态 KV/线性状态、预留开销与最大并发路数</figcaption>
+  <figcaption>固定节点容量，比较不同状态的并发上界</figcaption>
   <div class="learn-math-control" hidden role="tablist" aria-label="选择代表模型算账">
     <button type="button" role="tab" aria-selected="true" class="is-active" data-mem-preset="70b_gqa">① 70B Dense (GQA-8 · BF16)</button>
-    <button type="button" role="tab" aria-selected="false" data-mem-preset="m25">② MiniMax-M2.5 (229B FP8)</button>
-    <button type="button" role="tab" aria-selected="false" data-mem-preset="qwen_next">③ Qwen3.8-Next (125B+51B)</button>
-    <button type="button" role="tab" aria-selected="false" data-mem-preset="ds_v41">④ DeepSeek-V4.1-Flash (FP4 KV)</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="m25">② M2.5 · FP8 KV</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="m25_bf">③ M2.5 · BF16 KV</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="qwen_next">④ Qwen3.8-Flash-Next</button>
+    <button type="button" role="tab" aria-selected="false" data-mem-preset="ds_v41">⑤ V4.1-Flash · 全局项</button>
   </div>
   <div class="learn-theory-sliders" hidden data-mem-controls>
     <label>单请求上下文 S: <strong data-mem-s-val>32K</strong>
@@ -211,7 +212,7 @@
         <option value="1048576">1M tokens</option>
       </select>
     </label>
-    <label>集群总 HBM (8 卡节点): <strong data-mem-hbm-val>640 GB (8×80GB)</strong>
+    <label>节点总 HBM: <strong data-mem-hbm-val>640 GB (8×80GB)</strong>
       <select data-mem-hbm aria-label="集群 HBM 总容量">
         <option value="320">320 GB（4×80GB）</option>
         <option value="640" selected>640 GB（8×80GB）</option>
@@ -222,18 +223,18 @@
   <!-- 静态兜底 + 动态更新的堆叠显存条 -->
   <div class="learn-mem-bar-wrap" data-mem-bars>
     <div class="learn-mem-bar">
-      <div class="learn-mem-seg is-w" style="width: 22%;" title="静态权重">权重 140 GB</div>
-      <div class="learn-mem-seg is-kv" style="width: 65%;" title="可用 KV / 状态池">动态状态可用池 436 GB</div>
-      <div class="learn-mem-seg is-res" style="width: 13%;" title="激活与碎片预留">预留 64 GB</div>
+      <div class="learn-mem-seg is-w" style="padding-inline:0;width: 21.875%;" title="静态权重">140</div>
+      <div class="learn-mem-seg is-kv" style="padding-inline:0;width: 68.125%;" title="可用 KV / 状态池">状态池 436 GB</div>
+      <div class="learn-mem-seg is-res" style="padding-inline:0;width: 10%;" title="激活与碎片预留">64</div>
     </div>
   </div>
   <div class="learn-tensor-meta" data-mem-meta>
     <span class="learn-tensor-badge">HBM 权重: <code>140 GB</code></span>
     <span class="learn-tensor-badge">主机卸载表: <code>0 GB</code></span>
-    <span class="learn-tensor-badge">单请求 32K 状态: <code>10.0 GB</code></span>
-    <span class="learn-tensor-badge is-warn">理论最大并发: <code>~43 路</code></span>
+    <span class="learn-tensor-badge">单请求 32K 状态: <code>10 GiB</code></span>
+    <span class="learn-tensor-badge is-warn">理论最大并发: <code>40 路</code></span>
   </div>
-  <div class="learn-math-calculation" data-mem-note aria-live="polite">70B GQA-8（BF16）单 token KV 约 320 KB，32K 上下文单路即占 10 GB；8×80GB 节点扣除 140 GB 权重与 10% 激活/框架预留后，理论可承载约 43 路并发。</div>
+  <div class="learn-math-calculation" data-mem-note aria-live="polite">70B GQA-8（BF16）单 token KV 约 320 KiB，32K 上下文单路即占 10 GiB；8×80GB 节点扣除 140 GB 权重与 10% 激活/框架预留后，按字节向下取整为 40 路。</div>
 </figure>
 {% elif kind == 'sharding_svg' %}
 <figure class="learn-math learn-arch-svg" data-theory-diagram="sharding" aria-label="多卡切分策略 DP、TP、PP、EP 资源分摊与集合通信映射图">
