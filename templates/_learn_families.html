@@ -123,65 +123,125 @@
 {% elif kind == 'model' and fam == 'glm' and model in ['glm5','glm53'] %}
 {% include '_learn_glm_focus.html' %}
 {% elif kind == 'model' and model == 'glm54' %}
-<figure class="learn-math learn-tensor gl54" id="glm54-loop" data-fam-model="glm54" data-math-interactive aria-label="GLM-5.4 两轮执行与缓存来源">
+{% from "_learn_glm_focus.html" import glm_style %}
+<section id="glm-lab" class="gm gl54">
+{{ glm_style() }}
 <style>
-.gl54{scroll-margin-top:85px;overflow-wrap:anywhere;text-align:left;line-height:1.55;font-size:14px;font-variant-numeric:tabular-nums}
-.gl54 .layout54{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,3fr);gap:18px;margin-top:14px}
-.gl54 .rail{display:flex;flex-direction:column;gap:8px}
-.gl54 :is(button,select){border:1px solid var(--line-strong);border-radius:8px;color:var(--ink);background:var(--panel);font:inherit;cursor:pointer;padding:6px;min-height:44px;min-width:0;white-space:normal}
-.gl54 .rail button{text-align:left;padding-left:10px}
-.gl54 .rail :is(select,input){display:block;width:100%;min-height:44px;margin:3px 0;accent-color:var(--hue-blue)}
-.gl54 .rail button[aria-pressed=true]{border-color:var(--hue-blue);box-shadow:inset 4px 0 var(--hue-blue);background:var(--panel2)}
-.gl54 :focus-visible{outline:3px solid var(--hue-blue);outline-offset:2px}
-.gl54 small{display:block;color:var(--dim);font-size:13px}
-.gl54 .stage54{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-.gl54 .state54{border-left:4px solid var(--hue-blue)}
-.gl54 .fork54{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.gl54 .index54{border-top:3px solid var(--hue-orange)}
-.gl54 .kv54{border-top:3px solid var(--hue-green)}
-.gl54 .down54{text-align:center;color:var(--dim);padding:5px 0;font-size:13px}
-.gl54 .axis54{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:5px 0 10px}
-.gl54 .axis54 button{padding:4px 1px}
-.gl54 .axis54 button[aria-pressed=true]{border-color:var(--hue-orange);box-shadow:0 0 0 1px var(--hue-orange)}
-.gl54 .axis54 span{display:block;font-size:12px;border-radius:4px;margin:3px 1px;color:var(--dim)}
-.gl54 .axis54 .live54{color:var(--ink);background:var(--hue-green-line);font-weight:700}
-.gl54 .hint54{border-left:3px solid var(--hue-orange);padding-left:10px}
-.gl54 .rail strong{display:block}
-.gl54 [hidden]{display:none}
-@media(max-width:740px){.gl54 .layout54{grid-template-columns:minmax(0,1fr);gap:10px}.gl54 .rail{gap:5px}.gl54 .rail small{display:inline}.gl54 .rail strong{display:inline;margin-right:6px}}
-@media(max-width:470px){.gl54 .fork54{grid-template-columns:1fr}.gl54 .axis54{gap:3px}.gl54 .axis54 span{font-size:11px}}
+#glm-lab.gl54{--wire:color-mix(in srgb,var(--dim) 74%,var(--paper))}
+#glm-lab.gl54 .rail54{margin:18px clamp(6px,2vw,24px);position:relative;border:1px solid var(--hair);padding:12px clamp(6px,2vw,18px);border-radius:4px}
+#glm-lab.gl54 .rail54:before,#glm-lab.gl54 .rail54:after{position:absolute;left:50%;line-height:18px;content:'↓';top:-19px;color:var(--dim)}
+#glm-lab.gl54 .rail54:after{top:100%}
+#glm-lab.gl54 .scale54{display:flex;justify-content:space-between;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--dim)}
+#glm-lab.gl54 .sequence54{display:grid;width:100%;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;border:0;padding:10px 4px;margin:5px 0;font:600 13px ui-monospace,Consolas,monospace}
+#glm-lab.gl54 .sequence54[aria-pressed=true]{background:var(--rail);color:var(--blue)}
+#glm-lab.gl54 .bank54{display:grid;grid-template-columns:repeat(28,minmax(0,1fr));gap:clamp(2px,.45vw,5px)}
+#glm-lab.gl54 .bank54 i{height:32px;background:repeating-linear-gradient(0deg,var(--paper) 0 2px,transparent 2px 6px),color-mix(in srgb,var(--blue) 65%,var(--paper));border-block:3px solid var(--blue)}
+#glm-lab.gl54 .bank54 i.active{outline:2px solid var(--ink);outline-offset:1px;background-color:var(--purple);border-color:var(--purple)}
+#glm-lab.gl54 .return54{display:flex;align-items:center;gap:6px;margin:0 12px;font:12px/1.4 ui-monospace,Consolas,monospace;color:var(--purple)}
+#glm-lab.gl54 .return54:before,#glm-lab.gl54 .return54:after{content:"";flex:1;height:12px;border-top:2px solid currentColor;border-left:2px solid currentColor;border-radius:4px 0 0;transform:translateY(6px)}
+#glm-lab.gl54 .return54:after{transform:rotate(180deg) translateY(6px)}
+#glm-lab.gl54 .return54{position:relative}
+#glm-lab.gl54 .return54 span:before{content:'';position:absolute;left:-4px;bottom:-7px;border:5px solid transparent;border-top-color:var(--purple)}
+#glm-lab.gl54 .gside .trace54{display:block;margin:5px 0;font:12px/1.6 ui-monospace,Consolas,monospace;color:var(--purple);padding:6px 0}
+#glm-lab.gl54 .bank54 i.active{outline-offset:0}
+#glm-lab.gl54 .rail54 footer{display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--dim)}
+#glm-lab.gl54 .gside button{min-height:44px}
+#glm-lab.gl54 .gside [data-pass]{display:grid;text-align:left;gap:3px;width:100%;margin:6px 0;border-left:3px solid var(--blue)}
+#glm-lab.gl54 .gside :is(input,select){display:block;min-width:0;width:100%;min-height:44px;accent-color:var(--blue)}
+#glm-lab.gl54 .gside label{display:block;font-size:13px;margin-top:10px}
+#glm-lab.gl54 .gflow{grid-template-columns:repeat(12,minmax(0,1fr));column-gap:5px;row-gap:25px;padding-inline:4px}
+#glm-lab.gl54 .gflow .gn{min-width:0;min-height:48px}
+#glm-lab.gl54 .gflow [hidden]{display:none}
+#glm-lab.gl54 .gflow [data-node=norm]{grid-area:1/1/2/-1;width:79%;justify-self:center;display:flex;gap:8px;align-items:center}
+#glm-lab.gl54 .gflow [data-node=i]{grid-area:2/1/3/5;--tone:var(--gold)}
+#glm-lab.gl54 .gflow [data-node=q]{grid-area:2/5/3/9;--tone:var(--blue)}
+#glm-lab.gl54 .gflow [data-node=kv]{grid-area:2/9/3/13;--tone:var(--green)}
+#glm-lab.gl54 .gflow [data-node=win]{grid-area:2/7/3/10;--tone:var(--green)}
+#glm-lab.gl54 .gflow.two [data-node=norm]{grid-area:1/4/2/10;width:100%}
+#glm-lab.gl54 .gflow.two [data-node=i]{grid-area:1/1/2/4;border-style:dashed}
+#glm-lab.gl54 .gflow.two [data-node=kv]{grid-area:1/10/2/13}
+#glm-lab.gl54 .gflow.two [data-node=q]{grid-area:2/4/3/7}
+#glm-lab.gl54 .gflow .gn.core{width:96%}
+#glm-lab.gl54 .gflow .gn.linear{width:81%;border-inline-color:var(--purple)}
+#glm-lab.gl54 .gflow .gn small{display:block}
+#glm-lab.gl54 .gflow .gn.tensor{border-block:1px solid var(--hair)}
+#glm-lab.gl54 .gflow .gn span{display:block}
+#glm-lab.gl54 .gflow .slots i{background:var(--green)}
+#glm-lab.gl54 .gflow .gn.bank .slots i:not(.chosen){background:var(--paper)}
+#glm-lab.gl54 .gflow .slots{width:64%;height:10px}
+#glm-lab.gl54 .axis54{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}
+#glm-lab.gl54 .axis54 button{min-height:44px;padding:6px 1px;font:13px/1.5 ui-monospace,Consolas,monospace}
+#glm-lab.gl54 .axis54 button[aria-pressed=true]{outline:2px solid var(--blue)}
+#glm-lab.gl54 .axis54 span{display:block;color:var(--dim)}
+#glm-lab.gl54 .axis54 .live54{font-weight:700;background:color-mix(in srgb,var(--green) 10%,var(--paper));color:var(--green)}
+#glm-lab.gl54 .test54{padding:16px;border-top:1px solid var(--hair);text-align:left}
+#glm-lab.gl54 .mix54{margin-top:12px;background:var(--rail);padding:10px;border-inline-start:3px solid var(--purple)}
+#glm-lab.gl54 .mix54 div{font:14px/1.7 ui-monospace,Consolas,monospace}
+#glm-lab.gl54 .gflow .gn:focus-visible{outline-color:var(--blue)}
+@container(max-width:610px){
+ #glm-lab.gl54 .gside{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ #glm-lab.gl54 .gside [data-pass]{margin:0;padding:5px}
+ #glm-lab.gl54 .gside label{margin:0}
+ #glm-lab.gl54 .gside .trace54{align-self:center;margin:0}
+ #glm-lab.gl54 .sequence54{font-size:12px;gap:8px}
+ #glm-lab.gl54 .gflow.two [data-node=norm]{display:grid;justify-content:center;gap:2px}
+ #glm-lab.gl54 .gflow.two .ribbon{width:80px;height:8px}
+ #glm-lab.gl54 .gflow .gn small{font-size:12px}
+ #glm-lab.gl54 .gflow{padding:0;column-gap:6px}
+ #glm-lab.gl54 .test54{padding:10px}
+}
 </style>
-<figcaption>GLM-5.4 · Prelude → Loop Block × 2 → Coda</figcaption>
-<small>教学切片 · 当前查询 t7。蓝色为隐藏状态，橙色为位置，绿色为 KV。切换轮次会保留选中的位置。</small>
-<div class="layout54">
-  <div class="rail">
-    <button type="button" data-pass="1" aria-pressed="false"><strong>Pass 1</strong><small>h₀ → h₁ · 建立索引</small></button>
-    <button type="button" data-pass="2" aria-pressed="true"><strong>Pass 2</strong><small>h₁ → h₂ · 复用与更新</small></button>
-    <label>Loop Layer · 段内编号<select data-depth>{% for j in range(1,29) %}<option value="{{ j }}">{{ j }} / 28</option>{% endfor %}</select></label>
-    <label><b data-glabel>Gate 2</b> · 教学门值<input type="range" min="0" max="1" step="0.05" value="0.75" data-gate></label>
-    <small>每轮门值独立。下方标量只演示整个循环段的写回，层选择只追踪 W 与 KV 来源。</small>
-    <button type="button" data-reset>恢复示例</button>
-  </div>
-  <div>
-    <div class="stage54 state54"><strong data-state>Pass 2 · 输入 h₁</strong><small data-path></small></div>
-    <div class="down54" data-layer>↓ 代表层 · W[1] 跨轮共享</div>
-    <div class="fork54">
-      <div class="stage54 index54"><b data-index>Reuse Index</b><small data-sub>沿用首轮位置 2、6</small></div>
-      <div class="stage54 kv54"><b data-window>Window KV</b><small data-local>本轮生成并保留 5、6、7</small></div>
-    </div>
-    <div class="down54" data-merge>↓ 本轮 Query 读取两路 KV</div>
-    <strong>KV Sources · 点位置追踪来源</strong>
-    <small>上行 KV¹ · 首轮稀疏选择　下行 KV² · 次轮窗口</small>
-    <div class="axis54">{% for i in [1,2,5,6,7] %}<button type="button" data-pos="{{ i }}">t{{ i }}<span>—</span><span>—</span></button>{% endfor %}</div>
-    <div class="hint54" data-source aria-live="polite">t6 同时有两份表示。</div>
-    <small data-count></small>
-    <div class="down54">↓ Attention → 循环段候选更新 Δ</div>
-    <div class="stage54 state54" aria-live="polite"><strong data-next>Gate → Residual</strong>
-    <div data-first></div><div data-second></div><small data-exit></small></div>
-  </div>
+<figure class="learn-math bp" id="glm54-overview">
+<figcaption><b>01　GLM-5.4</b>　/　Loop Transformer</figcaption>
+<div class="metrics">{% for k,v in [('Scale','≈750B'),('Loop layers','28'),('Passes','2'),('Layer runs','56')] %}<div><small>{{k}}</small><strong>{{v}}</strong></div>{% endfor %}</div>
+<div class="bus">Input → Prelude → h₀</div>
+<div class="rail54">
+<div class="scale54"><b>LOOP BLOCK</b><span>Shared W[1] … W[28]</span></div>
+{% for t in [1,2] %}
+<button class="sequence54" type="button" data-tour="{{t}}" aria-label="查看循环段第 {{t}} 轮">
+<span>Pass {{t}}</span><span class="bank54" aria-hidden="true">{% for j in range(1,29) %}<i data-unit="{{j}}"></i>{% endfor %}</span><b>→ {{'h₁' if t==1 else 'h₂'}}</b></button>
+{% if t==1 %}<div class="return54"><span>← h₁ ←</span></div>{% endif %}
+{% endfor %}
+<footer><b data-weight>W[1] × 2</b><span>28 层 × 2 轮 = 56 次层执行</span></footer>
 </div>
-<div class="learn-math-caption">示例只列 5 个位置。门控按 h′ = h + g × Δ 演示，固定 Δ₁ = 1、Δ₂ = 0.5 以隔离门值影响。实际候选随输入而变。位置与门值均为假设，不代表真实注意力分数或缓存大小。</div>
+<div class="bus">h₂ → Coda → Output</div>
 </figure>
+<p class="between">每列共用一组主干权重，紫色标出下图所选层。首轮跑完全部 28 层，第二轮才从段首重新开始。56 只计算循环段。公开说明未列出前后段层数、激活参数量和各层张量尺寸。</p>
+<figure class="learn-math gm" id="glm54-loop" data-fam-model="glm54" data-math-interactive aria-label="GLM-5.4 两轮执行与缓存来源">
+<figcaption><b>02　Loop Layer</b>　/　Attention · KV</figcaption>
+<div class="gbody">
+<div class="gside">
+<button type="button" data-pass="1" aria-pressed="false"><b>Pass 1</b><small>h₀ → h₁ · 选择位置</small></button>
+<button type="button" data-pass="2" aria-pressed="true"><b>Pass 2</b><small>h₁ → h₂ · 双流读取</small></button>
+<label>Loop Layer · 段内编号<select data-depth>{% for j in range(1,29) %}<option value="{{ j }}">{{ j }} / 28</option>{% endfor %}</select></label>
+<label><b data-glabel>Gate 2</b>　示例<input type="range" min="0" max="1" step="0.05" value="0.75" data-gate></label>
+<output class="trace54" aria-live="polite"></output><button type="button" data-reset>恢复示例</button>
+</div>
+<div>
+<div class="gbar"><div class="gpos" data-stamp></div><small>示例查询 t7</small></div>
+<div class="gkey"><span style="color:var(--blue)">本轮输入</span><span style="color:var(--gold)">位置编号</span><span style="color:var(--green)">KV 数据</span></div>
+<div class="gflow">
+<svg aria-hidden="true"></svg>
+{% for k,cls in [('norm','tensor'),('i','index'),('q','query'),('kv','bank'),('win','bank'),('att','wide core'),('layer','wide linear'),('out','wide tensor')] %}
+<button type="button" class="gn {{cls}}" data-node="{{k}}">
+<span></span><small></small>
+{% if k in ['norm','out'] %}<i class="ribbon" aria-hidden="true"></i>
+{% elif k in ['kv','win'] %}<i class="slots" aria-hidden="true">{% for pos in ([2,6] if k=='kv' else [5,6,7]) %}<i data-slot="{{pos}}"></i>{% endfor %}</i>
+{% elif k=='q' %}<i class="matrix" aria-hidden="true"></i>{% endif %}
+</button>
+{% endfor %}
+</div></div></div>
+<div class="gtext" role="status"><strong></strong><span></span><div></div></div>
+<div class="test54">
+<b>KV Sources · 教学位置</b>　<small>第一行是首轮稀疏 KV，第二行是次轮窗口 KV。</small>
+<div class="axis54">{% for i in [1,2,5,6,7] %}<button type="button" data-pos="{{ i }}">t{{ i }}<span>—</span><span>—</span></button>{% endfor %}</div>
+<div data-source aria-live="polite"></div><small data-count></small>
+<div class="mix54"><strong data-next></strong>　<small>循环段写回 · 标量教学例</small><div data-first></div><div data-second></div><small data-exit></small></div>
+<div hidden>{% for x in ['state','path','layer','index','sub','window','local','merge'] %}<span data-{{x}}></span>{% endfor %}</div>
+</div>
+</figure>
+<p class="between">选层只切换权重和缓存来源。段末用 h′ = h + g × Δ 演示写回，固定 Δ₁ = 1、Δ₂ = 0.5。真实候选会随输入改变。门控位置、公式、窗口宽度和两路权重如何归一化均未在公开说明中完整披露。</p>
+</section>
 {% elif kind == 'model' %}
 <figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
   <figcaption>{{ title }}</figcaption>

@@ -29,6 +29,65 @@
 {% if 'data-math-interactive' in article_html or 'language-math' in article_html %}<script src="/assets/learn-math.js?v={{ assets_v }}" defer></script>{% endif %}
 {% if article.slug == "glm-53-flash" %}{% include "_learn_flash_state.html" %}{% endif -%}
 {% if article.slug in ['glm-5','glm-53'] %}{% include "_learn_glm_script.html" %}
+{% elif article.slug == 'glm-54' %}
+{% from "_learn_glm_script.html" import glm_draw %}
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const root=document.querySelector('#glm-lab.gl54');
+ if(!root)return;
+ const $=s=>root.querySelector(s), all=s=>Array.from(root.querySelectorAll(s));
+ const graph=$('.gflow'),wires=$('.gflow svg'),nodes=Object.fromEntries(all('[data-node]').map(b=>[b.dataset.node,b]));
+ const view={pick:''};let edges=[];
+ {{ glm_draw() }}
+ function render(){
+   const pass=+$('[data-pass][aria-pressed=true]').dataset.pass,two=pass===2,j=+$('[data-depth]').value;
+   const pos=+$('[data-pos][aria-pressed=true]').dataset.pos;
+   const weight='W['+j+']',entry=two?'h₁':'h₀',layer='Layer '+j;
+   const total=key=>$('[data-'+key+']').textContent.split(' = ').pop();
+   $('.trace54').textContent=two?'h₁ '+total('first')+' → h₂ '+total('second'):'h₀ 1 → h₁ '+total('first');
+   const origin=j===1?entry:'Layer '+(j-1);
+   $('[data-weight]').textContent=weight+' × 2';
+   $('[data-stamp]').textContent='Pass '+pass+' · '+layer+' · '+weight;
+   all('[data-unit]').forEach(x=>x.classList.toggle('active',+x.dataset.unit===j));
+   all('[data-tour]').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.tour===pass));
+   graph.classList.toggle('two',two);
+   const spec={
+    norm:['Input '+(two?'²':'¹'),'← '+origin,'本层输入',j===1?$('[data-path]').textContent+$('[data-state]').textContent+'（教学标量）。':'来自本轮第 '+(j-1)+' 层。第二轮从首轮段末接续，不把同层首轮输出直接送入这里。'],
+    q:['Query'+(two?'²':'¹'),'t7','本轮查询','同一层沿用主干权重 '+weight+'。输入已更新，因此查询可以变化。'],
+    i:[two?'IDs¹':'Indexer','2 · 6',two?'位置来自第一轮':'首轮稀疏选择',$('[data-sub]').textContent],
+    kv:[two?'Sparse¹':'KV¹','2 · 6','首轮 KV¹',two?'本层首轮留下的稀疏 KV，与首轮位置表一同复用。它不由第二轮输入生成。':'本层建立 KV¹，图中只标出示例查询选中的两行。没有选中不代表缓存不存在。'],
+    win:['Window²','5 · 6 · 7','第二轮自己的 KV²',$('[data-local]').textContent+'。这里的三个位置是教学假设。'],
+    att:[two?'Hybrid Attention':'Sparse Attention',two?'Q² · KV¹ / KV²':'Q¹ · KV¹','当前查询可读哪些来源？',two?'虚线给出首轮选中的编号。绿色两路分别读取首轮稀疏 KV 和本轮窗口 KV。两路重叠时，保留各自的表示。':'索引器提供位置编号，注意力按编号读取本层建立的 KV¹。第二轮将复用这两类信息。'],
+    layer:['Layer Output',weight,'同层复用主干权重','同一列两次都使用 '+weight+'。此处折叠其余层内运算，公开资料不足以还原精确的投影、专家和归一化顺序。'],
+    out:[j===28?'Block Exit':'Layer '+(j+1),j===28?'Pass '+pass:'余 '+(28-j)+' 层','何时进入下一阶段？',(j<28?'本轮还有 '+(28-j)+' 层。':'本轮第 28 层已到段末。')+(two?'第二轮结束后进入 Coda。':'第一轮结束后再从本段第 1 层执行第二轮。')]
+   };
+   edges=[['norm','q'],['q','att'],['i','att','ids'],['kv','att','read'],['att','layer'],['layer','out']];
+   if(two)edges.push(['norm','win'],['win','att','read']);
+   else edges.push(['norm','i'],['norm','kv']);
+   nodes.win.hidden=!two;
+   if(!two&&view.pick==='win')view.pick='kv';
+   for(const [id,b] of Object.entries(nodes)){
+     b.querySelector('span').textContent=spec[id][0];b.querySelector('small').textContent=spec[id][1];
+     const near=edges.some(([a,c])=>a===id&&c===view.pick||c===id&&a===view.pick);
+     b.classList.toggle('linked',near);b.classList.toggle('muted',!!view.pick&&!near&&id!==view.pick);
+     b.setAttribute('aria-pressed',id===view.pick);
+   }
+   all('[data-slot]').forEach(x=>x.classList.toggle('chosen',+x.dataset.slot===pos));
+   const info=$('.gtext'),d=spec[view.pick||'att'];
+   info.dataset.cad=layer+' / '+d[0];info.children[0].textContent=d[2];info.children[1].textContent=d[1];info.children[2].textContent=d[3];
+   requestAnimationFrame(draw);
+ }
+ all('[data-tour]').forEach(b=>b.onclick=()=>{
+   $('[data-pass="'+b.dataset.tour+'"]').click();$('[data-depth]').focus({preventScroll:true});$('#glm54-loop').scrollIntoView()
+ });
+ all('[data-node]').forEach(b=>b.onclick=()=>{view.pick=view.pick===b.dataset.node?'':b.dataset.node;render()});
+ $('[data-reset]').addEventListener('click',()=>{view.pick=''});
+ all('[data-pos]').forEach(b=>b.addEventListener('click',()=>{view.pick='att'}));
+ new MutationObserver(render).observe($('[data-source]'),{childList:true});
+ const resize=new ResizeObserver(draw);resize.observe(graph);Object.values(nodes).forEach(n=>resize.observe(n));
+ render();
+});
+</script>
 {% elif article.slug == 'glm-5-and-53' %}
 <script>
 (function(){

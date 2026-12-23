@@ -129,7 +129,7 @@ class LearnContentTest(unittest.TestCase):
             ("glm-5", 2, ['id="glm-overview"', 'id="glm-detail"', 'data-fam-model="glm5"', 'data-budget-probe']),
             ("glm-53", 2, ['id="glm-overview"', 'id="glm-detail"', 'data-fam-model="glm53"', 'data-value="0"']),
             ("glm-53-flash", 1, ['data-fam-model="glm53f"']),
-            ("glm-54", 1, ['data-fam-model="glm54"']),
+            ("glm-54", 2, ['id="glm54-overview"', 'id="glm54-loop"', 'data-unit="28"', 'data-fam-model="glm54"']),
             ("deepseek-v4", 2, ['data-fam-model="v4pro"', 'data-fam-model="v4flash"']),
             ("deepseek-v41-flash", 3, ['data-fam-macro="ds-v41"', 'data-fam-model="v41flash"', 'data-fam-budget="ds-v41"']),
             ("hunyuan-hy4-preview", 1, ['data-fam-model="hy4p"']),
