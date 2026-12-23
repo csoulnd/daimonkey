@@ -1,0 +1,199 @@
+{% from "_learn_glm_focus.html" import glm_style %}
+{% from "_learn_glm_script.html" import glm_draw %}
+{% set flash = article.slug == 'hunyuan-hy4-flash' %}
+{% set last = 41 if flash else 77 %}
+{% set name = 'HY4-Flash' if flash else 'HY4-Preview' %}
+<template id="hy-sheets">
+<section class="gm" id="hy-overview">
+{{ glm_style()|replace('#glm-lab',':is(#hy-overview,#hy-detail)')|safe }}
+<style>
+:is(#hy-index,#hy4-memory,#hy-overview,#hy-detail){scroll-margin-top:80px}
+#hy-overview .tracks{grid-template-columns:repeat({{last+1}},minmax(0,1fr))}
+#hy-overview .tracks i.engr:after{border-bottom:5px solid var(--purple)}
+#hy-overview .tracks i.swa:before,#hy-overview .slices i.swa:before{background:var(--dim)}
+#hy-overview .stages [data-jump="0"] .slices i:after{background:var(--green)}
+#hy-overview .stages [data-jump="2"] .slices i:after{background:repeating-linear-gradient(90deg,var(--blue) 0 3px,transparent 3px 5px)}
+#hy-overview .stages .dtype{font-family:system-ui}
+#hy-overview .legend span:last-child{color:var(--purple)}
+#hy-detail .gside .pins{display:grid;gap:5px;margin-block:12px}
+#hy-detail .gside .pins button{min-height:44px;text-align:left;border-left:3px solid var(--gold)}
+#hy-detail .gside [data-visit]{display:block;margin-top:14px;color:var(--blue)}
+#hy-detail .gside .gnav{display:grid;grid-template-columns:44px 1fr 44px;gap:4px}
+#hy-detail .gside [data-src]{width:100%;min-height:44px}
+#hy-detail .gflow{row-gap:18px}
+#hy-detail .gflow .gn.mix{width:77%;border-inline:3px double var(--purple);--tone:var(--purple)}
+#hy-detail .gflow .gn.norm{width:65%}
+#hy-detail .gflow .gn.linear{width:76%}
+#hy-detail .gflow .gn.memory{grid-column:span 3;border-color:var(--purple);--tone:var(--purple);color:var(--purple)}
+#hy-detail .gflow .gn.index{--tone:var(--gold)}
+#hy-detail .gflow .gn.bank{--tone:var(--green)}
+#hy-detail .gflow .gn.tensor .ribbon{height:19px;background:repeating-linear-gradient(var(--blue) 0 3px,transparent 3px 5px)}
+#hy-detail .gflow .gn[hidden]{display:none}
+#hy-detail .gflow.local :is([data-node=q],[data-node=kv]){grid-column:span 3}
+#hy-detail .gflow .gn.experts{--tone:var(--purple)}
+#hy-detail .gflow .gn[data-node=always]{--tone:var(--green);border-color:var(--green);color:var(--green)}
+#hy-detail .gflow .gn[data-node=ff]{width:82%}
+#hy-detail .gflow .gn.tensor{border-block:1px solid var(--hair)}
+#hy-detail .gflow .gn[aria-pressed=true]{outline-color:var(--blue)}
+#hy-detail .gflow .gn small{white-space:normal}
+#hy-detail .gflow .gn[data-node=embed] .matrix{background:repeating-linear-gradient(90deg,var(--purple) 0 4px,transparent 4px 7px)}
+#hy-detail .gflow .gn[data-node=overlay]{width:80%}
+#hy-detail .gflow .gn[data-node=up]{width:80%}
+@container(max-width:610px){
+ #hy-detail .gside .pins{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:6px 0}
+ #hy-detail .gside .pins button{padding:4px 2px;font-size:12px;text-align:center}
+ #hy-detail .gside [data-visit]{margin:6px 0 0}
+ #hy-detail .gflow .gn.wide:not(.tensor){width:88%}
+ #hy-detail .gflow .gn.core span{flex-basis:100%}
+ #hy-detail .gflow .gn[aria-pressed=true]{outline-offset:0}
+ #hy-overview .stages .dtype{line-height:1.5}
+}
+</style>
+<figure class="learn-math bp">
+<figcaption><b>01　{{name}}</b>　/　Architecture</figcaption>
+<div class="metrics">{% for k,v in [('Total','≈220B' if flash else '770B'),('Active','12B' if flash else '49B'),('Layers',last+1),('Hidden',3072 if flash else 6144)] %}<div><small>{{k}}</small><strong>{{v}}</strong></div>{% endfor %}</div>
+<div class="bus">Embedding → iHC　<code>[B,T,4,{{3072 if flash else 6144}}]</code></div>
+<div class="die">
+<div class="bp-title"><b>DECODER × {{last+1}}</b><output data-hot></output></div>
+<div class="ruler"><span>L0</span><span>L{{10 if flash else 19}}</span><span>L{{20 if flash else 38}}</span><span>L{{31 if flash else 58}}</span><span>L{{last}}</span></div>
+<div class="tracks">{% for n in range(last+1) %}<i data-tick="{{n}}" class="{{('swa' if n and n%4!=1 else 'sparse') if flash else ('borrow' if n and n%4!=1 else 'full')}} {{'dense' if n==0 else 'moe'}} {{'engr' if flash and n in [1,11,21,31] else ''}}"></i>{% endfor %}</div>
+<div class="legend"><span>{{'■ Sparse 12　▰ SWA 30' if flash else '■ Full 21　□ Shared 57'}}</span><span>Dense 1 · MoE {{last}}</span>{% if flash %}<span>▰ Engram 4</span>{% endif %}</div>
+<div class="stages">
+{% for n,label,qty,typ,sub in ([(0,'L0','1','f','Sparse'),(1,'L1','1','f','Sparse'),(2,'L2–41','10 × 4','sssf','3 SWA + DSA')] if flash else [(0,'L0','1','f','Full'),(1,'L1–76','19 × 4','fhhh','Full + 3 Shared'),(77,'L77','1','f','Full')]) %}
+<button type="button" data-jump="{{n}}"><b>{{label}}</b><span class="slices" aria-hidden="true">{% for t in typ %}<i class="{{'swa' if t=='s' else 'hollow' if t=='h' else 'solid'}}"></i>{% endfor %}</span><small>{{sub}}</small><small class="dtype">{{'Dense FFN' if not n else 'LatentMoE' if flash else 'MoE'}}</small><strong>{{qty}} 层</strong></button>
+{% endfor %}</div>
+<div class="zoomline"></div>
+<div class="unitview"><b data-zoom></b><span>iHC Pre</span><span class="msa" data-mode></span><em style="font:12px monospace">Post</em><span>iHC Pre</span><span class="mlp" data-ffn></span><em style="font:12px monospace">Post</em></div>
+</div>
+<div class="bus">HC Head → Norm → LM Head　<code>120832</code></div>
+</figure>
+<small>{{'总参采用腾讯含 Engram 的约数，激活量按每 token 计。紫色标记查表层。图中省略视觉和 DFly2。' if flash else '上轨标出索引来源，下轨标出前馈类型。图示文本主干，MTP 辅助预测头未展开。'}}</small>
+</section>
+<section class="gm" id="hy-detail">
+<figure class="learn-math gm">
+<figcaption><b>02　{{name}}</b>　/　Decoder Layer</figcaption>
+<div class="gbody"><div class="gside">
+<b data-current></b><small>Go to layer · L0–{{last}}</small>
+<div class="gnav"><button type="button" data-step="-1" aria-label="上一层">−</button><select aria-label="选择混元主干层"></select><button type="button" data-step="1" aria-label="下一层">＋</button></div>
+<div class="pins">{% for n,txt in ([(0,'Dense'),(1,'Sparse + E'),(2,'SWA'),(11,'SWA + E'),(21,'Sparse + E'),(31,'SWA + E')] if flash else [(0,'Dense'),(1,'Full'),(2,'Shared'),(4,'Shared'),(5,'Full'),(77,'Full')]) %}<button type="button" data-layer="{{n}}">L{{n}} · {{txt}}</button>{% endfor %}</div>
+{% if flash %}<small>E · Engram</small>{% else %}<button type="button" data-src>Source</button>{% endif %}
+<a data-visit href="#{{'hy4-memory' if flash else 'hy-index'}}">{{'查表与门控' if flash else '位置与 V 扰动'}} ↓</a>
+</div><div>
+<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-reset>清除选择</button></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--green)">KV</span><span style="color:var(--gold)">位置</span><span style="color:var(--purple)">分支</span></div>
+<div class="gflow"><svg aria-hidden="true"></svg>
+{% for key,cls in [('raw','memory'),('embed','memory'),('x','tensor wide'),('norm','wide mix'),('q','query'),('i','index'),('kv','bank'),('att','wide core'),('proj','wide linear'),('sum','wide mix'),('norm2','wide norm'),('ff','wide feed'),('route','experts'),('always','experts'),('combine','wide linear'),('add2','wide mix'),('y','tensor wide')] %}
+<button type="button" class="gn {{cls}}" data-node="{{key}}"><span></span><small></small>
+{% if key in ['x','y'] %}<i class="ribbon" aria-hidden="true"></i>
+{% elif key in ['q','embed'] %}<i class="matrix" aria-hidden="true"></i>
+{% elif key=='kv' %}<i class="slots" aria-hidden="true">{% for i in range(7) %}<i></i>{% endfor %}</i>
+{% elif key=='route' %}<i class="expertbank" aria-hidden="true">{% for i in range(16 if flash else 8) %}<i></i>{% endfor %}</i>
+{% endif %}</button>
+{% endfor %}</div></div></div>
+<div class="gtext" role="status"><strong></strong><span></span><div></div></div>
+</figure>
+<small>按单 token 标注，格纹只示意数据类型。左右长线分别保留注意力和前馈的四路残差。{{'在稀疏层以超过 2048 个可见位置为例。' if flash else '虚线传位置编号，右侧短支路从本层归一化输入生成门值。'}}</small>
+</section>
+</template>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const flash={{'true' if flash else 'false'}},end={{last}},d=flash?3072:6144;
+ const lab=document.querySelector(flash?'#hy4-memory':'#hy-index');
+ const range=lab?.querySelector('input[type=range]'),legacy=lab?.closest('figure');
+ if(!range||!legacy)return;
+ const sheet=document.querySelector('#hy-sheets').content.cloneNode(true);
+ const top=sheet.querySelector('#hy-overview'),root=sheet.querySelector('#hy-detail');
+ const section=document.getElementById(flash?'hy-flash-flow':'hy-preview-flow');
+ const question=section?.nextElementSibling?.nextElementSibling;
+ if(!section||question?.tagName!=='H3')return;
+ section.before(top);question.before(root);
+ const archive=document.createElement('details');
+ archive.innerHTML='<summary>展开原有分步前向演示</summary>';
+ legacy.before(lab,archive);archive.append(legacy);
+ const $=s=>root.querySelector(s)||top.querySelector(s),all=s=>[...root.querySelectorAll(s),...top.querySelectorAll(s)];
+ const select=$('select'),graph=$('.gflow'),wires=$('.gflow svg'),nodes=Object.fromEntries(all('[data-node]').map(b=>[b.dataset.node,b]));
+ let view={pick:''},edges=[],back=null;
+ for(let i=0;i<=end;i++)select.add(new Option('L'+i,i));
+ {{ glm_draw()|replace("b==='att'||", "b==='x'||b==='att'||"|safe)|safe }}
+ function choose(n,keep=false){
+   if(n<0||n>end)return;
+   if(!keep)back=null;
+   range.value=n;range.dispatchEvent(new Event('input',{bubbles:true}));render();
+ }
+ const origin=n=>n?n-(n-1)%4:0;
+ function render(){
+   const n=+range.value,L='L'+n,src=origin(n),swa=flash&&n>0&&n%4!==1;
+   const eng=flash&&[1,11,21,31].includes(n),share=!flash&&src!==n;
+   const heads=flash&&!swa?32:64,kind=swa?'SWA':flash?'IndexPool':share?'Shared':'Full';
+   const ff=n?(flash?'LatentMoE':'MoE'):'Dense',row='4 × '+d;
+   select.value=n;
+   $('[data-current]').textContent=L+' · '+(n+1)+'/'+(end+1);
+   $('.gpos').textContent=L+' · '+kind+' · '+ff+(eng?' · Engram':'');
+   $('[data-hot]').textContent=L+' · '+kind+(share?' ← L'+src:'');
+   $('[data-zoom]').textContent=L;
+   $('[data-mode]').textContent=swa?'SWA':'DSA';
+   $('[data-ffn]').textContent=ff;
+   $('.die').style.setProperty('--at',(n+.5)/(end+1)*100+'%');
+   all('[data-tick]').forEach(b=>b.classList.toggle('on',+b.dataset.tick===n));
+   all('[data-jump]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.jump===(flash?Math.min(n,2):n===77?77:n?1:0)));
+   all('[data-layer]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.layer===n));
+   all('[data-step]').forEach(b=>b.disabled=n+Number(b.dataset.step)<0||n+Number(b.dataset.step)>end);
+   if(!flash){
+     if(back!==null&&origin(back)!==n)back=null;
+     $('[data-src]').disabled=!share&&back===null;
+     $('[data-src]').textContent=back!==null?'Back to L'+back:share?'Source L'+src:'Full Indexer';
+   }
+   const post='每一路保留自己的原值，加上该路系数乘子层输出。'+(flash?'Flash 在写回之前还会归一化子层结果。':'');
+   const spec={
+    raw:['Residual',row,'输入的四路状态','来自上层，与记忆信号按流匹配。'],
+    embed:['Engram','2 / 3-gram','地址不依赖专家选择','用当前与前文 token 的组合查表。两种阶次各取 8 × 96 维，拼成 1536 维。下方实验可改前文。'],
+    x:[eng?'Gated Add':'Input',row,eng?'记忆怎样进入残差？':'四路输入',eng?'记忆与各流状态计算匹配门，加入各自的残差后，再进入注意力 iHC。此层两条残差路径都建立在更新后的状态上。':n?'接收上一层的四路表示。'+(flash?'本层不插入记忆表信号。':'本层使用自己的主 KV。'):'嵌入扩展为四路输入。'],
+    norm:['iHC Pre · Norm',String(d),'四路到一路','输入相关系数加权汇合四路，归一化后供查询、KV 和输出门使用。原始残差沿左侧保留。'],
+    q:['Q Projection',heads+' × 256','查询投影',d+' → '+(flash?1024:2048)+' → '+heads+' × (192 + 64)。'+(!share&&!swa?'横向箭头取低秩中间量供索引查询使用。':'本层只向主注意力送入查询。')],
+    i:flash?['IndexPool','4 → 1','索引池化后怎样还原位置？','参考实现先缓存逐位索引键。动态缓存长度不超过 2048 时跳过池化筛选。长序列由 16 × 128 的索引查询对组打分，保留至多 511 个已完成历史组和查询所在组，展开并应用因果约束。']:share?['IndexCache','L'+src+' → '+L,'哪些信息从上一层传来？','同一查询沿用 L'+src+' 选出的位置。索引表没有包含该层的主 KV 或注意力权重。']:['Indexer','32 × 128','本层独立选位置','按当前查询筛选最多 2048 个位置。'+(n>0&&n<77?'接下来的三层沿用编号。':'下游没有复用本层编号的主干层。')],
+    kv:[L+' KV','512 + 64','这一行属于哪一层？','参考实现按层写入 512 维压缩潜向量和 64 维旋转键。'+(swa?'窗口限制直接可读位置，不能据此判断实际分配了几页。':'按位置约束注意力，内核的实际读取量依实现而定。')],
+    att:[swa?'Sliding Window':'Sparse Attention',swa?'≤ 512':flash?'≤ 2048 IDs':'Mask · Softmax · V',swa?'窗口包含当前位置吗？':'选中后怎样读？',swa?'当前与前 511 个位置在因果窗口内。本层不走 IndexPool。':'位置编号限制候选集合。用本层 Q、K 重新计算权重，加权本层 V。这里不展开 attention sink 的归一化细节。'],
+    proj:['σ Gate → O',heads*256+' → '+d,'门控作用在哪里？','右侧支路从当前注意力输入生成逐元素门值。先乘注意力输出，再投影。门值不会改变位置表。'],
+    sum:['iHC Post',row,'注意力写回',post],
+    norm2:['iHC Pre · Norm',String(d),'新的读出','前馈子层独立计算聚合及写回系数，得到向量 x。右侧保留四路残差。'],
+    ff:[n?'FFN Input':'Dense FFN',n?'x · '+d:'→ '+(flash?13824:18432)+' →','前馈输入',n?'同一份 x 送往路由分支和共享专家。':'L0 使用稠密门控前馈，所有 token 共用同一组权重。'],
+    route:[flash?'LatentMoE':'Routed Experts',flash?'16 / 512':'8 / 256','路由分支',flash?'由 3072 维 x 选专家。x 另经投影降到 1536 维，经 16 个专家加权汇合后再升回 3072 维。':'路由器选 8 名专家，按归一化并缩放的路由权重合并结果。专家中间宽度 2048。'],
+    always:['Shared Expert','1 × FFN','共享分支','共享专家始终直接接收 '+d+' 维 x，不参与 Top-k。'],
+    combine:[flash?'Add → Norm':'Add',String(d),'两路专家结果相加','合并路由和共享分支，再把结果送回四路残差。'],
+    add2:['iHC Post',row,'前馈写回',post],
+    y:['→ '+(n===end?'HC Head':'L'+(n+1)),row,'传向下一层','传递四路隐藏表示。'+(n===end?'主干结束后读出一路送往输出头。':!flash&&n>=1&&n<src+3?'同一查询的位置表也会传给下一层。':'本层 KV 留给后续查询。')]
+   };
+   graph.classList.toggle('local',swa);nodes.i.hidden=swa;nodes.i.classList.toggle('mem',share);
+   nodes.raw.hidden=nodes.embed.hidden=!eng;
+   nodes.route.hidden=nodes.always.hidden=nodes.combine.hidden=!n;
+   edges=[['x','norm'],['norm','q'],['norm','kv'],['q','att'],['kv','att','read'],['att','proj'],['norm','proj','right'],['proj','sum'],['x','sum','left'],['sum','norm2'],['norm2','ff'],['sum','add2','right'],['add2','y']];
+   if(eng)edges.push(['raw','x'],['embed','x']);
+   if(!swa){edges.push(['i','att','ids']);if(!share)edges.push(['norm','i'],['q','i','latent'])}
+   if(n)edges.push(['ff','route'],['ff','always'],['route','combine'],['always','combine'],['combine','add2']);
+   else edges.push(['ff','add2']);
+   if(nodes[view.pick]?.hidden)view.pick='';
+   for(const [id,b] of Object.entries(nodes)){
+     b.querySelector('span').textContent=spec[id][0];b.querySelector('small').textContent=spec[id][1];
+     const near=edges.some(([a,c])=>a===id&&c===view.pick||c===id&&a===view.pick);
+     b.classList.toggle('linked',near);b.classList.toggle('muted',!!view.pick&&!near&&view.pick!==id);
+     b.setAttribute('aria-pressed',view.pick===id);
+   }
+   const info=$('.gtext'),v=spec[view.pick||(eng?'x':swa?'att':'i')];
+   info.dataset.cad=L+' / '+v[0];info.children[0].textContent=v[2];info.children[1].textContent=v[1];info.children[2].textContent=v[3];
+   requestAnimationFrame(draw);
+ }
+ select.onchange=()=>choose(+select.value);
+ all('[data-step]').forEach(b=>b.onclick=()=>{choose(+range.value+Number(b.dataset.step));if(b.disabled)select.focus({preventScroll:true})});
+ all('[data-layer]').forEach(b=>b.onclick=()=>choose(+b.dataset.layer));
+ all('[data-jump]').forEach(b=>b.onclick=()=>{view.pick='';choose(+b.dataset.jump);select.focus({preventScroll:true});root.scrollIntoView()});
+ if(!flash)$('[data-src]').onclick=()=>{
+   const n=+range.value,target=back??origin(n);back=back===null?n:null;choose(target,true)
+ };
+ all('[data-node]').forEach(b=>b.onclick=()=>{view.pick=view.pick===b.dataset.node?'':b.dataset.node;render()});
+ $('[data-reset]').onclick=()=>{view.pick='';render()};
+ new MutationObserver(render).observe(lab.querySelector(flash?'[data-h-title]':'[data-i-title]'),{childList:true});
+ const resize=new ResizeObserver(draw);resize.observe(graph);Object.values(nodes).forEach(n=>resize.observe(n));
+ render();
+ if([lab.id,top.id,root.id].includes(location.hash.slice(1)))requestAnimationFrame(()=>document.querySelector(location.hash)?.scrollIntoView());
+});
+</script>
