@@ -2488,7 +2488,7 @@
             { t: "① 1M 输入嵌入 + 4 流残差展开", s: "面向旗舰推理与复杂长程任务", shape: "[T] ➔ 4-Stream [T, 4, D]", hw: "Gather + 多流残差", spec: "78 层超深骨架 · 1M",
               note: "HY4-Preview 直接对标 700B+ 旗舰阵营，用 4 条并行残差流保障 78 层超深主干的信息流畅传递。" },
             { t: "② RMSNorm + 门控稀疏投影", s: "输出 Q/K/V 及注意力门控分支", shape: "[T, D] ➔ Q, K, V, Gate", hw: "FP8 / W8A8 量化 GEMM", spec: "Gated Attention 抑制噪声",
-              note: "在稀疏注意力前引入显式门控机制，进一步提升超长上下文下的信噪比与收敛稳定性。" },
+              note: "从本层输入投影出门控分支，在注意力聚合完成后逐元素相乘，再送入输出投影。" },
             { t: "③ Gated DSA + IndexCache 跨层复用", s: "缓存并复用前层稀疏索引结果", shape: "Top-K 稀疏注意力 + 门控", hw: "压低 1M 长程索引算力", spec: "IndexCache 类似 IndexShare",
               side: ["IndexCache 复用", "避免 78 层反复扫 1M 索引", "cyan"],
               note: "借助 IndexCache 跨层复用稀疏索引，大幅降低 78 层超深模型在 1M 窗口下的检索耗时。" },
@@ -3013,7 +3013,8 @@
     function probeView(n,steps) {
       var mode,items,detail,side,index,labels,rule;
       if (curModel==="hy4p") {
-        var from = n===0 ? 0 : n-(n-1)%4;
+        var from = ixOrigin(n);
+        if(ixLab)drawIx(n);
         var create = n===from;
         mode = create ? "建立索引" : "沿用 L"+from;
         index = create ? 1 : 2;
@@ -3104,6 +3105,44 @@
       write("boundary",n===0?"L0 走 Dense FFN，不执行专家路由。":"路由专家的 1536 维输入来自 x 的降维投影，与查表向量分开。");
     }
 
+    const ixLab=figure.querySelector("#hy-index");
+    let ixBack=null,ixEdit=null;
+    function ix(k){return ixLab.querySelector("[data-i-"+k+"]");}
+    function ixOrigin(n){return n===0?0:n-(n-1)%4;}
+    function ixReset(){
+      length=8192;pathLayer=2;ixEdit=ixBack=null;ix("gate").value=0;
+    }
+    function initIx(){
+      options.hidden=true;options.style.display="none";ixLab.hidden=false;
+      ix("range").appendChild(range);
+      function move(n){pathLayer=n;curStep=2;render();}
+      ixLab.querySelectorAll("[data-i-layer]").forEach(b=>b.onclick=()=>{ixBack=null;move(+b.dataset.iLayer);});
+      range.oninput=()=>{ixBack=null;move(+range.value);};
+      ix("src").onclick=()=>{
+        if(ixBack!==null){const n=ixBack;ixBack=null;move(n);}
+        else{ixBack=pathLayer;move(ixOrigin(pathLayer));}
+      };
+      ix("size").onchange=()=>{length=+ix("size").value;move(pathLayer);};
+      ix("gate").onchange=()=>move(pathLayer);
+      ix("change").onclick=()=>{ixEdit=ixEdit===pathLayer?null:pathLayer;move(pathLayer);};
+      ix("reset").onclick=()=>{ixReset();move(2);};
+      ixReset();
+    }
+    function drawIx(n){
+      const src=ixOrigin(n),full=src===n,edited=ixEdit===n;
+      const a=src+1,b=src+9,v=2+(n-src)+(edited?4:0),w=6;
+      const y=(3*v+w)/4,gate=1/(1+Math.exp(-Math.log(3)*Number(ix("gate").value)));
+      ixLab.querySelectorAll("[data-i-layer]").forEach(btn=>btn.setAttribute("aria-pressed",+btn.dataset.iLayer===n));
+      ix("size").value=length;ix("src").disabled=full&&ixBack===null;
+      ix("src").textContent=ixBack!==null?"Back to L"+ixBack:full?"本层生成":"Source L"+src;
+      ix("title").textContent="L"+n+" · "+(full?"Full Indexer":"Shared Index")+" · "+(n?"MoE":"Dense");
+      ix("ids").textContent="L"+src+(full?" 新选":" → L"+n+" 沿用")+" ["+a+", "+b+"]（示意）";
+      ix("kv").textContent="L"+n+" 写入当前位置，按 ID 读取本层 V["+a+"] = "+v+"，V["+b+"] = "+w;
+      ix("limit").textContent="实际配置 · "+length+" 个因果可见位置，最多选 "+Math.min(length,2048)+" 个。"+(full?"本层运行 32 × 128 的索引头。":"本层跳过 Indexer，仍更新自己的 KV。");
+      ix("sum").textContent="0.75 × "+v+" + 0.25 × "+w+" = "+y;
+      ix("change").textContent=(edited?"撤销":"仅将")+" L"+n+" V["+a+"] +4";
+      ix("out").textContent=y+" × σ(g) = "+y+" × "+gate.toFixed(2)+" = "+(y*gate).toFixed(4)+" → 输入 O Projection。位置表不受门值影响。";
+    }
     const msaLab=figure.querySelector("#m3-blocks");
     let tracked=0,raised=-1;
     function mf(k){return msaLab.querySelector("[data-m-"+k+"]");}
@@ -3361,6 +3400,7 @@
       if(stateLab)initQ();
       if(memoryLab)initMemory();
       if(msaLab)initMSA();
+      if(ixLab)initIx();
     }
     function attentionView(base) {
       var steps = base.steps.map(function (s) {return Object.assign({},s);});
@@ -3660,6 +3700,7 @@
     if (resetBtn) resetBtn.addEventListener("click", function () {
       if (probe || isV4 || isQ) { pickedBlock=0; pathLayer = initial; length = 8192; }
       if(msaLab)resetMSA();
+      if(ixLab)ixReset();
       if(memoryLab){hField("ids").value="5";hField("score").value="4";}
       if(stateLab){prefixSize=4;stepNo=1;missingState=false;length=5;}
       if(isV4){length=pro?128:2052;tracePos=126;lineNo=0;lowered=false;}

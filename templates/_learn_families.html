@@ -276,6 +276,49 @@
 <div class="out" aria-live="polite"><b>↓ Main Attention</b><div data-m-result></div></div>
 <small>仅计单个查询头可见的主 KV 位置。索引计算另计，未选块保留。这里不估算物理读量或时延。</small>
 </div></div></section>
+{% endif %}{% if model == 'hy4p' %}
+<section class="ixlab" id="hy-index" hidden>
+<style>
+.ixlab{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.ixlab .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.ixlab .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.ixlab button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.ixlab button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.ixlab button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.ixlab .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.ixlab small{display:block;font-size:13px}
+@media(max-width:760px){.ixlab .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.ixlab .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.ixlab .memory{border-color:var(--hue-green)}
+.ixlab .choice{border-color:var(--hue-orange)}
+.ixlab .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.ixlab .controls label{min-width:0}
+.ixlab [hidden]{display:none}
+.ixlab small{color:var(--dim)}
+.ixlab{font-size:14px;scroll-margin-top:84px}
+.ixlab .controls :is(select,input){margin:0;box-sizing:border-box}
+.ixlab .rails{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px}
+.ixlab .rails b{display:block}
+</style>
+<b>IndexCache · 位置从哪里来，值由谁写？</b>
+<small>零基 78 层 · L0 单独选，L1–76 每四层一组（Full → Shared × 3），L77 单独选。共 21 Full / 57 Shared。</small>
+<div class="both"><div class="controls">
+<label data-i-range>Layer · L0–77</label>
+<button data-i-layer="1">L1 · Full</button><button data-i-layer="2">L2 · Shared</button><button data-i-layer="4">L4 · Shared</button><button data-i-layer="5">L5 · Full</button>
+<button data-i-src>查看来源</button>
+<label>可见位置<select data-i-size><option>1024</option><option selected>8192</option><option>65536</option></select></label>
+<label>Gate logit<select data-i-gate><option value="0">0</option><option value="1">+ln 3</option><option value="-1">−ln 3</option></select></label>
+<button data-i-reset>还原示例</button>
+</div><div>
+<b data-i-title></b>
+<div class="rails"><div class="unit choice"><b>Indexer → IDs</b><span data-i-ids></span></div>
+<div class="unit memory"><b>Local KV Cache</b><span data-i-kv></span></div></div>
+<small data-i-limit></small>
+<div class="unit"><b>↓ Sparse Attention · Q × K → Softmax → V</b>
+<div data-i-sum></div><button data-i-change>改变本层 V</button></div>
+<div class="out" aria-live="polite"><b>↓ Elementwise Gate → O Projection</b><div data-i-out></div></div>
+<small>教学缩例 · 固定一个查询，仅取两个位置、一个输出分量。假设缩放后的 QK 分数为 ln 3 和 0，故权重为 ¾ 和 ¼。位置、V 与门值均为假设，改 V 时固定其他输入，只观察本层。图中止于投影前。</small>
+</div></div></section>
 {% endif %}{% if model == 'qwen35' %}
 <section class="q35state" id="q35-state" hidden>
 <style>
