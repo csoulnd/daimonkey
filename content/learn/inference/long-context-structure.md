@@ -96,14 +96,8 @@ assert reduction > 0.968  # 128K 下主注意力配对量减少超过 96.8%！
 
 至此，「模型结构」全卷八篇全部收官——我们从一条带 System Prompt 和 Tool Call 的消息出发，一路追踪了 Tokenizer、Embedding / Engram N-gram、RoPE / mRoPE、MHA / GQA / MLA、激活函数与门控 FFN、MoE 以及超长上下文 Lightning Indexer 稀疏注意力。下一卷[模型家族概览：五大厂商谱系与架构对照](/learn/inference/model-families-intro)将进入 2026 五大代表模型家族的架构与交互计算流对照，随后展开推理理论分析、推理系统与优化、核心算子与评测。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python 128K 因果配对量与 Top-K=2048 缩减比例计算已在 Python 3.12 实测断言通过。
 
 - [Peng et al., YaRN: Efficient Context Window Extension of Large Language Models](https://arxiv.org/abs/2309.00071)
 - [Yuan et al., Native Sparse Attention (NSA): Hardware-Aligned and Natively Trainable Sparse Attention](https://arxiv.org/abs/2502.11089)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：长上下文外推/压缩/稀疏分类、可见性检查与 Chunked Prefill（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 重构并深度补充 DeepSeek Lightning Indexer（DSA 两阶段动态 Top-K 索引稀疏、蒸馏对齐与 FlashMLA 分页硬件协同）、4K→1M 定量复杂度账本与 SWA/NSA 演进对比；移除自测；升级为两组双主题原生交互图（`arch-lc-sparse` / `arch-lc-cost`） |

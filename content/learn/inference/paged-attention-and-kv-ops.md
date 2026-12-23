@@ -30,10 +30,18 @@ op-paged-attn-svg
 QKV 线性层刚算完当前批次的 `K`、`V`（形状 `[T, n_kv, d_h]`），它们在显存里是连续排列的，但物理 KV Pool 却是按 PagedAttention 切散的块（典型布局如 `[num_blocks, block_size, n_kv, d_h]`，或针对向量化访存重排后的块布局）：
 
 - **算子职责**：以极低延迟按 `slot_mapping[t]` 算出对应的 `(block_idx = slot // block_size, block_offset = slot % block_size)`，并发把每个新 token 的 K/V 精准散列写入目标物理页；
-- **顺带完成 KV 量化（C8 / C4）**：如果系统开启了 FP8 / INT8 KV Cache，写入核会在片上直接乘 `k_scale / v_scale` 完成类型转换再落盘，绝不单独起第二个量化核；
+- **可选的 KV 量化**可与写入融合。具体格式、缩放方向和是否另起内核取决于后端。
 - **双栈真实映射**：
   - `vllm`（CUDA）：`csrc/cache_kernels.cu` → **`reshape_and_cache_flash`**；
   - `vllm-ascend`（CANN）：`torch_npu._npu_reshape_and_cache`。
+
+### 每个 rank 只写 62 KiB，为什么还要读 496 MiB？ {#execution-case}
+
+假设 TP=4 均分 8 个 KV 头，头维 128，BF16 每元素 2 B。每个 rank 每层新增 K、V 共 `2 × 2 × 128 × 2 = 1024 B`。输入占满 512 页，每页 16 个位置。首个输出送回模型时，零基位置 8192 进入逻辑页 512，偏移 0。
+
+假设某层本地块表中，逻辑页 511、512 分别映射到物理页 37、9。位置 8191 写在槽 `37 × 16 + 15 = 607`，下一个槽却是 `9 × 16 = 144`。写入按槽号，读取按逻辑页顺序查表。
+
+这一轮每个 rank 跨 62 层只新增 62 KiB，但全注意力仍要访问 8192 × 62 KiB = 496 MiB 的历史 KV（按每个元素读一次计）。当前新位置的读取另计。若切换内核后更快，却从跨页处开始输出不同，先做[跨页对照](/learn/inference/accuracy-eval-methods#execution-case)。
 
 ## 2. 微架构直觉专栏：为什么 FlashAttention 与 PagedAttention 早已合二为一？
 
@@ -52,7 +60,7 @@ QKV 线性层刚算完当前批次的 `K`、`V`（形状 `[T, n_kv, d_h]`），�
 仔细看上面那个外/内循环：**FlashAttention 本来就是按固定大小 `B_c` 一块一块去 HBM 读 `K_j, V_j` 的！**
 
 - 连续内存版只是用 `base_ptr + j * stride` 算第 `j` 块的地址；
-- **Paged 版只需把这一行地址计算换成查表 `base_ptr + block_table[j] * block_stride`**——片上的 Online Softmax 矩阵乘、双缓冲和累加逻辑纹丝不动！这就是为什么现代 `FlashAttention`、`FlashInfer` 与昇腾 `FIA` 全都原生支持 Paged KV，而且能在一趟核函数里同时吃下 **Chunked Prefill + Decode 混批（`varlen`）**！
+- **分页版**先根据逻辑位置确定页号、页内偏移，再查物理块表。分页管理地址，FlashAttention 分块累积注意力结果。计算块与物理页可能大小不同，内核还要处理跨页、尾块掩码和具体布局。
 
 ## 3. Decode 阶段的并行度危机：Split-K（Flash-Decoding）
 
@@ -71,12 +79,7 @@ Prefill 阶段有成千上万个 Query token，按 `(Batch, Head, Q_block)` 并�
 
 标准 MHA/GQA 后端已经彻底看透，但 2026 年的 DeepSeek-V4、Qwen3.8-Next、GLM-5.3 与 HY4 早已不止步于标准 GQA——下一篇[新型序列算子：MLA、稀疏索引与线性注意力（GDN）](/learn/inference/mla-sparse-and-linear-attn-ops)将直面最前沿的三类新型序列核！
 
-## 参考与修订
-
+## 参考资料
 - [Dao et al., FlashAttention / FlashAttention-2](https://arxiv.org/abs/2307.08691)
 - [vLLM V1 Attention Backends (`vllm/v1/attention/backends/`)](https://github.com/vllm-project/vllm/tree/main/vllm/v1/attention/backends)
 - [vllm-ascend Attention & FIA Integration](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/attention)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：拆解 `reshape_and_cache` KV 散列写页、Flash+Paged 合体微架构直觉、Decode Split-K 规约及 CUDA（FA/FlashInfer）vs 昇腾（FIA）后端对照，配双主题架构图 `op-paged-attn-svg` |

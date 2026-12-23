@@ -1,4 +1,67 @@
-{% if kind == 'heads' %}
+{% if kind == 'packing' %}
+<figure class="learn-math learn-tensor" data-tensor-diagram="packing" aria-label="规则补齐 BSD 与紧凑打包 TD 对比图">
+  <figcaption>规则矩形补齐 BSD [3, 5, D] vs 去 Padding 紧凑打包 TD [8, D]（附 cu_seqlens 边界）</figcaption>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>请求 1（5 tokens）</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>请求 2（2 tokens）</span>
+    <span><i class="learn-tensor-swatch is-part-c"></i>请求 3（1 token）</span>
+    <span><i class="learn-tensor-swatch" style="background:var(--panel2);border:1px dashed var(--line-strong);opacity:.6"></i>PAD 填充空洞（无效计算）</span>
+  </div>
+  <div class="learn-tensor-pair" style="align-items:flex-start;gap:var(--sp-5)">
+    <div class="learn-math-item" style="min-width:220px">
+      <strong>① 规则补齐：BSD <code>[B=3, S=5, D]</code></strong>
+      <div class="learn-tensor-blocks" role="group" aria-label="BSD 补齐矩阵：三条请求补齐到长度 5，含 7 个 PAD">
+        <div class="learn-tensor-block">
+          <small>Req 1</small>
+          <div>
+            <span class="is-part-a">A1</span><span class="is-part-a">A2</span><span class="is-part-a">A3</span><span class="is-part-a">A4</span><span class="is-part-a">A5</span>
+          </div>
+        </div>
+        <div class="learn-tensor-block">
+          <small>Req 2</small>
+          <div>
+            <span class="is-part-b">B1</span><span class="is-part-b">B2</span><span class="is-unused">PAD</span><span class="is-unused">PAD</span><span class="is-unused">PAD</span>
+          </div>
+        </div>
+        <div class="learn-tensor-block">
+          <small>Req 3</small>
+          <div>
+            <span class="is-part-c">C1</span><span class="is-unused">PAD</span><span class="is-unused">PAD</span><span class="is-unused">PAD</span><span class="is-unused">PAD</span>
+          </div>
+        </div>
+      </div>
+      <div class="learn-tensor-meta">
+        <span class="learn-tensor-badge">总槽位: <code>3×5 = 15</code></span>
+        <span class="learn-tensor-badge is-err">无效 PAD: <code>7/15 (47%)</code></span>
+      </div>
+    </div>
+    <div class="learn-math-item" style="min-width:240px;flex:1">
+      <strong>② 紧凑打包：TD <code>[T=8, D]</code>（拆头为 TND）</strong>
+      <div class="learn-tensor-storage-wrap" style="margin-top:var(--sp-2)">
+        <div class="learn-tensor-strip-label">所有有效 token 首尾相接，0 个 PAD 空洞</div>
+        <div class="learn-tensor-strip" role="group" aria-label="TD 紧凑打包序列：8 个有效 token 连续排列">
+          <span class="learn-tensor-slot is-part-a"><small>0</small><b>A1</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>1</small><b>A2</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>2</small><b>A3</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>3</small><b>A4</b></span>
+          <span class="learn-tensor-slot is-part-a"><small>4</small><b>A5</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>5</small><b>B1</b></span>
+          <span class="learn-tensor-slot is-part-b"><small>6</small><b>B2</b></span>
+          <span class="learn-tensor-slot is-part-c"><small>7</small><b>C1</b></span>
+        </div>
+      </div>
+      <div class="learn-tensor-meta">
+        <span class="learn-tensor-badge">总槽位: <code>T = 8</code></span>
+        <span class="learn-tensor-badge" style="background:var(--hue-green-line);border-color:var(--hue-green);color:var(--hue-green)">有效率: <code>100%</code></span>
+      </div>
+      <div class="learn-math-calculation" style="margin-top:var(--sp-2)">
+        配套 Metadata 边界：<code>cu_seqlens = [0, 5, 7, 8]</code> → Req 1 <code>[0,5)</code> · Req 2 <code>[5,7)</code> · Req 3 <code>[7,8)</code>
+      </div>
+    </div>
+  </div>
+  <div class="learn-math-caption">Linear / RMSNorm / FFN 对 TD [8, D] 逐 token 独立计算，零算力浪费；Attention 则依赖 cu_seqlens（vLLM 中称 query_start_loc）隔离不同请求的注意力范围。</div>
+</figure>
+{% elif kind == 'heads' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-tensor-diagram="heads" aria-label="多头拆轴步进对照：reshape 加 permute 与错误直接 reshape">
   <figcaption>多头拆轴：先拆出 H 轴再换轴，与错误直接 reshape 对照</figcaption>
   <div class="learn-math-control" hidden role="tablist" aria-label="切换多头拆轴步骤">
@@ -227,5 +290,92 @@
     </div>
     <div class="learn-math-calculation">token 4 → 逻辑块 2 → 物理块 4 槽 0；分页是块表二级映射，不是单组 stride 视图，且块池分配容量包含空槽。</div>
   </div>
+</figure>
+{% elif kind == 'slice_split' %}
+<figure class="learn-math learn-tensor" data-tensor-diagram="slice_split" aria-label="索引降轴与切片保轴及融合 QKV 共享存储图解">
+  <figcaption>图解 3.1：整数索引降轴 vs 切片保轴（同指 8 槽），以及 QKV split 共享同一块 storage</figcaption>
+  <div class="learn-tensor-legend" aria-hidden="true">
+    <span><i class="learn-tensor-swatch is-part-a"></i>选中切片 / Q 视图</span>
+    <span><i class="learn-tensor-swatch is-part-b"></i>K 视图</span>
+    <span><i class="learn-tensor-swatch is-part-c"></i>V 视图</span>
+    <span><i class="learn-tensor-swatch" style="background:var(--panel2);border:1px solid var(--line-strong);opacity:.55"></i>未选中但仍在同一 storage 内</span>
+  </div>
+  <div class="learn-tensor-storage-wrap" style="margin-bottom:var(--sp-4)">
+    <div class="learn-tensor-strip-label">① <code>x [2, 3, 4]</code> 底层 1D storage（24 槽）：<code>a = x[:, 1, :]</code> 与 <code>b = x[:, 1:2, :]</code> 均指向高亮的 8 槽（offset=4）</div>
+    <div class="learn-tensor-strip" role="group" aria-label="x 的 24 槽底层存储，高亮第 4 到 7 槽与第 16 到 19 槽">
+      {% for i in range(24) %}
+      <span class="learn-tensor-slot {% if (i >= 4 and i <= 7) or (i >= 16 and i <= 19) %}is-part-a{% else %}is-unused{% endif %}" style="min-width:1.95em;padding:2px 4px"><small>{{ i }}</small><b>{{ i }}</b></span>
+      {% endfor %}
+    </div>
+    <div class="learn-tensor-meta">
+      <span class="learn-tensor-badge"><code>a = x[:, 1, :]</code> → shape <code>(2,4)</code> · stride <code>(12,1)</code> · offset <code>4</code></span>
+      <span class="learn-tensor-badge"><code>b = x[:, 1:2, :]</code> → shape <code>(2,1,4)</code> · stride <code>(12,4,1)</code> · offset <code>4</code></span>
+    </div>
+  </div>
+  <div class="learn-tensor-storage-wrap" style="padding-top:var(--sp-3);border-top:1px dashed var(--line)">
+    <div class="learn-tensor-strip-label">② <code>q, k, v = qkv.split([4, 2, 2], dim=-1)</code>：三视图共享同一块 16 槽 storage（<code>q</code> 行间夹着 <code>k/v</code>，步长跨 8 格）</div>
+    <div class="learn-tensor-strip" role="group" aria-label="融合 QKV 16 槽底层存储按列 split">
+      {% for lbl, cls in [('q0','is-part-a'),('q1','is-part-a'),('q2','is-part-a'),('q3','is-part-a'),('k0','is-part-b'),('k1','is-part-b'),('v0','is-part-c'),('v1','is-part-c'),('q4','is-part-a'),('q5','is-part-a'),('q6','is-part-a'),('q7','is-part-a'),('k2','is-part-b'),('k3','is-part-b'),('v2','is-part-c'),('v3','is-part-c')] %}
+      <span class="learn-tensor-slot {{ cls }}" style="min-width:2.1em;padding:2px 4px"><small>{{ loop.index0 }}</small><b>{{ lbl }}</b></span>
+      {% endfor %}
+    </div>
+    <div class="learn-tensor-meta">
+      <span class="learn-tensor-badge">Q: offset <code>0</code> · stride <code>(8,1)</code></span>
+      <span class="learn-tensor-badge">K: offset <code>4</code> · stride <code>(8,1)</code></span>
+      <span class="learn-tensor-badge">V: offset <code>6</code> · stride <code>(8,1)</code></span>
+      <span class="learn-tensor-badge is-warn">均非连续 · 零拷贝</span>
+    </div>
+  </div>
+  <div class="learn-math-caption">整数索引与切片、split 都只改写 (shape, stride, offset)，底层 storage 首地址完全不变。</div>
+</figure>
+{% elif kind == 'expand_bcast' %}
+<figure class="learn-math learn-tensor" data-tensor-diagram="expand_bcast" aria-label="隐式广播左补1对齐、expand 零步长与 B 等于 D 避坑图解">
+  <figcaption>图解 3.2：广播对齐与 expand 零步长（stride=0），以及 B == D 时的避坑对照</figcaption>
+  <div class="learn-tensor-pair" style="align-items:flex-start;gap:var(--sp-5)">
+    <div class="learn-math-item" style="min-width:250px;flex:1">
+      <strong>① <code>bias [4]</code> 广播到 <code>[2, 3, 4]</code>（<code>stride = (0, 0, 1)</code>）</strong>
+      <div class="learn-tensor-blocks" style="margin-top:var(--sp-2)" role="group" aria-label="bias 广播对齐与零步长存储示意">
+        <div class="learn-tensor-block" style="flex-direction:column;align-items:flex-start;gap:4px">
+          <small>步骤 1：右对齐并在左侧补 1 → <code>[4]</code> 视为 <code>[1, 1, 4]</code></small>
+          <small>步骤 2：<code>expand(2, 3, 4)</code> 将前两轴 <code>stride</code> 设为 <code>0</code></small>
+        </div>
+        <div class="learn-tensor-storage-wrap">
+          <div class="learn-tensor-strip-label">逻辑上共 2×3×4 = 24 个元素，物理仅共享下方 4 槽</div>
+          <div class="learn-tensor-strip" role="group" aria-label="bias 物理 4 槽存储">
+            <span class="learn-tensor-slot is-part-a"><small>槽0</small><b>1.0</b></span>
+            <span class="learn-tensor-slot is-part-a"><small>槽1</small><b>2.0</b></span>
+            <span class="learn-tensor-slot is-part-a"><small>槽2</small><b>3.0</b></span>
+            <span class="learn-tensor-slot is-part-a"><small>槽3</small><b>4.0</b></span>
+          </div>
+          <div class="learn-tensor-meta" style="margin-top:var(--sp-1)">
+            <span class="learn-tensor-badge"><code>b_view[b, s, d]</code> → 槽 <code>0·b + 0·s + 1·d = d</code></span>
+            <span class="learn-tensor-badge is-err">重叠不可原地写</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="learn-math-item" style="min-width:250px;flex:1">
+      <strong>② <code>B == D == 2</code> 避坑（<code>z [2,3,2] + scale [2]</code>）</strong>
+      <div class="learn-tensor-blocks" style="margin-top:var(--sp-2)" role="group" aria-label="隐式右对齐与显式 view 对齐对比">
+        <div class="learn-tensor-block" style="flex-direction:column;align-items:flex-start;gap:4px">
+          <small style="color:var(--hue-red)">✕ <code>z + scale</code>（默认右对齐为 <code>[1, 1, 2]</code>）</small>
+          <div style="font-size:var(--fs-xs)">
+            <span class="is-part-a">B=0: [10, 20]</span>
+            <span class="is-part-a">B=1: [10, 20]</span>
+            <span class="is-unused">错加到特征轴 D</span>
+          </div>
+        </div>
+        <div class="learn-tensor-block" style="flex-direction:column;align-items:flex-start;gap:4px">
+          <small style="color:var(--hue-green)">✓ <code>z + scale.view(2, 1, 1)</code>（显式锁定批轴 B）</small>
+          <div style="font-size:var(--fs-xs)">
+            <span class="is-part-a">B=0: [10, 10]</span>
+            <span class="is-part-b">B=1: [20, 20]</span>
+            <span class="is-part-c">正确按批广播</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="learn-math-caption">广播先从右侧对齐、左侧补 1，再通过 stride=0 零拷贝扩展长度为 1 的轴；轴长碰巧相等时须用 view/unsqueeze 显式指明目标轴。</div>
 </figure>
 {% endif %}

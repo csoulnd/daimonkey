@@ -89,14 +89,8 @@ assert abs(out[0][0] - (0.7 * 1.0 + 0.3 * 3.0)) < 1e-12
 
 下一篇也是本卷收官篇——[长上下文结构：外推、压缩与稀疏注意力](/learn/inference/long-context-structure)将直面 128K–1M 超长上下文，重点拆解滑动窗口、分块稀疏与 **DeepSeek Lightning Indexer（DSA）**。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python MoE 路由计数与加权回写验证已在 Python 3.12 实测断言通过。
 
 - [Jiang et al., Mixtral of Experts](https://arxiv.org/abs/2401.04088)
 - [DeepSeek-AI, DeepSeek-V3 Technical Report（细粒度共享专家与无辅助损失均衡）](https://arxiv.org/abs/2412.19437)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：MoE 路由、参数三账、Grouped GEMM 与通信（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 重构精炼五步执行链、负载长尾木桶效应与三本参数账，新增 MoE（条件计算）vs DeepSeek Engram（条件记忆）双轴稀疏对照；移除自测；升级为两组双主题原生交互图（`arch-moe-routing` / `arch-moe-vs-engram`） |

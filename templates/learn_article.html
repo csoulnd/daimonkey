@@ -3,8 +3,9 @@
 {% block content %}
 <div class="kb-breadcrumb"><a href="/learn">LLM 推理技术基础</a>{% if article.part_title and article.part_title != article.title %} / {{ article.part_title }}{% endif %} / <span>{{ article.title }}</span></div>
 <div class="kb-note-meta">
+  {% if article.slug == 'minimax-family' %}<span class="dim">本卷共 {{ learn_nav.parts[article.part_index].chapters|rejectattr('planned')|list|length }} 篇</span>{% elif article.slug == 'mainstream-datasets' %}<span class="dim">全系列共 {{ learn_nav.parts|length }} 卷 · {{ learn_nav.count }} 篇</span>{% endif -%}
   <span class="dim">{% if article.version %}{{ article.version }}{% endif %}</span>
-  <span class="dim">更新于 {{ article.updated[:10] }}</span>
+  <span class="dim">文章更新 {{ article.updated[:10] if article.updated else '暂无' }}</span>
 </div>
 <div class="kb-reading">
   <article class="markdown-body">{{ article_html | safe }}</article>
@@ -21,5 +22,9 @@
   {% if prev %}<a href="{{ prev.url }}">← {{ prev.title }}</a>{% else %}<span class="dim">已经是第一篇</span>{% endif %}
   {% if next %}<a href="{{ next.url }}">{{ next.title }} →</a>{% else %}<span class="dim">已读完本卷</span>{% endif %}
 </nav>
-{% if 'data-math-interactive' in article_html %}<script src="/assets/learn-math.js?v={{ assets_v }}" defer></script>{% endif %}
+{% if 'language-math' in article_html %}
+<link rel="stylesheet" href="/assets/katex/katex.min.css?v={{ assets_v }}">
+<script src="/assets/katex/katex.min.js?v={{ assets_v }}" defer></script>
+{% endif %}
+{% if 'data-math-interactive' in article_html or 'language-math' in article_html %}<script src="/assets/learn-math.js?v={{ assets_v }}" defer></script>{% endif %}
 {% endblock %}

@@ -143,10 +143,10 @@
     <text x="359" y="184" text-anchor="middle" class="fam-mono-dim">统一管理 Attention / GDN / SWA 页</text>
 
     <rect x="256" y="208" width="206" height="88" rx="6" fill="var(--panel2)" stroke="var(--line-strong)"/>
-    <text x="359" y="229" text-anchor="middle" class="fam-box-t">零气泡异步调度循环</text>
+    <text x="359" y="229" text-anchor="middle" class="fam-box-t">异步调度与计算重叠</text>
     <text x="359" y="247" text-anchor="middle" class="fam-box-s">GPU 执行第 t 步前向的同时，</text>
     <text x="359" y="263" text-anchor="middle" class="fam-box-s">CPU 提前准备第 t+1 步调度计划</text>
-    <text x="359" y="281" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">消除 Python Host 调度空洞</text>
+    <text x="359" y="281" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">减少 Host 调度空等</text>
 
     <!-- 调度指令下发 -->
     <line x1="476" y1="138" x2="508" y2="138" stroke="var(--dim)" stroke-width="1.6" marker-end="url(#va-arr)"/>
@@ -234,7 +234,7 @@
     <rect x="294" y="174" width="150" height="16" rx="3" fill="var(--hue-red)" fill-opacity="0.20" stroke="var(--hue-red)" stroke-dasharray="3,2"/>
     <text x="369" y="186" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">Decode 被冻结等待！</text>
     <rect x="448" y="174" width="180" height="16" rx="3" fill="var(--hue-orange)" fill-opacity="0.75"/>
-    <text x="640" y="175" class="fam-box-s">消除尾气泡</text>
+    <text x="640" y="175" class="fam-box-s">减少尾部空等</text>
     <text x="640" y="191" class="fam-mono" fill="var(--hue-red)">但 ITL 出现尖峰</text>
 
     <!-- 3. Chunked Prefill (y: 218..314) -->
@@ -270,8 +270,8 @@
     <text x="571" y="269" text-anchor="middle" class="fam-mono">Token 预算封顶</text>
     <text x="571" y="286" text-anchor="middle" class="fam-box-s">如 max_num_batched</text>
 
-    <text x="640" y="270" class="fam-mono" fill="var(--hue-blue)">1 次读权重两用！</text>
-    <text x="640" y="288" class="fam-box-s">Decode 零冻结 · 稳 ITL</text>
+    <text x="640" y="270" class="fam-mono" fill="var(--hue-blue)">混批复用权重</text>
+    <text x="640" y="288" class="fam-box-s">仍需观测 ITL</text>
 
     <!-- 4. PD 分离 (y: 322..416) -->
     <rect x="12" y="322" width="796" height="94" rx="8" fill="var(--bg)" stroke="var(--hue-green)" stroke-width="1.2"/>
@@ -286,7 +286,7 @@
 
     <rect x="482" y="356" width="310" height="48" rx="6" fill="var(--hue-orange)" fill-opacity="0.14" stroke="var(--hue-orange)"/>
     <text x="637" y="376" text-anchor="middle" class="fam-box-t" fill="var(--hue-orange)">Decode 实例池（HBM 带宽 &amp; 大 Batch 优先）</text>
-    <text x="637" y="394" text-anchor="middle" class="fam-box-s">彻底告别 Prefill 干扰 · 专攻极稳 TPOT 与高并发</text>
+    <text x="637" y="394" text-anchor="middle" class="fam-box-s">减少计算争用 · 关注交接等待与 TPOT</text>
 
     <!-- 图例 -->
     <rect x="20" y="428" width="12" height="10" rx="2" fill="var(--hue-blue)" fill-opacity="0.8"/>
@@ -295,9 +295,31 @@
     <text x="154" y="437" class="fam-legend">Decode 逐字解码</text>
     <rect x="268" y="428" width="12" height="10" rx="2" fill="var(--hue-red)" fill-opacity="0.22" stroke="var(--hue-red)"/>
     <text x="286" y="437" class="fam-legend">资源空等 / 阻塞气泡</text>
-    <text x="436" y="437" class="fam-legend">单机优先 Chunked Prefill，多机长输入大集群优先 PD 分离。</text>
+    <text x="436" y="437" class="fam-legend">混批看每轮预算，分池看传输与排队。</text>
   </svg>
 </figure>
+<section class="mechanism-routes" id="execution-case" aria-label="一条请求的调度实验">
+  <strong>混批后，第四轮结束能拿到首个 token 吗？</strong>
+  <p>假设有 64 条请求每轮各生成一个 token，剩余预算全给一条 8192 token 的新输入。无抢占、缓存页充足。比较两种预算下前四轮的进度。</p>
+  {% for budget in [2048, 2112] %}
+  {% set chunk = budget - 64 %}
+  {% set remaining = 8192 - 4 * chunk %}
+  <details name="request-plan" data-budget="{{ budget }}">
+    <summary>混批 · 每轮 {{ budget }} 个位置</summary>
+    <p>每轮可处理 {{ budget }} − 64 = {{ chunk }} 个输入。</p>
+    {% for step in range(1,5) %}
+    <div>第 {{ step }} 轮 <progress aria-label="第 {{ step }} 轮累计输入" style="width:40%" max="8192" value="{{ step * chunk }}"></progress> {{ step * chunk }} / 8192</div>
+    {% endfor %}
+    <p>{% if remaining %}还剩 {{ remaining }} 个输入，第 5 轮才可采样首个 token。{% else %}第 4 轮可采样首个 token。但每轮工作量增加，要实测 TTFT 和原有请求的 ITL。{% endif %}</p>
+  </details>
+  {% endfor %}
+  <details name="request-plan" data-budget="pd">
+    <summary>改用 PD 分离 · 谁等 KV？</summary>
+    <p>另设 P、D 各一台逻辑设备。P 每轮独享 2048 个位置，4 轮完成。P 若先回首个 token，D 生成第二个之前要拿到 KV。</p>
+    <p>假设 KV 每个位置占 248 KiB，不复用、不压缩，传输量为 8192 × 248 KiB = 1984 MiB。有效带宽 31 GiB/s 时，纯传输需 1984 ÷ (31 × 1024) = 0.0625 s。若按层重叠，只把未隐藏的等待计入关键路径。</p>
+  </details>
+
+</section>
 {% elif kind == 'paged_kv' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="paged_kv" aria-label="PagedAttention 分页映射、Prefix Caching 共享与混合状态管理架构图">
   <figcaption>KV Cache 与混合状态内存治理：逻辑块 ➔ 物理页按需映射、前缀哈希共享（CoW）与 GDN 定长状态槽位</figcaption>
@@ -334,7 +356,7 @@
     <text x="264" y="113" text-anchor="middle" class="fam-box-s">私有写入</text>
 
     <text x="38" y="144" class="fam-mono" fill="var(--hue-blue)">BlockTable A = [ P2,  P5,  P1 ]</text>
-    <text x="38" y="159" class="fam-box-s">仅末尾块未满 ➔ 内部碎片 &lt; 1 Block，外部碎片 = 0</text>
+    <text x="38" y="159" class="fam-box-s">等大页无需连续 · 按需紧凑分配时尾页空槽不足一页</text>
 
     <!-- Req B -->
     <rect x="26" y="180" width="292" height="114" rx="8" fill="var(--panel)" stroke="var(--line)"/>
@@ -410,7 +432,7 @@
     <text x="430" y="386" class="fam-box-s">• 冷长文档 / 跨节点 KV 经 KV Connector 写入共享缓存或 SSD</text>
     <text x="430" y="406" class="fam-mono" fill="var(--hue-cyan)">权衡红线：PCIe 换入 KV 耗时必须 &lt; 重新 Prefill 计算耗时</text>
 
-    <text x="14" y="451" class="fam-legend">核心要点：PagedAttention 把显存虚拟化成固定大小物理页，既消灭了碎片，又让 Prefix Caching、Copy-on-Write 与 KV 卸载顺理成章。</text>
+    <text x="14" y="451" class="fam-legend">核心要点：PagedAttention 把显存虚拟化成固定大小物理页，可以利用分散的空闲页，尾页仍可能有空槽。</text>
   </svg>
 </figure>
 {% elif kind == 'mrv2_compare' %}
@@ -460,7 +482,7 @@
     <!-- 右栏：Model Runner V2 (x: 392..808) -->
     <rect x="392" y="12" width="416" height="334" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-width="1.3"/>
     <rect x="392" y="12" width="416" height="30" rx="10" fill="var(--hue-green)" fill-opacity="0.16"/>
-    <text x="406" y="32" class="fam-vendor" fill="var(--hue-green)">V2 · Model Runner V2（MRV2 默认核）</text>
+    <text x="406" y="32" class="fam-vendor" fill="var(--hue-green)">V2 · Model Runner V2（MRV2 路径）</text>
 
     <!-- 上：RequestState + StagedWriteTensor -->
     <rect x="406" y="54" width="194" height="84" rx="6" fill="var(--hue-green)" fill-opacity="0.12" stroke="var(--hue-green)"/>
@@ -501,4 +523,20 @@
     <text x="14" y="451" class="fam-legend">演进总结：V1 解决了「进程与框架级调度」问题，V2（MRV2）则彻底解决了「执行核内部的状态耦合与 CPU 簿记」问题。</text>
   </svg>
 </figure>
+<section id="operator-case" class="mechanism-routes" aria-label="M2.5 单层算子执行图">
+  <strong>展开一层 · 一个 token 在哪一步变成八条分派？</strong>
+  <p>取 M2.5 的一行隐藏向量，宽 3072。假设 TP=4，每个 rank 有 12 个查询头和 2 个 KV 头，头维 128。展开任一阶段查看输入和输出。</p>
+  {% for label,body,url,link in [
+    ('① 执行器 → 3072 维隐藏向量','GPUModelRunner 组织本轮 token、位置与注意力元数据。经过嵌入后，取其中一行进入第一层。','https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/v1/worker/gpu/model_runner.py#L1516','查看 V2 入口'),
+    ('② 归一化 → QKV 投影 → 注意力','本地投影输出 2048 维，拆成 Q 1536、K 256、V 256。Q、K 归一化并施加旋转位置编码。新 K、V 写入缓存，注意力输出 1536 维。','/learn/inference/paged-attention-and-kv-ops#execution-case','查看跨页写入'),
+    ('③ 输出投影 → 归约 → 残差与归一化','各 rank 将 1536 维投到 3072 维。归约得到完整输出，再与残差合并并归一化，交给门控。','/learn/inference/comm-and-sampling-ops#operator-case','核算归约输入'),
+    ('④ 门控 → 选 8 个专家 → 合并','一行得到 256 个路由分数。选中的专家各算一份结果，按权重合回一行。保留残差，继续下一层，最后才做词表投影与采样。','/learn/inference/moe-execution-and-grouped-gemm#operator-case','查看分派与合并')
+  ] %}
+    <details data-operator="{{loop.index}}">
+      <summary>{{label}}</summary>
+      <p>{{body}} <a href="{{url}}">{{link}}</a></p>
+    </details>
+  {% endfor %}
+  <p>按<a href="https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/model_executor/models/minimax_m2.py#L223-L296">v0.30.0 模型实现</a>画出逻辑依赖。后端可融合多个步骤。</p>
+</section>
 {% endif %}

@@ -50,9 +50,9 @@ theory-stages-svg
 
 Prefill 产出第 1 个输出 token 后，模型进入**自回归循环**：必须先算出第 `t` 个 token，才能把它作为输入去算第 `t+1` 个 token。这种串行数据依赖彻底改变了运算形态：
 
-- **线性层退化为 `GEMV` / 瘦长 `GEMM`**：当单请求（`B=1`）解码时，输入矩阵退化成单个行向量 `[1, D]`。为了吐出这 **1 个 token**，芯片必须把整份激活参数权重（如 32B 模型 BF16 为 **64 GB**）从 HBM 完整搬进片上一次，结果每字节权重只做约 **1 次浮点运算**（算术强度 ≈ `1 FLOPs/Byte`），矩阵计算单元 99% 以上的时间都在空等数据！
-- **Attention 每步重读全量历史 KV**：除了权重，每生成一个新 token，当前 `q_t` 还要和之前累积的全部 `S` 个历史 `K / V` 做点积与加权和——**上下文越长、并发越大，每步从 HBM 搬运 KV Cache 的字节数就越惊人**；
-- **本质结论**：小到中等并发下的 Decode 是彻头彻尾的**访存带宽密集型（Memory-bandwidth-bound）**，速度天花板死死受限于 **HBM 带宽（GB/s）**而非峰值算力（TFLOPS）。
+- **线性层**在 `B=1` 时接近矩阵乘向量（GEMV），每次读入的权重只能服务一个 token。批量增大时，多个 token 可以复用权重。
+- **全注意力**每步都要访问历史 KV。滑窗和稀疏注意力会改变读取范围，线性状态模型则要另算状态更新。
+- **瓶颈**常从 Prefill 的矩阵计算转向小批量 Decode 的访存，实际分界取决于算术强度和硬件。
 
 ### 1.5 LM Head 与采样后处理：大词表投影 + 归约 + 同步点
 
@@ -66,22 +66,19 @@ Prefill 产出第 1 个输出 token 后，模型进入**自回归循环**：必�
 | **Tokenize** | 字符串正则 / BPE 合并 | **CPU 单核算力** | — | 计入 **TTFT**（首字延迟） |
 | **Embedding / Engram** | 离散索引 **Gather** | **随机访存 / PCIe 带宽** | 极低 | 计入 **TTFT** 与每步 **TPOT** |
 | **Prefill** | 大矩阵乘 **`GEMM`** + 写 KV | **GPU/NPU 峰值算力（TFLOPS）** | 极高（`B·S` 倍） | 决定 **TTFT** 主体 |
-| **Decode** | **`GEMV` / 瘦 GEMM** + 读全量 KV | **HBM 访存带宽（GB/s）** | 极低（`B` 倍，KV 为 `1` 倍） | 决定 **TPOT / ITL**（字间延迟） |
+| **Decode** | 瘦 GEMM + 读取所需 KV | 小批量常受 HBM 带宽限制 | 批内可复用权重 | TPOT、ITL |
 | **LM Head + 采样** | 大词表投影 + 归约 + D2H | **大词表带宽 + CPU/GPU 同步** | 低 | 计入每步 **TPOT** |
 
 三个必须牢记的推理观测指标定义：
 
-- **TTFT（Time To First Token，首字延迟）**：从收到请求到吐出第 1 个 token 的耗时，主要由排队等待 + Tokenize + **Prefill** 决定；
-- **TPOT / ITL（Time Per Output Token / Inter-Token Latency，字间延迟）**：生成阶段平均每吐 1 个 token 的耗时（其倒数即单用户阅读体感速度 `tokens/s`），主要由 **Decode 单步访存耗时** 决定；
-- **系统总吞吐（System Throughput，tokens/s）**：单位时间内集群为所有并发用户合计产出的总 token 数——**提高并发 Batch 能大幅拉升系统总吞吐，但往往会轻微推高单用户的 TPOT**，这就是推理系统永恒的“延迟-吞吐权衡”。
+- **TTFT** 从客户端发出请求计到收到首个 token，包含排队、传输与首轮计算。
+- **ITL** 记录相邻 token 的到达间隔。逐 token 流式返回时，单请求 **TPOT** 是首个 token 之后这些间隔的均值。
+- **输出吞吐** 把所有成功请求的输出 token 相加，再除以整场耗时。
 
-下一篇[算力分析与 Roofline 模型：FLOPs、访存量与时延下界](/learn/inference/cost-model)将把这里的定性判断彻底数字化，推导出精确的 FLOPs、访存字节、算术强度、硬件拐点与理论时延下界。
+### 输出 128 个 token，为什么只跑 127 次 Decode？ {#request-case}
 
-## 参考与修订
+输入 8192 个 token，输出 128 个，不用投机解码。Prefill 写入 8192 个位置并采样首个输出。接下来 127 次 Decode 各写一个位置，末个输出不再送回模型，所以停止时有 `8192 + 127 = 8319` 个位置。
 
+## 参考资料
 - [Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (vLLM)](https://arxiv.org/abs/2309.06180)
 - [Austin et al., How to Scale Your Model: Inference Chapters (JAX Scaling Book)](https://jax-ml.github.io/scaling-book/inference/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：按推理全链路拆解 Tokenize、查词表/Engram Gather、Prefill 计算密集、Decode 访存密集与 LM Head/采样同步的运算特点与资源需求，并映射至 TTFT/TPOT 指标，配双主题架构图 `theory-stages-svg` |

@@ -4,7 +4,7 @@ type: guide
 domain: inference
 status: active
 one_liner: "复盘 MiniMax 架构钟摆：M1 线性混合、M2.5 极简 GQA 到 M3 稀疏。"
-prereq: [hunyuan-family]
+prereq: [qwen-family]
 related: []
 sources:
   - https://github.com/CalvinXKY/InfraTech/tree/main/models/minimax_m_2_5
@@ -72,18 +72,10 @@ fam-mm-m3
 2. **M3 重点核对 MSA 稀疏内核与视觉流**：部署 M3 时需确保推理后端启用原生 MSA 稀疏内核（避免回退稠密路径导致 1M 性能暴跌），并合理隔离视觉编码器与语言主干的批处理调度；
 3. **选型启示**：若业务上下文稳定在 128K–200K 以内且极看重算子成熟度与极低单步延迟，M2.5/2.7 这类极简小激活 GQA 路线依然极具竞争力；若强依赖 1M 上下文与原生多模态，则切入 M3 / GLM-5.3-Flash / DeepSeek-V4.1-Flash / HY4-Flash 等新一代稀疏混合底座。
 
-至此，「模型家族概览」全卷六篇收官。下一卷[推理理论分析：推理各阶段的运算特点与资源需求](/learn/inference/request-lifecycle)将正式从静态模型结构迈入动态推理定量分析，依次算清阶段资源特征、Roofline 算力与带宽、显存状态总账及多卡切分理论。
+回看 M2.5 的 GQA，48 个查询头只对应 8 个 KV 头。输入翻倍，哪些数据也会翻倍？下一卷从[一条请求的执行过程](/learn/inference/request-lifecycle)开始，先找出 KV 在哪一步写入、在哪一步被反复读取。
 
-## 参考与修订
-
+## 参考资料
 数据核对日期：2026-11-23（整理自 MiniMax 官方发布、MiniMax-01 技术报告与 CalvinXKY/InfraTech 模型档案）。
 
 - [CalvinXKY/InfraTech：MiniMax-M2.5 架构图与模型卡片](https://github.com/CalvinXKY/InfraTech/tree/main/models/minimax_m_2_5)
 - [MiniMax-01 Technical Report（Lightning Attention 混合 MoE）](https://arxiv.org/abs/2501.08313)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：复盘 MiniMax-01/M1（Lightning Linear）→ M2.5/2.7（229B/10B 极简 Full GQA+FP8）→ M3/M3.1-Flash（428B/22B MSA 稀疏多模态）三代演进与部署清单，配交互图 `fam-minimax-evo` |
-| 2026-11-23 | v0.2 | 将 4 格交互文字卡替换为 MiniMax 三代架构钟摆并排拓扑双主题 SVG 图（`fam-minimax-arch`） |
-| 2026-11-23 | v0.3 | 升级为 InfraTech 风格可交互计算流架构浏览器（支持切换 M1 / M2.5-2.7 / M3 三代并逐节点追踪前向计算流程） |
-| 2026-11-23 | v0.4 | 取消顶栏跨型号切换，拆分为 `fam-mm-m1`、`fam-mm-m25`、`fam-mm-m3` 三张独立单型号交互计算流图并下沉至各对应小节 |

@@ -180,16 +180,10 @@ stack-exec-flow
 
 至此，「数学与计算基础」卷全部收官。下一卷[模型结构：从 token 到 logits 的结构地图](/learn/inference/architecture-intro)将把前面建立的矩阵乘法、张量布局、概率采样、数值量化与软硬件栈，逐一装配成真实的大语言模型前向链路。
 
-## 参考与修订
-
+## 参考资料
 - [NVIDIA CUDA C++ Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/)
 - [NVIDIA CUDA：Asynchronous Execution & Streams](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html)
 - [PyTorch 2.14：`torch.compiler` 与 `torch.compile` 官方文档](https://docs.pytorch.org/docs/2.14/torch.compiler.html)
 - [昇腾社区（CANN / Ascend C / ACL Graph 文档入口）](https://www.hiascend.com/)
 - [vLLM（128eb0f9ca38）：LlamaAttention.forward](https://github.com/vllm-project/vllm/blob/128eb0f9ca383353a867009126683e97dd0312e8/vllm/model_executor/models/llama.py)
 - [vLLM-Ascend（7d9e52da9760）：attention_v1.py](https://github.com/vllm-project/vllm-ascend/blob/7d9e52da97606050f61f33275b9d9a0def86881a/vllm_ascend/attention/attention_v1.py)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：推理软件栈职责图（静态 SVG）、源码线索、编译/图捕获与排障层次 |
-| 2026-11-23 | v0.3 | 重写完善 NVIDIA CUDA 与昇腾 CANN 双生态软件栈、GPU/NPU 常见运算单元、SIMT vs SIMD 与分支发散、GPU 编程四级层次（Grid/Block/Warp/Thread）、异步 Stream/Event、`torch.compile` 与 CUDA/Ascend ACL Graph 完整流程及收益对比、缓存显存分配器与分层排障；移除自测；升级为三组统一风格原生交互图（`stack-ecosystem-map` / `stack-gpu-simt` / `stack-exec-flow`） |

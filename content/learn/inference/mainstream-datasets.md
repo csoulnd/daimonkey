@@ -77,9 +77,9 @@ eval-datasets-svg
 
 ---
 
-## 全系列结语：从 0 到 47 篇的知识闭环
+## 全系列结语：从模型结构到上线验证 {#全系列结语从-0-到-47-篇的知识闭环}
 
-至此，整套 **《LLM 推理技术基础》（8 卷 · 47 篇）** 全部撰写完毕：
+回看《LLM 推理技术基础》，一次推理请求把各卷的问题串了起来。
 
 - **卷 1–2（导读与数学计算基础）** 帮你把线性代数、张量存储视图、概率采样、数值量化、硬件存储层级与软件栈彻底夯实；
 - **卷 3–4（模型结构与五大 2026 模型家族）** 带你吃透从 Tokenizer、Engram、mRoPE、MLA、MoE、Lightning Indexer 到 GLM-5.3、DeepSeek-V4/V4.1、Qwen3.8-Next、混元 HY4 与 MiniMax M2.5/M3 的真实骨架；
@@ -89,13 +89,8 @@ eval-datasets-svg
 
 愿这套知识库成为你学习、查账与一线推理工程实战中常翻常新的案头地图！
 
-## 参考与修订
-
+## 参考资料
 - [SWE-bench: Can Language Models Resolve Real-world GitHub Issues?](https://github.com/SWE-bench/SWE-bench)
 - [Hsieh et al., RULER: What's the Real Context Size of Your Long-Context Language Models?](https://github.com/hsiehjackson/RULER)
 - [Berkeley Function Calling Leaderboard (BFCL)](https://gorilla.cs.berkeley.edu/leaderboard.html)
 - [LiveCodeBench: Holistic and Contamination Free Evaluation of Large Language Models for Code](https://livecodebench.github.io/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线（全系列第 47 篇收官）：盘点通用/推理/代码/长上下文/Agent 多模态五大维度 2026 主流数据集，并给出按推理工程变更类型的最小必测回归矩阵，配双主题地图 `eval-datasets-svg` |

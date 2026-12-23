@@ -105,14 +105,8 @@ assert all(abs(a - b) < 1e-12 for a, b in zip(right, ref))
 
 下一篇[位置编码：RoPE、mRoPE 与长度外推](/learn/inference/positional-encoding)将说明进入残差主干的 token 向量如何获得一维文本与多模态时空位置感知。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python 词表并行 Softmax 规约验证已在 Python 3.12 实测断言通过。
 
 - [PyTorch 2.14：torch.nn.Embedding](https://docs.pytorch.org/docs/2.14/generated/torch.nn.Embedding.html)
 - [DeepSeek-V3 Technical Report（MTP 多 Token 预测头）](https://arxiv.org/abs/2412.19437)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：Embedding 查表与输出头投影、权重共享与词表并行（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 升级标题并深度补充 DeepSeek Engram（N-gram 条件记忆查表与主机 DRAM 异步预取）、MTP 多 Token 预测头与 Prefill 末位裁剪；移除自测；升级为两组双主题原生交互图（`arch-emb-engram` / `arch-emb-vocab-tp`） |

@@ -70,15 +70,14 @@ sys-quant-system
 | **FP4（NVFP4/MXFP4）与 W4A8** | 权重 **↓4×** | **最高 2–4× 算力** | 中（数学/代码需严格校验） | **新一代 Blackwell 与昇腾超大 MoE 极致降本** |
 | **KV Cache 量化（C8 / C4）** | **KV ↓2–4×** | 提 Decode 带宽上限 | 需关注长程大海捞针精度 | **64K–1M 长上下文并发撞显存墙时必开**（可与任意权重量化正交叠加） |
 
-> **工程落地铁律**：永远不要只看离线 PPL（困惑度）就上线量化模型！尤其是代码生成、工具调用 JSON 格式与长思维链数学题，对量化离群值非常敏感——上线前必须通过第八卷《评测》里的真实任务精度基准与逐层对齐核验。
+### KV 改用 FP8，为什么整卡显存不会减半？ {#operator-case}
+
+以 62 层、8 个 KV 头、头维 128 为例，TP=4 均分 KV 头。8192 个输入位置共 2 × 62 × 8 × 128 × 8192 个元素。固定权重、负载和缓存初态，关闭投机，只将每元素 2 B 的 BF16 换成 1 B 的 FP8，记录缩放方案。
+
+仅算已写入的 prompt 数据，逻辑总量从 1984 降到 992 MiB，每 rank 从 496 降到 248 MiB，未计 scale 和页管理。减半的是 KV 元素占用，权重不变，缩放因子还会占用空间。反量化也有开销，因此要对照 TTFT、TPOT、输出吞吐和失败数。固定输入先做[跨页精度检查](/learn/inference/accuracy-eval-methods#execution-case)，再查长文检索和任务得分。
 
 除了用量化把每次搬运的权重变小，还有另一条截然不同的思路可以突破 Decode 带宽墙：**既然权重读一次的耗时省不掉，能不能读一次权重就同时吐出好几个 token？** 这正是下一篇[投机解码系统机制：Draft/MTP/Eagle 与验证回滚](/learn/inference/speculative-decoding)要讲的魔法。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM Quantization Documentation](https://docs.vllm.ai/en/latest/features/quantization/)
 - [vllm-project/vllm-ascend Quantization Support](https://github.com/vllm-project/vllm-ascend)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：从敏感层白名单、加载期 Marlin/NZ 重排、在线量化融合红线到 W4A16 vs W8A8/FP8/FP4/KV 选型权衡，配双主题全景图 `sys-quant-system` |

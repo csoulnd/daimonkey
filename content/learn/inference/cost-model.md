@@ -24,9 +24,11 @@ version: "v0.1"
 
 对于任意一个线性矩阵乘 `[T, K] × [K, N]`（权重参数量 `P = K · N`），它的浮点运算量恰好是：
 
-```text
-FLOPs_linear = 2 · T · K · N = 2 · T · P
+```math
+\text{FLOPs}_{\text{linear}} = 2 \cdot T \cdot K \cdot N = 2 \cdot T \cdot P
 ```
+
+其中 `T` 为 token 数，`K`、`N` 为线性层输入与输出特征维度，`P = K · N` 为该线性层的权重参数量（1 次乘加 MAC 计 2 FLOPs）。
 
 把这个结论累加到全模型所有线性层（Attention 的 `W_Q, W_K, W_V, W_O`、FFN/SwiGLU 的 `W_gate, W_up, W_down` 及输出头 `LM Head`），立即得到大模型推理最核心的一条经验精确公式：
 
@@ -41,9 +43,11 @@ FLOPs_linear = 2 · T · K · N = 2 · T · P
 
 把两块合起来，**Prefill 处理 1 条长度 `S` 的请求总 FLOPs** 约为：
 
-```text
-FLOPs_prefill(S) ≈ 2 · N_active · S + 2 · L · D · S²
+```math
+\text{FLOPs}_{\text{prefill}}(S) \approx 2 \cdot N_{\text{active}} \cdot S + 2 \cdot L \cdot D \cdot S^2
 ```
+
+其中 `S` 为输入序列长度，`N_active` 为单 token 激活参数量，`L` 为 Transformer 层数，`D` 为隐藏特征维度。
 
 短 Prompt（如 `S = 1K`）时第一项线性层占绝对主导；超长 Prompt（如 `S = 128K–1M`）时第二项 `S²` 反超成为算力黑洞——这就是稀疏注意力（DSA / CSA2 / QSA / MSA）必须把 `S` 裁剪到 `Top-K` 的直接数学原因。
 
@@ -51,20 +55,21 @@ FLOPs_prefill(S) ≈ 2 · N_active · S + 2 · L · D · S²
 
 芯片执行一个算子时，实际耗时同时受限于两道物理天花板——**算力时间 `T_math = FLOPs / Peak_FLOPS`** 和 **搬运时间 `T_mem = Bytes / HBM_BW`**。理想重叠下，算子耗时的理论下界为：
 
-```text
-T_ideal = max( T_math, T_mem ) = max( FLOPs / Peak_FLOPS,  Bytes / HBM_BW )
+```math
+T_{\text{ideal}} = \max\bigl(T_{\text{math}},\; T_{\text{mem}}\bigr)
+= \max\!\left(\frac{\text{FLOPs}}{\text{Peak\_FLOPS}},\; \frac{\text{Bytes}}{\text{HBM\_BW}}\right)
 ```
 
 定义算子的**算术强度（Operational Intensity / Arithmetic Intensity）**：
 
-```text
-OI = FLOPs / Bytes   （单位：FLOPs / Byte）
+```math
+\text{OI} = \frac{\text{FLOPs}}{\text{Bytes}} \qquad (\text{单位：FLOPs/Byte})
 ```
 
 定义硬件的**算存比拐点（Ridge Point）**：
 
-```text
-Ridge = Peak_FLOPS / HBM_BW   （单位：FLOPs / Byte）
+```math
+\text{Ridge} = \frac{\text{Peak\_FLOPS}}{\text{HBM\_BW}} \qquad (\text{单位：FLOPs/Byte})
 ```
 
 代入两款典型硬件参考规格算一笔账（以典型稠密峰值算力与 HBM 带宽口径为例）：
@@ -94,9 +99,11 @@ theory-roofline-lab
 
 对权重 `[D, D]`（每参数占 `b_w` 字节：BF16=2、FP8=1、INT4=0.5），输入 `[B, D]`（当 `B ≪ D` 时激活访存远小于权重）：
 
-```text
-OI_linear(B) ≈ (2 · B · D²) / (b_w · D²) = 2 · B / b_w
+```math
+\text{OI}_{\text{linear}}(B) \approx \frac{2 \cdot B \cdot D^2}{b_w \cdot D^2} = \frac{2B}{b_w}
 ```
+
+其中 `B` 为当前并发批大小（token 数），`D` 为隐藏维度，`b_w` 为单个权重参数的字节数（BF16=2、FP8=1、INT4=0.5）。
 
 用 Python 实测 `D = 4096` 的精确算术强度（含激活读写）：
 
@@ -109,47 +116,55 @@ OI_linear(B) ≈ (2 · B · D²) / (b_w · D²) = 2 · B / b_w
 
 这解释了为什么 **W4A16 仅量化权重、计算仍用 FP16/BF16，却能在中小 Batch 下把 Decode 速度翻倍甚至翻四倍**：因为权重搬运字节缩成 `1/4`，线性层拐点 Batch `B* ≈ Ridge · b_w / 2` 也缩小为 `1/4`！
 
-### 定律 2：Attention Decode 算术强度 = `2 · g / b_kv`，彻底不吃 Batch 红利！
+### 定律 2：全注意力 Decode 的算术强度与分组 {#定律-2attention-decode-算术强度-2-g-b_kv彻底不吃-batch-红利}
 
-在 Decode 阶段，批次里不同请求的历史上下文各不相同，**KV Cache 无法跨请求共享**！对一组 GQA（`g = n_q / n_kv` 个 Query 头共享 1 个 KV 头，KV 精度 `b_kv` 字节/元素）：
+假设各请求独立读取历史 KV，每组查询头只从显存读取一次对应的 K 和 V，只统计 QK 与 AV。即使请求共享前缀存储，能否合并读取仍取决于内核。对一组 GQA，有
 
-```text
-FLOPs_attn_group = 4 · g · S · d_h
-Bytes_kv_group   = 2 · S · d_h · b_kv
-OI_attn_decode   = (4 · g · S · d_h) / (2 · S · d_h · b_kv) = 2 · g / b_kv
+```math
+\begin{aligned}
+\text{FLOPs}_{\text{attn\_group}} &= 4 \cdot g \cdot S \cdot d_h \\[4pt]
+\text{Bytes}_{\text{kv\_group}} &= 2 \cdot S \cdot d_h \cdot b_{\text{kv}} \\[6pt]
+\text{OI}_{\text{attn\_decode}} &= \frac{4 \cdot g \cdot S \cdot d_h}{2 \cdot S \cdot d_h \cdot b_{\text{kv}}} = \frac{2g}{b_{\text{kv}}}
+\end{aligned}
 ```
 
-注意看分子分母里的 **`B` 和 `S` 全被消掉了**！
+其中 `g = n_q / n_kv` 为每组共享同一 KV 头的 Query 头数，`S` 为历史上下文长度，`d_h` 为单头维度，`b_kv` 为 KV Cache 单元素字节数。
 
-- 标准 **MHA（BF16, `g=1, b_kv=2`）**：`OI = 1.0 FLOPs/Byte`——无论 Batch 开到多大，永远卡死在最左端的带宽地板上；
+批量扩大时，计算量和历史读取量同比增加。此时 `B` 和 `S` 在比值中约掉，并不意味着并发对硬件利用率没有影响。
+
+- 标准 **MHA**（BF16，`g=1`）的算术强度为 1 FLOP/B。
 - **GQA-8（BF16, `g=8, b_kv=2`）**：`OI = 8.0 FLOPs/Byte`；升级 **FP8 KV（`b_kv=1`）** 翻倍至 `16.0 FLOPs/Byte`；
-- **MLA 矩阵吸收态（等效 `g ≈ 64–128`）**：把所有 Query 头压到共享潜向量 `c_KV` 上，一举把 Attention Decode 算术强度推升到 **`64–128 FLOPs/Byte`**——这正是 MLA 在长上下文 Decode 吞吐上碾压传统 GQA 的深层 Roofline 原理！
+- **MLA** 吸收权重后改变了缓存布局与乘法维度，需要按潜向量和位置分支另算。
 
 ### 定律 3：单请求 Decode 的物理速度天花板怎么秒算？
 
-当 `B = 1` 且处于短上下文（权重大于 KV）时，单步解码的理论绝对下界就是“把所有激活权重读一遍的时间”：
+当 `B=1`、上下文短，且每步都从显存读一次全部激活权重时，可以只看权重传输的时间下界。
 
-```text
-T_decode_min ≈ (N_active · b_w) / HBM_BW
+```math
+T_{\text{decode\_min}} \approx \frac{N_{\text{active}} \cdot b_w}{\text{HBM\_BW}}
 ```
+
+其中 `N_active` 为单步激活参数量，`b_w` 为权重单参数字节数，`HBM_BW` 为显存有效带宽。
 
 以 **32B Dense 模型**跑在单张 **H100（3.35 TB/s）** 为例（Python 精确验算）：
 
-- **BF16（64 GB）**：`64 / 3350 ≈ 19.10 ms/tok`（物理极限 **~52 tok/s**，任何软件优化都不可能突破）；
+- **BF16（64 GB）**：`64 / 3350 ≈ 19.10 ms/tok`，在上述假设下约 52 tok/s。
 - **FP8（32 GB）**：`32 / 3350 ≈ 9.55 ms/tok`（物理极限 **~105 tok/s**）；
 - **W4A16（16 GB）**：`16 / 3350 ≈ 4.78 ms/tok`（物理极限 **~209 tok/s**）。
 
 而在同等硬件上，像 `Qwen3.8-Flash-Next`（仅 **6B 激活**）或 `MiniMax-M2.5`（仅 **10B 激活**）这种超稀疏 MoE，单步读权重体量只有 32B Dense 的几分之一，这正是它们轻松跑出 100–200+ tok/s 的硬物理底气。
 
-下一篇[显存占用分析：权重、KV Cache、激活峰值与容量边界](/learn/inference/kv-cache-basics)将从“时间/算力账”转向“空间/显存账”，把权重、各类现代 KV/线性状态、激活峰值和集群最大并发算得明明白白。
+### 带宽 2 TB/s，为什么读历史 KV 至少要约 1 ms？ {#request-case}
 
-## 参考与修订
+取一次单设备全注意力 Decode。按 M2.5 的 62 层、48 个查询头、8 个 KV 头和 128 维头计算。假设 8192 个历史位置的 BF16 K、V 各从显存读一次，乘加计 2 FLOP。暂不计当前位置、权重、Softmax 和写回。
 
+- 读 K、V 共 `2 × 62 × 8 × 128 × 8192 × 2 = 2,080,374,784 B`，即 1984 MiB。
+- QK 和 AV 共 `4 × 62 × 48 × 128 × 8192 = 12,482,248,704 FLOP`，每字节 6 FLOP。
+
+假设峰值 200 TFLOP/s、带宽 2 TB/s（十进制），拐点为 100 FLOP/B。两项下界取大，`max(0.0624, 1.0402) ≈ 1.04 ms`。这里只估算历史注意力，完整 TPOT 还要算其他操作和调度。
+
+## 参考资料
 文中硬件拐点、线性层算术强度、32B Decode 时延下界及 Attention `2g/b_kv` 算术强度均已在 Python 3.12 实测验算通过。
 
 - [Austin et al., How to Scale Your Model: Roofline & Inference](https://jax-ml.github.io/scaling-book/inference/)
 - [Williams et al., Roofline: An Insightful Visual Performance Model for Multicore Architectures](https://dl.acm.org/doi/10.1145/1498765.1498785)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：推导线性层/Attention FLOPs、算术强度、H100/910B Roofline 拐点、Batch 拐点公式与 Attention `2g/b_kv` 定律，配交互实验室 `theory-roofline-lab` |

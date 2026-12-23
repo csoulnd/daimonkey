@@ -17,7 +17,7 @@ version: "v0.1"
 
 上一篇我们保留并解剖了 **vLLM V1** 的三进程骨架与 `Persistent InputBatch` 机制。V1 通过进程解耦成功消灭了大量早期 Python 框架开销，但随着超轻激活模型（如 6B–18B Flash 档）、多模态、混合注意力（GDN/SSM）与复杂投机解码全面普及，V1 的核心执行器 `GPUModelRunner` 逐渐膨胀到数千行，并暴露出三道绕不过去的天花板。
 
-2026 年，vLLM 推出了从第一性原理彻底重写的 **Model Runner V2（MRV2，最初通过 `VLLM_USE_V2_MODEL_RUNNER=1` 灰度，现已成为主流默认执行核）**，昇腾生态也同步在 **`vllm_ascend/worker/v2/`** 落地了对齐架构。本篇直接把 **V1 与 V2 放在同一视野里对照拆解**，看清这一代重构到底改了什么。
+这里的 V2 指 **Model Runner V2（MRV2）**，它仍可运行在 V1 引擎内。以 [vLLM v0.30.0 的 GPU Worker](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/v1/worker/gpu_worker.py#L429-L440) 为例，文本模型启用 `use_v2_model_runner` 时才走下图的 V2 路径。实际运行要核对版本、配置与后端。
 
 先看 V1 与 V2 执行核心的架构对照图：
 
@@ -79,12 +79,7 @@ MRV2 从零重构时立下了三条铁律：**Modular（模块化）**、**GPU-N
 
 看清了从 V1 到 V2 的执行核演进之后，接下来进入[批处理与调度：Continuous Batching、Chunked Prefill 与 PD 分离](/learn/inference/batching-scheduling)，看看 `EngineCore` 的统一调度器是如何把千奇百怪的并发请求拼进每一步 Token 预算里的。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM Blog: Model Runner V2 — A Modular and Faster Core for vLLM (2026-03-24)](https://vllm.ai/blog/model-runner-v2)
 - [vllm-project/vllm Model Runner V2 Implementation](https://github.com/vllm-project/vllm)
 - [vllm-project/vllm-ascend Worker V2 (`vllm_ascend/worker/v2/`)](https://github.com/vllm-project/vllm-ascend)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：保留 V1 基线形成直接对照，系统拆解 Model Runner V2（MRV2）的 `RequestState` 解耦、`StagedWriteTensor`、GPU 原生输入准备、Async-First 闭环及 `vllm_ascend/worker/v2/` 落地，配双主题对照图 `sys-mrv2-compare` |

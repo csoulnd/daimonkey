@@ -62,9 +62,11 @@ arch-ffn-norm
 - **LayerNorm**：同时减均值、除标准差，再乘缩放 `γ` 加偏置 `β`；需要遍历统计均值与方差两次，还多一份偏置参数；
 - **RMSNorm（Root Mean Square Norm）**：直接省去“去均值”和偏置 `β`，只除以特征向量的均方根再乘缩放 `γ`：
 
-```text
-RMSNorm(x) = x / √( (1/D) Σᵢ xᵢ² + ε ) ⊙ γ
+```math
+\operatorname{RMSNorm}(x) = \frac{x}{\sqrt{\dfrac{1}{D}\displaystyle\sum_{i=1}^{D} x_i^2 + \varepsilon}} \odot \gamma
 ```
+
+其中 `x` 为单个 token 的 `D` 维特征向量，`ε` 为防止除零的极小常数（如 `10⁻⁶`），`γ` 为可学习的逐通道缩放参数，`⊙` 表示逐元素相乘。
 
 在保持同等精度下，RMSNorm 减少了约 1/3 的归约统计量，且更易与前一步的残差相加融合成单个 **`fused_add_rmsnorm`** kernel（工程里注意内部平方求和通常提升到 **FP32 累加**，避免 BF16/FP16 下平方和溢出或精度损失）。
 
@@ -99,14 +101,8 @@ assert abs(silu(0.0)) < 1e-12 and silu(-1.0) < 0.0 < silu(1.0)
 
 下一篇[MoE：路由、专家与推理影响](/learn/inference/moe)将把单个稠密 FFN 扩展成几十上百个稀疏专家，拆解条件计算与条件记忆的双轴稀疏架构。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python RMSNorm 与 SiLU 数值验证已在 Python 3.12 实测断言通过。
 
 - [Shazeer, GLU Variants Improve Transformer (SwiGLU / GeGLU)](https://arxiv.org/abs/2002.05202)
 - [Zhang & Sennrich, Root Mean Square Layer Normalization (RMSNorm)](https://arxiv.org/abs/1910.07467)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：门控 FFN、Norm 归约轴与残差通路（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 升级标题并将激活函数升为独立主节，系统对比 ReLU/ReLU²/GELU/SiLU/SwiGLU/GeGLU、门控 FFN 宽度由来与 `gate_up`/`silu_and_mul`/`fused_add_rmsnorm` 融合、LayerNorm vs RMSNorm 与 QK-Norm；移除自测；升级为两组双主题原生交互图（`arch-ffn-act` / `arch-ffn-norm`） |

@@ -15,9 +15,9 @@ version: "v0.1"
 
 # 算子全景、后端分发与双栈融合范式
 
-第六卷《推理系统与优化》一路拆到了 `Model Runner V2` 与 `Piecewise CUDA Graph / ACL Graph`——当框架调度气泡和内存碎片都被压干之后，推理最终跑多快，就完全取决于**落到 GPU 或 NPU 上的这组核心算子怎么执行**。
+接着[分段捕图](/learn/inference/compilation-execution)的 244 行混批看一次前向。图可以重放，图里的矩阵乘究竟由哪个内核执行，还要看形状、数据类型与设备。
 
-本卷《推理核心算子与硬件后端》不写枯燥的底层 PTX / AscendC 逐行汇编手册，而是紧贴 **`vllm`（V1/MRV2）** 与 **`vllm-ascend`（CANN / `csrc/`）** 的真实代码目录，从**张量契约、访存与融合动机、硬件内存排布以及双栈后端路由**四个视角，把现代 LLM 单次 Forward 中 100% 的耗时热点彻底打通。
+以 QKV 投影为例。先用[线性代数](/learn/inference/linear-algebra)确认行列，再用[数值格式](/learn/inference/numeric-formats)区分存储与累加精度，最后对照[硬件层级](/learn/inference/hardware-basics)检查搬运和计算。下表按这条顺序定位算子族。
 
 先看整卷的统一算子分发与双栈对比全景图：
 
@@ -62,11 +62,6 @@ op-dispatch-svg
 
 立好了全景地图和双栈总纲，接下来我们从最容易被低估却天天拖慢 Decode 的第一族算子开始——[逐元素、归一化与位置编码融合算子](/learn/inference/elementwise-norm-position-ops)。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM CustomOp & Platform Plugin Design](https://github.com/vllm-project/vllm)
 - [vllm-project/vllm-ascend Operator Architecture](https://github.com/vllm-project/vllm-ascend)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：建立六大推理算子族全景、CustomOp 跨平台分发机制及 NVIDIA vs 昇腾双栈融合与布局哲学对照，配双主题架构图 `op-dispatch-svg` |

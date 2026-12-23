@@ -20,9 +20,11 @@ version: "v0.1"
 
 一张卡（或一个多卡节点）的可用 HBM 空间，严格被四块占用瓜分：
 
-```text
-HBM_total = M_weights(静态权重) + M_state(动态 KV / 线性状态) + M_act(前向激活与工作区峰值) + M_reserve(框架 / 碎片 / CUDA Graph 预留)
+```math
+\text{HBM}_{\text{total}} = M_{\text{weights}} + M_{\text{state}} + M_{\text{act}} + M_{\text{reserve}}
 ```
+
+其中四项依次为：静态权重 `M_weights`、动态 KV/线性状态 `M_state`、前向激活与工作区峰值 `M_act`、以及框架/碎片/Graph 预留 `M_reserve`。
 
 先把后两项的常见工程预留摸清，再重点拆前两项的主力大头：
 
@@ -37,17 +39,21 @@ HBM_total = M_weights(静态权重) + M_state(动态 KV / 线性状态) + M_act(
 
 每层每个 token 需要存 `K` 和 `V` 两个张量，形状为 `[n_kv, d_h]`，共 `L` 层、每元素占 `b_kv` 字节：
 
-```text
-Bytes_per_tok(GQA) = 2 · L · n_kv · d_h · b_kv
+```math
+\text{Bytes}_{\text{per\_tok}}(\text{GQA}) = 2 \cdot L \cdot n_{\text{kv}} \cdot d_h \cdot b_{\text{kv}}
 ```
+
+其中系数 `2` 代表 K 与 V 两份，`L` 为层数，`n_kv` 为 KV 头数，`d_h` 为单头维度，`b_kv` 为单元素字节数。
 
 ### 2.2 MLA 压缩潜向量（DeepSeek / HY4 路线）
 
 MLA 不再缓存完整 `K/V`，而是每层只缓存压缩后的联合潜向量 `c_KV`（维度 `d_c`）与解耦位置向量 `k_R`（维度 `d_r`），单 token 字节数骤降：
 
-```text
-Bytes_per_tok(MLA) = L · (d_c + d_r) · b_kv
+```math
+\text{Bytes}_{\text{per\_tok}}(\text{MLA}) = L \cdot (d_c + d_r) \cdot b_{\text{kv}}
 ```
+
+其中 `L` 为层数，`d_c` 为压缩潜向量 `c_KV` 维度，`d_r` 为解耦位置向量 `k_R` 维度，`b_kv` 为单元素字节数。
 
 如果在 MLA 之上再叠加 **FP4（E2M1）量化** 与 **CSA2 跨层索引/KV 复用**（如 `DeepSeek-V4.1-Flash`），全模型单 token 全局 KV 更能压到惊人的 **~890 字节**！
 
@@ -55,9 +61,11 @@ Bytes_per_tok(MLA) = L · (d_c + d_r) · b_kv
 
 对 `Qwen3.8-Flash-Next`、`GLM-5.3-Flash` 中的线性注意力层（如 Gated DeltaNet），历史上下文被折叠进一个**固定大小的递归状态矩阵** `[n_h, d_k, d_v]`：
 
-```text
-Bytes_per_req_layer(Linear) = n_h · d_k · d_v · b_state   （与序列长度 S 无关，O(1)！）
+```math
+\text{Bytes}_{\text{per\_req\_layer}}(\text{Linear}) = n_h \cdot d_k \cdot d_v \cdot b_{\text{state}} \qquad (\text{与序列长度 } S \text{ 无关，} O(1))
 ```
+
+其中 `n_h` 为线性注意力头数，`d_k`、`d_v` 为每头状态矩阵维度，`b_state` 为状态元素字节数。
 
 例如 `n_h=32, d_k=128, d_v=128`（FP16），每层每请求恒定只占 **1.0 MB**——无论对话写到 4K 还是 256K，这部分状态一字节都不涨！
 
@@ -87,10 +95,14 @@ Bytes_per_req_layer(Linear) = n_h · d_k · d_v · b_state   （与序列长度 
 
 有了总账，给定集群总 HBM 容量 `HBM_total`，反推**理论最大并发请求数 `B_max`** 只需一步除法：
 
-```text
-HBM_kv_pool = HBM_total · (1 - reserve_ratio) - M_weights_hbm
-B_max       = floor( HBM_kv_pool / M_state_per_req(S) )
+```math
+\begin{aligned}
+\text{HBM}_{\text{kv\_pool}} &= \text{HBM}_{\text{total}} \cdot (1 - \text{reserve\_ratio}) - M_{\text{weights\_hbm}} \\[4pt]
+B_{\max} &= \left\lfloor \frac{\text{HBM}_{\text{kv\_pool}}}{M_{\text{state\_per\_req}}(S)} \right\rfloor
+\end{aligned}
 ```
+
+其中 `reserve_ratio` 为框架与激活预留比例，`M_weights_hbm` 为驻留 HBM 的权重占用，`M_state_per_req(S)` 为单条长度 `S` 请求的 KV/状态占用，`B_max` 为理论最大并发请求数。
 
 切换下方交互账本中的真实模型、上下文长度 `S` 与节点 HBM 容量，直观感受不同架构在并发承载力上的数量级鸿沟：
 
@@ -98,17 +110,16 @@ B_max       = floor( HBM_kv_pool / M_state_per_req(S) )
 theory-memory-lab
 ```
 
-看一眼账本就能瞬间理解第四卷各家疯狂卷架构的商业动力：同样在 8×80GB（640 GB）节点上跑 128K 上下文，传统 70B GQA-8（BF16）只能撑起约 **10 路**并发；而 `DeepSeek-V4.1-Flash` 即使并发 **64 路 128K 请求**，全网 FP4 KV 合计也仅占 **~6.95 GB**，彻底把“显存并发墙”抹平！
+### 为什么预留容量会比实际写入多一个位置？ {#request-case}
+
+单设备保存 62 层、每层 8 个 KV 头、头维 128 的 BF16 缓存。每个位置的 K 和 V 共占 `2 × 62 × 8 × 128 × 2 B = 248 KiB`。输入 8192 个 token，逐个生成 128 个，最后一个未送回模型，实际写入 8192 + 127 个位置。
+
+停止时 8319 个位置占 `8319 × 248 ÷ 1024 ≈ 2014.76 MiB`。若为输入和全部输出预留 8320 个位置，每条正好 2015 MiB。假设扣完权重、工作区和元数据后有 8 GiB 纯 KV 池，不共享时可容纳 `⌊8192 ÷ 2015⌋ = 4` 条这样的满长请求。
 
 当单张卡连 `M_weights` 都装不下，或者单卡带宽无法满足低时延 SLA 时，就必须把模型与请求切分到多张卡上——下一篇[多卡切分与资源分析：TP、PP、DP、EP 的显存、算力与通信账](/learn/inference/sharding-theory)将用同样的定量方法拆解多卡切分理论。
 
-## 参考与修订
-
+## 参考资料
 文中各类 KV 字节数、128K/1M 状态容量、Prefill 8.00 GB / 4.64 GB 峰值及 64×128K=6.95 GB 并发账本均已在 Python 3.12 实测验算通过。
 
 - [Kwon et al., PagedAttention / vLLM](https://arxiv.org/abs/2309.06180)
 - [DeepSeek-AI, DeepSeek-V2: Multi-head Latent Attention](https://arxiv.org/abs/2405.04434)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：建立推理显存四大构成总账、MHA/GQA/MLA/FP4/GDN 统一状态公式、Prefill 激活尖峰分析与并发反推公式，配交互账本 `theory-memory-lab` |

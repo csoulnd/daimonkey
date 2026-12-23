@@ -36,8 +36,14 @@ op-moe-pipeline-svg
 ### 第 ① 段：门控路由核（Gating & Top-K）
 
 - 计算每个 token 对 `E` 个专家的路由分数，执行 `Softmax`（或 DeepSeek 路线的 `Sigmoid + Bias` 组限流路由），选出得分最高的 `Top-k` 专家编号 `topk_ids` 与归一化权重 `topk_weights`；
-- **关键约束**：路由器权重和打分必须保持 **BF16 / FP32 高精度**，防止量化扰动导致路由飘移；
+- **精度检查**：相邻候选分数接近时，微小扰动也可能改变入选集合。先比较路由 logits 和所选专家，再决定打分精度。
 - **昇腾融合核**：`npu_moe_gating_top_k` / `npu_moe_gating_top_k_softmax` 一次性完成打分、组限流与 Top-K 筛选。
+
+### 一行输入为什么变成八条分派？ {#operator-case}
+
+[M2.5 配置](https://huggingface.co/MiniMaxAI/MiniMax-M2.5/blob/main/config.json)指定 256 个专家、每 token 选 8 个，打分函数为 Sigmoid。[vLLM v0.30.0](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/model_executor/models/minimax_m2.py#L88-L122) 用 GateLinear 产生路由 logits，交给 FusedMoEFactory 构造的专家模块。
+
+单个 token 形成 8 条逻辑分派。2048 行混批产生 `2048 × 8 = 16384` 条，均摊每专家 64 行。实际用各专家收到的行数分组计算，再按原 token 加权合并。检查负载时并排看最大行数和均值。若某专家有 160 行，峰均比是 2.5，不能据此直接推断慢了 2.5 倍。
 
 ### 第 ② 段：Token 重排与块对齐核（Permute & Block Align）
 
@@ -83,12 +89,7 @@ vLLM 最新重构出的 **`FusedMoEModularKernel`** 干净地将 MoE 执行切�
 
 走完了整层模型最重的 MoE 五段流水线，还剩首尾两端决定扩展率与最后 1 毫秒延迟的压轴算子族——[通信融合原语与采样 / 投机验证算子](/learn/inference/comm-and-sampling-ops)。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM FusedMoE Modular Kernel Architecture](https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers/fused_moe)
 - [vllm-ascend FusedMoE & MC2 Dispatch/Combine](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/ops/fused_moe)
 - [DeepSeek-AI: DeepEP Communication Library](https://github.com/deepseek-ai/DeepEP)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：按五段式生产流水线系统拆解 MoE 路由、块对齐重排、DeepEP/MC2 分发、Grouped GEMM、共享专家重叠及 `FusedMoEModularKernel` 解耦架构，配双主题架构图 `op-moe-pipeline-svg` |

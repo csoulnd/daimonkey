@@ -4,7 +4,7 @@ type: guide
 domain: inference
 status: active
 one_liner: "拆解 Qwen3.8-Flash-Next：GDN+QSA 混合、4 路 GR 残差与 6B 激活。"
-prereq: [deepseek-family]
+prereq: [hunyuan-hy4-flash]
 related: []
 sources:
   - https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_5
@@ -57,18 +57,10 @@ fam-qwen-38-next
 2. **Prefix Cache 与线性状态快照**：与所有混合线性注意力模型一样，GDN 层的历史状态不是按 token 切片拼接的 KV 块，开启 Prefix Caching 时必须依赖框架的 **Recurrent State Checkpoint** 机制；
 3. **51B N-gram 主机预取配置**：检查主机内存带宽、锁页内存配额与 PCIe 通道，确保 N-gram 异步预取能被前序层计算完全掩盖。
 
-下一篇[混元系列：HY4 与 HY4-Flash](/learn/inference/hunyuan-family)将拆解腾讯混元 4 如何把 MLA 稀疏、SWA、4 路 iHC、分层 Engram 与 DFly2 草稿器融为一体。
+下一篇也是本卷压轴篇——[MiniMax 系列：M2.5 / M2.7 到 M3](/learn/inference/minimax-family)将复盘 MiniMax 极具特色的架构钟摆演进。
 
-## 参考与修订
-
+## 参考资料
 数据核对日期：2026-11-23（整理自 Qwen3.5 官方发布、Qwen3.8-Flash-Next 开源预览配置及 CalvinXKY/InfraTech 模型档案）。
 
 - [CalvinXKY/InfraTech：Qwen3.5 架构图与模型卡片](https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_5)
 - [CalvinXKY/InfraTech：Qwen3-VL 架构图（DeepStack + Interleaved-mRoPE）](https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_vl)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：覆盖 Qwen3.5 线性混合基线与 Qwen3.8-Flash-Next（125B+51B N-gram / 6B 激活、GDN+QSA、4 路 GR 残差），配交互图 `fam-qwen-next` |
-| 2026-11-23 | v0.2 | 将 4 格交互文字卡替换为 `Qwen3.8-Flash-Next` 混合层堆叠与单 Block 拓扑双主题 SVG 图（`fam-qwen-arch`） |
-| 2026-11-23 | v0.3 | 升级为 InfraTech 风格可交互计算流架构浏览器（支持切换 Qwen3.5 / Qwen3.8-Flash-Next 并逐节点追踪 GDN、QSA、4 路 GR 与 51B N-gram 前向流） |
-| 2026-11-23 | v0.4 | 取消顶栏跨型号切换，拆分为 `fam-qwen-35` 与 `fam-qwen-38-next` 两张独立单型号交互计算流图并下沉至各对应小节 |

@@ -1,10 +1,20 @@
 {% for part in learn_nav.parts %}
 <details open><summary>{{ part.title }}</summary><div class="kb-tree-children">
-{% for ch in part.chapters %}
+{% for item in part.tree or part.chapters %}
+{% if item.is_group %}
+<details class="learn-tree-subgroup"{% if article is defined and article.slug in item.slugs %} open{% endif %}><summary>{{ item.title }} <span class="learn-tree-cnt">{{ item.chapters|length }}</span></summary><div class="kb-tree-children">
+{% for ch in item.chapters %}
 {% if ch.planned %}
 <span class="learn-tree-pending" title="待发布">{{ ch.title }} <span class="dim">待发布</span></span>
 {% else %}
 <a href="{{ ch.url }}"{% if article is defined and article.slug == ch.slug and article.part_id == part.id %} class="on" aria-current="page"{% endif %}>{{ ch.title }}</a>
+{% endif %}
+{% endfor %}
+</div></details>
+{% elif item.planned %}
+<span class="learn-tree-pending" title="待发布">{{ item.title }} <span class="dim">待发布</span></span>
+{% else %}
+<a href="{{ item.url }}"{% if article is defined and article.slug == item.slug and article.part_id == part.id %} class="on" aria-current="page"{% endif %}>{{ item.title }}</a>
 {% endif %}
 {% endfor %}
 </div></details>

@@ -104,11 +104,5 @@ arch-skeleton-compare
 
 下一篇从整条链路的起点出发：[Tokenizer 与 Chat Template](/learn/inference/tokenizer)。
 
-## 参考与修订
-
+## 参考资料
 - [Vaswani et al., Attention Is All You Need](https://arxiv.org/abs/1706.03762)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：Decoder-only 形状主干图（静态 SVG）、符号表、三种 Transformer 骨架对照与自测 |
-| 2026-11-23 | v0.3 | 统一为双主题原生交互图风格（`arch-transformer-flow` 支持 Prefill/Decode 形状追踪、`arch-skeleton-compare` 展示三种掩码矩阵）；按最新大模型架构更新全卷八篇地图（明确 Agent Tool Call/System Prompt、激活函数、DeepSeek Engram N-gram 与 Lightning Indexer DSA 归属）；移除自测 |

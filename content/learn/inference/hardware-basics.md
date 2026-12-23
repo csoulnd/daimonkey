@@ -63,6 +63,8 @@ hw-chip-hierarchy
 | **NPU**（如昇腾达芬奇） | **Cube 单元**（专用大块矩阵乘引擎，高算力密度） | **Vector 单元**（专用向量引擎处理 Softmax、RMSNorm、RoPE 等） | **Scalar 单元**管控制，**MTE 搬运引擎**显式在 HBM ↔ L1/UB 间流水线双缓冲搬运 |
 | **TPU**（简述对比） | **MXU（脉动阵列）**（极高矩阵乘能效） | **VPU（向量处理单元）** | 编译期高度静态规划片上 VMEM 访存与流水线 |
 
+> **与《张量基础》硬件专属格式的呼应**：正因为昇腾达芬奇 **Cube 单元**每次指令以固定 **`16 × 16`**（FP16/BF16）或 **`16 × 32`**（INT8）分块为基本吞吐粒度，CANN 软件栈才专门设计了前文提到的 **`FRACTAL_NZ`（分形 Z）** 物理格式——把权重或 KV 提前按“块间列优先（N）、块内行优先（Z）”排好，让 **MTE 搬运引擎**从 HBM 读向 L1 / L0A·L0B 缓冲区时全部是连续突发传输，无需在片上边搬边转置。同理，NVIDIA **Tensor Core** 的 `mma.sync` / `wgmma` 指令也要求按线程束（Warp）寄存器片段与无 Bank Conflict 的方式喂数，这正是 GPU 侧出现 **TMA Shared Memory Swizzle** 以及 `vLLM` 加载期 **Marlin / CUTLASS 低比特权重交错重排格式**的硬件根源。
+
 ## 4. 互联总线：PCIe、NVLink / HCCS 与跨机 RDMA
 
 单卡装不下超大模型（如 671B MoE）或需要压低单请求延迟时，必须多卡/多机并行，此时**互联带宽**立刻变成主角：
@@ -75,11 +77,13 @@ hw-chip-hierarchy
 
 拿到一张卡的**峰值算力 `P_peak`（TFLOP/s）**和 **HBM 带宽 `BW`（TB/s）**，怎么判断一个算子到底卡算力还是卡带宽？看**算术强度（Arithmetic Intensity）**：
 
-```text
-算术强度 I = 计算量 F (FLOPs) / 显存搬运量 Q (Bytes)      [单位：FLOP/byte]
-理想性能上界 = min(P_peak, BW × I)
-拐点（硬件平衡点）I* = P_peak / BW
+```math
+I = \frac{F}{Q}\;\text{(FLOP/byte)}, \qquad
+P_{\text{ideal}} = \min(P_{\text{peak}},\; \text{BW} \times I), \qquad
+I^{*} = \frac{P_{\text{peak}}}{\text{BW}}
 ```
+
+其中 `F` 为算子总浮点计算量（FLOPs），`Q` 为 HBM 总读写字节数（Bytes），`I` 为算术强度，`P_peak` 为硬件峰值算力（TFLOP/s），`BW` 为 HBM 带宽（TB/s），`I*` 为硬件算存比拐点。
 
 - 当 `I < I*` 时，算子落在 **Memory-bound（带宽受限区）**——计算单元在干等 HBM 送数据；
 - 当 `I > I*` 时，算子落在 **Compute-bound（算力受限区）**——HBM 喂得饱，速度受矩阵计算单元上限约束。
@@ -102,15 +106,11 @@ hw-chip-hierarchy
 3. **Decode 吐字慢但算力利用率低**：典型 HBM 带宽受限——检查能否合批提高 `M`、用 `W4A16`/`W8A8` 压缩权重读取、用 `C8`/GQA/MLA 减少 KV 读流量；
 4. **长上下文 OOM 或多卡扩展性差**：核对 HBM 容量账本（权重 + KV + 激活），评估 KV 卸载到 DRAM/SSD，以及 TP/EP 跨卡互联是否成为瓶颈。
 
+同一份数据经过 HBM 或跨机链路，时间下界可能相差很大。估算时先确认经过哪一段，再用实际搬运量除以该段有效带宽。
+
 下一篇[推理软件栈：OS、驱动、运行时与框架](/learn/inference/inference-stack)将说明上层推理框架如何通过驱动、运行时和编译器驱动这些硬件单元协同工作。
 
-## 参考与修订
-
+## 参考资料
 - [NVIDIA CUDA C++ Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/)
 - [昇腾社区（Ascend 硬件与软件栈文档）](https://www.hiascend.com/)
 - [LLM Atlas：GPU 基础](https://zhoujx4.github.io/llm-atlas/guide/gpu)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：矩阵乘搬运、Roofline 与硬件测量（静态 SVG 图） |
-| 2026-11-20 | v0.3 | 重写系统覆盖推理工程中的 CPU、DRAM、SSD、HBM、GPU 与 NPU（达芬奇架构）及 PCIe/NVLink/HCCS/RDMA 分工，保留精炼 Roofline 权重复用算例并移除自测；升级为两组统一风格原生交互图（`hw-inference-pipeline` / `hw-chip-hierarchy`） |

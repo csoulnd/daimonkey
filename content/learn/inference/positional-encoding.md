@@ -21,12 +21,15 @@ version: "v0.3"
 
 RoPE 不往 Embedding 上直接加位置向量，而是在 Attention 计算点积前，对 **Query 和 Key 的特征向量**按每两维一组切分，在二维平面上旋转一个与位置成正比的角度：
 
-```text
-对第 i 对特征 (x₀, x₁)，在位置 m 旋转角度 m·θᵢ：
-x₀' = x₀ cos(mθᵢ) − x₁ sin(mθᵢ)
-x₁' = x₀ sin(mθᵢ) + x₁ cos(mθᵢ)
-其中不同维度对对应不同频率：θᵢ = base^(−2i / d)    （如 base = 10000 或 1000000）
+```math
+\begin{aligned}
+x_0' &= x_0 \cos(m\theta_i) - x_1 \sin(m\theta_i) \\[4pt]
+x_1' &= x_0 \sin(m\theta_i) + x_1 \cos(m\theta_i) \\[4pt]
+\theta_i &= \text{base}^{-2i / d}
+\end{aligned}
 ```
+
+其中 `(x₀, x₁)` 为单头特征中的第 `i` 对二维分量，`m` 为 token 所在序列位置，`d` 为单头特征维度，`θᵢ` 为第 `i` 对分量的旋转角频率，`base` 为频率基数（常见 `10000` 或长上下文的 `1000000`）。
 
 在下方交互图中任意调节 Query 位置 `m` 和 Key 位置 `n`，验证只要相对距离 `Δ = m − n` 相同，点积调制因子就完全不变：
 
@@ -36,9 +39,11 @@ arch-rope-rotation
 
 为什么这样就能自动编码相对位置？因为二维旋转矩阵满足 `R(m)ᵀ R(n) = R(n − m)`：
 
-```text
-(R(m) q) · (R(n) k) = qᵀ R(m)ᵀ R(n) k = qᵀ R(n − m) k
+```math
+\bigl(R(m)\,q\bigr) \cdot \bigl(R(n)\,k\bigr) = q^{\top} R(m)^{\top} R(n)\, k = q^{\top} R(n - m)\, k
 ```
+
+其中 `R(m)`、`R(n)` 分别为位置 `m`、`n` 对应的块对角二维旋转矩阵，`n − m` 即两个 token 之间的相对距离。
 
 - **高频维度对（小 `i`，`θᵢ` 大）**：位置走 1 步角度就转得很快，像时钟的“秒针”，专门捕捉**局部相邻词**的精细相对关系；
 - **低频维度对（大 `i`，`θᵢ` 小）**：位置走几千步角度才缓缓转动，像“时针”，专门负责**长程上下文**的全局位置感知；
@@ -112,15 +117,9 @@ assert abs(d1 - d2) < 1e-12
 
 下一篇[注意力及其变体：MHA / MQA / GQA / MLA](/learn/inference/attention-variants)将拆解旋转后的 Q、K 如何与 V 完成跨 token 交互，以及现代大模型如何靠 GQA 与 MLA 疯狂压缩 KV Cache。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python RoPE 相对距离不变性验证已在 Python 3.12 实测断言通过。
 
 - [Su et al., RoFormer: Enhanced Transformer with Rotary Position Embedding (RoPE)](https://arxiv.org/abs/2104.09864)
 - [Peng et al., YaRN: Efficient Context Window Extension of Large Language Models](https://arxiv.org/abs/2309.00071)
 - [Wang et al., Qwen2-VL（mRoPE 多模态旋转位置编码）](https://arxiv.org/abs/2409.12191)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：RoPE 旋转对、配对约定、位置插值与 mRoPE（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 重构强化 RoPE 相对距离几何直觉、两种配对防坑对照、Decode 续接与 mRoPE/PI/NTK/YaRN 分频外推；移除自测；升级为两组双主题原生交互图（`arch-rope-rotation` / `arch-rope-extrap`） |

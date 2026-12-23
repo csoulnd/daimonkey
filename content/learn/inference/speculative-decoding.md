@@ -50,7 +50,7 @@ sys-spec-decode
 - 紧接着在**设备端（GPU/NPU）**直接执行融合 **`RejectionSampler`** 核：
   - 若 `d₁, d₂` 被接受、`d₃` 被拒绝，则立即在 `d₃` 处从残差分布 `norm(max(0, p₃ - q₃))` 补采出正确词 `c₃`，本步共提交 **3 个合法 token `[d₁, d₂, c₃]`**；
   - 若 4 个草稿**全部被接受**，还能白赚 `p₅` 采样出的 **第 5 个 Bonus Token**——单步最多净赚 `k + 1` 个字！
-  - 最差情况（第 1 个草稿就拒了），仍保证由 `p₁` 补采出 1 个合法 token，绝不空转。
+  - 若首个候选就被拒绝，按同一拒绝采样规则从归一化的正残差分布补采一个 token。
 
 ### 2.2 显存管理器如何做 KV Cache 精准截断回滚？
 
@@ -60,22 +60,19 @@ sys-spec-decode
 - 属于 `d₃, d₄` 的无效槽位必须**立即逻辑截断**（把请求长度回退到 `c₃` 之前；如果 `d₃, d₄` 恰好跨进了新申请的物理 Block，KV Cache Manager 立即把多余物理页归还空闲池）；
 - **混合架构（GDN / Mamba）特别注意**：由于线性递归状态会原地覆盖，做投机验证前必须**保留验证前的状态快照**，待确认接受数量 `m` 后再精准步进提交，防止被拒绝的草稿永久污染递归状态！
 
-## 3. 系统工程红线：为什么高并发下必须自适应关闭投机解码？
+## 3. 怎样判断投机解码是否值得开启？ {#3-系统工程红线为什么高并发下必须自适应关闭投机解码}
 
-投机解码不是在任何流量下都稳赚不赔！它的物理前提是**“当前处于 Memory-bound，矩阵算力有富余”**：
+### 一次验证更慢，为什么生成反而可能更快？ {#operator-case}
 
-- **低/中并发（例如 `B = 1..16`）**：批大小放大 `(k+1)` 倍后依然在 Roofline 拐点左侧，验证耗时几乎与普通 1 步持平，单用户 TPOT 实测常可飙升 **1.8×–3.0×**；
-- **超高并发（例如 `B = 128..256`）**：原本普通 Decode 就已经逼近 Compute-bound 算力平台！此时强行塞进 `k+1` 倍草稿 token，验证时间会直接拉长数倍，而所有**被拒绝的草稿计算全成了纯算力浪费**，导致系统总吞吐不升反降！
-- **生产最佳实践（Dynamic / Adaptive Speculation）**：调度器实时监测当前活跃批次大小 `B` 与近期平均接受率 `τ`——当 `B` 增大时动态调小 `k`（如 `5 → 3 → 1`），超过阈值自动无缝退回普通 Decode，确保全负载区间收益恒正。
+固定目标模型、采样规则、KV 精度和输入负载。分别关闭和启用投机，记录起草、验证、回滚、每轮提交数及额外显存。
+
+沿用上面四个候选接受前两个的例子。假设起草、验证与提交共用 42 ms，提交 3 个 token，折合 14 ms/token。若第一项就拒绝，同样 42 ms 只产出一个。对照普通 Decode 的 20 ms/token，前者节省时间，后者更慢。这是教学轮次，整段应以总耗时除以实际提交总数。
+
+固定前缀核对目标 logits 和回滚后的 KV，贪心时比较选词，随机采样时用重复试验比较分布和任务质量。再按并发档位检查[整场吞吐、延迟与失败数](/learn/inference/perf-benchmark-metrics#request-case)。
 
 至此，调度、显存、并行、长上下文、量化、投机六大系统特性全部拆解完毕。它们共同制造了一个极度动态的执行环境（变长混批、动态块表、多卡同步、可变草稿步数）——最后一篇[编译、图执行与算子边界：torch.compile、CUDA/ACL Graph](/learn/inference/compilation-execution)将揭晓现代框架如何在这个动态世界里实现**零 Host 派发开销的静态图重放**，并正式交棒给第七卷《推理核心算子与硬件后端》。
 
-## 参考与修订
-
+## 参考资料
 - [Leviathan et al., Fast Inference from Transformers via Speculative Decoding (ICML 2023)](https://arxiv.org/abs/2211.17192)
 - [Li et al., EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty](https://arxiv.org/abs/2401.15077)
 - [vLLM Speculative Decoding Documentation](https://docs.vllm.ai/en/latest/features/spec_decode/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：拆解 MTP/DFly2/EAGLE/N-gram 三类草稿源、目标并行验证与零同步拒绝采样、KV/GDN 状态回滚以及高并发自适应退让策略，配双主题架构图 `sys-spec-decode` |

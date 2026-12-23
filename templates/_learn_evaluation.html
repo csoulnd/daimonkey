@@ -88,8 +88,8 @@
   </svg>
 </figure>
 {% elif kind == 'perf_svg' %}
-<figure class="learn-math learn-arch-svg" data-eval-diagram="perf" aria-label="推理性能帕累托前沿曲线、Goodput 达标区与主流压测工具图">
-  <figcaption>性能评测核心视角：Goodput 双 SLA 达标区、帕累托前沿曲线与科学压测五步闭环</figcaption>
+<figure class="learn-math learn-arch-svg" data-eval-diagram="perf" aria-label="推理性能帕累托前沿曲线、TPOT 达标区与主流压测工具图">
+  <figcaption>性能评测核心视角：TPOT P99 达标区、帕累托前沿曲线与科学压测五步闭环</figcaption>
   <svg viewBox="0 0 820 450" role="img" aria-label="左上方展示 TPOT 延迟与单卡吞吐的帕累托前沿曲线及 SLA 红线达标区，右上方展示五大避坑要点，底部对比主流性能压测工具">
     <!-- 上左：帕累托前沿 + Goodput SLA 图 (x: 12..468) -->
     <rect x="12" y="12" width="456" height="278" rx="10" fill="var(--bg)" stroke="var(--hue-blue)" stroke-width="1.2"/>
@@ -102,8 +102,8 @@
     <!-- SLA 红线 -->
     <line x1="288" y1="52" x2="288" y2="238" stroke="var(--hue-red)" stroke-width="1.6" stroke-dasharray="4,3"/>
     <text x="294" y="70" class="fam-mono" fill="var(--hue-red)">TPOT P99 SLA 红线</text>
-    <text x="296" y="132" class="fam-box-s" fill="var(--hue-red)">右侧超标 ➔ Goodput 归零！</text>
-    <text x="176" y="70" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">Goodput 达标窗口 ✓</text>
+    <text x="296" y="132" class="fam-box-s" fill="var(--hue-red)">右侧 TPOT P99 超标</text>
+    <text x="176" y="70" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">TPOT P99 达标区</text>
 
     <!-- 优化前基线曲线（低） -->
     <path d="M 90 220 Q 170 198, 250 176 T 420 156" fill="none" stroke="var(--dim)" stroke-width="2" stroke-dasharray="5,3"/>
@@ -113,11 +113,11 @@
     <path d="M 86 196 Q 158 144, 244 106 T 424 88" fill="none" stroke="var(--hue-blue)" stroke-width="2.6"/>
     <circle cx="288" cy="96" r="6" fill="var(--hue-green)"/>
     <text x="218" y="96" text-anchor="end" class="fam-mono" fill="var(--hue-blue)">优化后前沿（左上移）</text>
-    <text x="278" y="128" text-anchor="end" class="fam-mono" fill="var(--hue-green)">最大 Goodput 点</text>
+    <text x="278" y="128" text-anchor="end" class="fam-mono" fill="var(--hue-green)">阈值交点</text>
 
     <!-- 坐标轴标签 -->
     <text x="26" y="150" class="fam-mono-dim" transform="rotate(-90 26 150)">单卡吞吐 (tok/s/GPU)</text>
-    <text x="256" y="256" text-anchor="middle" class="fam-mono-dim">单用户字间延迟 TPOT / ITL P99（越左越流畅 ➔ 越右越卡顿）</text>
+    <text x="256" y="256" text-anchor="middle" class="fam-mono-dim">单请求平均间隔 TPOT P99（越左越流畅 ➔ 越右越卡顿）</text>
     <text x="26" y="278" class="fam-box-s">结论：真正优秀的系统优化是把整条曲线向「左上角」推进（同延迟下吞吐更高）。</text>
 
     <!-- 上右：科学压测 5 大避坑原则 (x: 482..808) -->
@@ -138,7 +138,7 @@
 
     <rect x="496" y="186" width="298" height="40" rx="5" fill="var(--panel)" stroke="var(--line)"/>
     <text x="506" y="203" class="fam-box-t">4. 严禁只报均值，必看 P90 / P99</text>
-    <text x="506" y="219" class="fam-box-s">Chunked 抢占或 GC 停顿只会暴露在 P99 ITL</text>
+    <text x="506" y="219" class="fam-box-s">抢占或 GC 停顿可反映在 ITL 尾部</text>
 
     <rect x="496" y="232" width="298" height="44" rx="5" fill="var(--panel)" stroke="var(--line)"/>
     <text x="506" y="250" class="fam-box-t">5. 强制 ignore_eos 控准真实 OSL</text>
@@ -236,14 +236,14 @@
 
     <!-- 常见假掉点排查清单 -->
     <rect x="426" y="274" width="366" height="124" rx="7" fill="var(--panel2)" stroke="var(--line-strong)"/>
-    <text x="440" y="295" class="fam-box-t" fill="var(--hue-orange)">90% 的“假掉点”排查清单（先查这 4 项！）</text>
+    <text x="440" y="295" class="fam-box-t" fill="var(--hue-orange)">评测偏差排查清单（先查这 4 项！）</text>
     <text x="440" y="315" class="fam-box-s">1. Chat Template / System Prompt / 特殊 Token 不一致</text>
     <text x="440" y="333" class="fam-box-s">2. 思考模型 max_tokens 给太小，思考链被截断没出答案</text>
-    <text x="440" y="351" class="fam-box-s">3. 采样温度与统计次数不足（AIME 单次跑波动可达 ±5%）</text>
+    <text x="440" y="351" class="fam-box-s">3. 采样参数不一致，重复次数不足</text>
     <text x="440" y="369" class="fam-box-s">4. 正则答案抽取器（Judge/Parser）误判等价数学格式</text>
     <text x="440" y="388" class="fam-mono-dim">主流框架：lm-eval · OpenCompass · EvalScope · LightEval</text>
 
-    <text x="14" y="432" class="fam-legend">定位口诀：先排除模板/截断/采样假掉点 ➔ 再用 L1 逐层余弦二分锁定故障层 ➔ 最后用 L3 真实任务回归签收。</text>
+    <text x="14" y="432" class="fam-legend">定位口诀：先排除模板/截断/采样假掉点 ➔ 再用 L1 逐层比对定位差异 ➔ 最后用 L3 真实任务回归签收。</text>
   </svg>
 </figure>
 {% elif kind == 'datasets_svg' %}

@@ -21,16 +21,22 @@ version: "v0.4"
 
 理解这些计算，可以从一个问题出发：**输出中的一个数，是由哪些输入相乘、相加得到的？** 这个问题既能解释矩阵的形状，也能帮助判断权重切分之后，局部结果应该怎样合并。
 
-本篇按“特征映射 → 匹配打分 → 拆分计算”展开。约定 token 表示按行排列：`X` 的每一行是一个 token 的特征向量，`W` 是权重；`@` 表示矩阵乘法，上标 `ᵀ` 表示转置，也就是交换行列。数学推导可沿文中的教程链接继续阅读。
+| 符号 | 含义 |
+|---|---|
+| `X` | 输入矩阵，约定按行排列：每一行是一个 token 的特征向量 |
+| `W` | 权重矩阵 |
+| `@` | 矩阵乘法 |
+| `ᵀ` | 转置（交换矩阵的行与列） |
 
 ## 1. 矩阵乘法：把输入特征组合成输出特征
 
 Q/K/V 投影、FFN 和输出头都包含矩阵乘法。省略偏置，其计算公式为：
 
-```text
-Y = XW
-Yᵢⱼ = Σₖ₌₁ⁿ XᵢₖWₖⱼ
+```math
+Y = XW, \qquad Y_{ij} = \sum_{k=1}^{n} X_{ik} W_{kj}
 ```
+
+其中 `i` 为输出行号（第 `i` 个 token），`j` 为输出列号（第 `j` 个输出特征），`k` 沿输入特征维 `n` 做乘积累加。
 
 ```learn-diagram
 linear-matmul
@@ -40,8 +46,8 @@ linear-matmul
 
 形状为 `m × n` 的矩阵与形状为 `n × p` 的矩阵相乘，得到形状为 `m × p` 的结果，形状变化如下：
 
-```text
-(m × n) @ (n × p) → (m × p)
+```math
+(m \times n) \;@\; (n \times p) \;\longrightarrow\; (m \times p)
 ```
 
 放到模型中，`m` 是 token 数，`n`、`p` 是输入、输出特征数。同一组权重分别作用于每个 token，将其从 `n` 维映射到 `p` 维，token 数不变。矩阵乘法的规则与推导见[教程](https://textbooks.math.gatech.edu/ila/matrix-multiplication.html)。
@@ -52,9 +58,11 @@ linear-matmul
 
 Attention 使用点积衡量 query 与 key 的匹配程度（它采用缩放点积计算分数，再通过 softmax 得到注意力权重）。两个同维向量的点积公式为：
 
-```text
-q · k = Σᵢ₌₁ᵈ qᵢkᵢ
+```math
+q \cdot k = \sum_{i=1}^{d} q_i k_i
 ```
+
+其中 `q`、`k` 均为 `d` 维向量，`qᵢ`、`kᵢ` 是它们在第 `i` 个特征维上的分量。
 
 Q、K 都按行保存各 token 的向量，因此计算所有配对时，需要将 K 转置，得到 `S = QKᵀ`。
 
@@ -78,16 +86,20 @@ linear-attention
 | 权重 W | `[d_in,d_out]` | 输入 feature | 输出 feature |
 | 输出 Y | `[T,d_out]` | token | 输出 feature |
 
-`T` 是 token 数。权重的两条轴分别是输入、输出特征；沿不同轴切分，会得到不同含义的局部结果，后续合并方式也不同。下面保持 token 轴完整，只看权重的这两种切法。
+`T` 是 token 数。权重的两条轴分别是输入、输出特征；沿不同轴切分，会得到不同含义的局部结果，后续合并方式也不同，通过切分的维度还可以间接推导出通信方式。下面保持 token 轴完整，只看权重的这两种切法。
 
 ### 线性提供了哪些可拆分的关系
 
 对于固定权重，`T(X) = XW` 是线性变换，意味着它保持加法和数乘：
 
-```text
-T(X₁ + X₂) = T(X₁) + T(X₂)
-T(cX) = cT(X)
+```math
+\begin{aligned}
+T(X_1 + X_2) &= T(X_1) + T(X_2) \\[4pt]
+T(cX) &= c\,T(X)
+\end{aligned}
 ```
+
+其中 `X₁`、`X₂` 为同形状输入矩阵，`c` 为任意标量常数。
 
 矩阵乘法对加法的分配关系，以及各输出列可以独立计算的结构，使下面的分块计算成立。定义与推导见[线性变换教程](https://textbooks.math.gatech.edu/ila/linear-transformations.html)。以下继续使用 `W：d_in × d_out`，沿特征轴切分，token 轴保持完整。
 
@@ -99,9 +111,11 @@ linear-sharding
 
 将 `W` 按列分为 `[W₁ | W₂]`，两块读取完整输入 `X`，分别计算后沿列拼接：
 
-```text
-Y = [XW₁ | XW₂]
+```math
+Y = \bigl[\, XW_1 \;\big|\; XW_2 \,\bigr]
 ```
+
+其中 `W₁`、`W₂` 是权重矩阵 `W` 按列（输出特征维）切分后的左右两块，`[· | ·]` 表示沿列拼接。
 
 因此，**按输出 feature 轴切分，得到的是完整输出的不同部分，需要恢复完整输出时沿该轴拼接。** 实际并行系统常用等宽分片；这里用不等宽的小例子展示同一个关系。
 
@@ -109,9 +123,11 @@ Y = [XW₁ | XW₂]
 
 将 `X` 的输入特征与 `W` 的对应行一起分块，各块计算后相加：
 
-```text
-Y = X₁W₁ + X₂W₂
+```math
+Y = X_1 W_1 + X_2 W_2
 ```
+
+其中 `X₁`、`X₂` 是输入 `X` 按列（输入特征维）切分的两块，`W₁`、`W₂` 是权重 `W` 对应按行切分的上下两块。
 
 因此，**按输入 feature 轴切分，得到的是同一输出的部分贡献，恢复时对应元素求和。** 两块局部结果形状相同，并不意味着它们各自已经是完整答案。
 
@@ -128,10 +144,11 @@ Y = X₁W₁ + X₂W₂
 
 读到一个矩阵乘法，先标明 token、输入 feature、输出 feature 等轴；读到权重切分，再判断局部结果是“不同的输出分量”还是“同一输出的部分贡献”，从而确定需要拼接还是求和。这把模型公式的语义、形状和执行方式连在了一起。
 
+用[M2.5 的两次投影](/learn/inference/dense-and-quantized-gemm#operator-case)检验这个判断。一次得到不同的头，另一次得到同一输出的部分和。
+
 下一篇[张量基础：形状、布局与数据类型](/learn/inference/tensor-layout)将二维规则扩展到 batch、序列与注意力头等多个轴，并说明这些数据在内存中怎样组织。
 
-## 参考与修订
-
+## 参考资料
 | 主题 | 教程或原始资料 |
 |---|---|
 | 矩阵乘法规则与推导 | [Interactive Linear Algebra：Matrix Multiplication](https://textbooks.math.gatech.edu/ila/matrix-multiplication.html) |
@@ -139,11 +156,3 @@ Y = X₁W₁ + X₂W₂
 | 线性变换定义与几何解释 | [Interactive Linear Algebra：Linear Transformations](https://textbooks.math.gatech.edu/ila/linear-transformations.html) |
 | 权重形状与偏置约定 | [PyTorch 2.14：Linear](https://docs.pytorch.org/docs/2.14/generated/torch.nn.Linear.html) |
 | Attention 中的打分与汇总 | [Attention Is All You Need，§3.2](https://arxiv.org/abs/1706.03762v7) |
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-10-24 | v0.1 | 首稿：向量、点积、矩阵乘法、线性变换、秩与模型公式，附手算和自测 |
-| 2026-10-26 | v0.2 | 按模型运算重组正文，加入矩阵、Attention 与切分图及步进交互；统一 token 与 feature 轴语义，讲清权重沿输出维切分后拼接、沿输入维切分后求和；工程问题仅作一句后续阅读提示 |
-
-- 2026-11-04 · v0.3：补充机制推导、定量案例、实现条件与独立阅读内容。
-- 2026-11-20 · v0.4：按作者要求移除第 4 至第 7 节。

@@ -11,6 +11,38 @@
 {% for part in s.parts %}
 <section class="learn-part" id="part-{{ part.id }}">
   <div class="learn-part-head"><h2>{{ part.title }}</h2>{% if part.description %}<span class="dim">{{ part.description }}</span>{% endif %}</div>
+  {% set has_groups = part.tree and (part.tree | selectattr('is_group', 'defined') | list | length > 0) %}
+  {% if has_groups %}
+  <div class="learn-cards">
+  {% for item in part.tree %}
+    {% if not item.is_group %}
+      {% if item.planned %}
+      <div class="learn-card is-planned"><div class="learn-card-meta"><span>待发布</span></div><h3>{{ item.title }}</h3></div>
+      {% else %}
+      <a class="learn-card" href="{{ item.url }}"><h3>{{ item.title }}</h3><p>{{ item.one_liner }}</p><span class="learn-card-more">阅读 →</span></a>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+  </div>
+  <div class="learn-index-groups">
+  {% for item in part.tree %}
+    {% if item.is_group %}
+    <details class="learn-index-subgroup" open>
+      <summary><span class="learn-index-subgroup-title">{{ item.title }}</span><span class="learn-tree-cnt">{{ item.chapters|length }} 篇</span></summary>
+      <div class="learn-cards">
+      {% for ch in item.chapters %}
+        {% if ch.planned %}
+        <div class="learn-card is-planned"><div class="learn-card-meta"><span>待发布</span></div><h3>{{ ch.title }}</h3></div>
+        {% else %}
+        <a class="learn-card" href="{{ ch.url }}"><h3>{{ ch.title }}</h3><p>{{ ch.one_liner }}</p><span class="learn-card-more">阅读 →</span></a>
+        {% endif %}
+      {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  {% endfor %}
+  </div>
+  {% else %}
   <div class="learn-cards">
   {% for ch in part.chapters %}
     {% if ch.planned %}
@@ -27,6 +59,7 @@
     {% endif %}
   {% endfor %}
   </div>
+  {% endif %}
 </section>
 {% endfor %}
 {% endfor %}

@@ -15,7 +15,7 @@ version: "v0.1"
 
 # 批处理与调度：Continuous Batching、Chunked Prefill 与 PD 分离
 
-第五卷的 Roofline 理论已经证明：Decode 阶段要想脱离 `B=1` 的带宽泥潭，**必须把多条并发请求拼成一个大 Batch 来摊薄权重搬运成本**。但真实线上的请求到达时间随机、输入长度从几十到几十万不等、输出长度更是执行前完全未知——如果只是简单地把请求凑成一批，立刻就会撞上延迟和吞吐的双重噩梦。
+拼批可以让线性层复用权重，但各条请求仍有自己的历史 KV。新来的长输入能占多少计算量，才不至于让正在生成的用户等太久？
 
 现代推理调度器的演进史，本质上就是解决“**高并发拼批**”与“**Prefill/Decode 互不打架**”的四代进化史。先通过时间轴一眼看清四代调度范式的区别：
 
@@ -37,7 +37,7 @@ sys-batching-timeline
 
 - 每跑完一步前向计算，调度器立刻检查哪些请求吐出了 `EOS` 或达到 `max_tokens`，**当场释放它们的槽位与 KV 物理页**；
 - 下一毫秒的下一个 Iteration，立刻从等待队列里拉入新请求填补空位！
-- 收益立竿见影：彻底消灭了长短输出混排造成的尾部空闲气泡，线上有效吞吐通常直接暴涨数倍。
+- 有新请求且有可用 KV 页和调度预算时，可以及时填补空位。收益随到达率与长度分布变化。
 
 ## 2. 第三代：Chunked Prefill（分块预填充 + Token 预算混批）
 
@@ -47,17 +47,17 @@ sys-batching-timeline
 - 如果采用“Prefill 优先”，GPU 必须花几百毫秒甚至几秒钟先把这条 32K Prompt 算完，期间那 32 个正在看字的用户会直接**卡死停顿**，TPOT/ITL 出现剧烈尖峰；
 - 如果采用“Decode 优先”，新来的长请求又会被饿死，TTFT 直接爆表。
 
-### Chunked Prefill 如何用“搭车”完美化解冲突？
+### Chunked Prefill 怎样分配预算？ {#chunked-prefill-如何用搭车完美化解冲突}
 
 以 **Sarathi-Serve** 与 **vLLM V1 Unified Scheduler** 为代表，调度器不再把 Prefill 和 Decode 割裂成两种互斥轮次，而是引入统一的**单步 Token 预算（`max_num_batched_tokens`，例如 2048 或 4096）**：
 
 1. **先保障正在跑的 Decode 请求**：假设当前有 64 条 Decode 请求，每人本步只需 1 个新 token，共消耗 `64` 个预算；
 2. **剩余预算全切给 Prefill 块**：把新来的 32K 长 Prompt 切成若干个例如 `2048 - 64 = 1984` token 的连续 **Chunk**，每步只塞入 1 个 Chunk，与那 64 个 Decode token 打包放进**同一个 Forward Batch** 里一起算！
-3. **Roofline 上的双赢奇迹（Piggybacking 搭车效应）**：
-   - 在第五卷我们算过，64 条 Decode 读完整份权重时依然处于 Memory-bound，Tensor Core 大量空转；
-   - 把 1984 个 Prefill token 搭车拼进来后，线性投影矩阵乘变成 `[2048, D] × [D, D']`，**一次 HBM 权重读取同时完成了 64 条 Decode 和 1984 个 Prefill token 的线性计算**！既把硬件算力吃满，又把每步最大耗时死死封顶在可控毫秒数内，彻底抹平 ITL 抖动！
+3. **线性层与注意力分开看**。
+   - 混批后，线性投影可以处理 `[2048, D] × [D, D′]`，增加权重复用机会。实际读几遍权重要看分块和缓存。
+   - 注意力仍按请求的上下文取数，预算相同也可能有不同的 ITL。
 
-> **注意代价**：把一条 32K Prefill 拆成 16 个 Chunk 时，后面每个 Chunk 计算 Attention 都要重读前面已算好 Chunk 的历史 KV Cache（会带来少量额外的 KV 读带宽开销）。因此 Chunk 预算不能切得过碎，通常在 `1024–8192` token 之间按业务 TTFT/ITL 目标权衡。
+> 这里按 32K = 32768 个 token 计算。若每轮最多给长输入 1984 个位置，16 轮只完成 31744 个，还需第 17 轮处理 1024 个。后续块还要访问之前的 KV。
 
 ## 3. 第四代：PD 分离（Prefill-Decode Disaggregation）
 
@@ -71,19 +71,21 @@ sys-batching-timeline
 直接把集群在物理上分成两类专用实例池：
 
 - **Prefill 实例池（P 节点）**：只接收新请求、全力吃满算力算完 Prompt，产出初始 KV Cache 后立刻脱手，专注压低 **TTFT**；
-- **Decode 实例池（D 节点）**：只接收已经算好 KV 的请求，大并发平稳推进逐字生成，**永远不受任何突发长 Prompt 的算力冲击**，专注压低 **TPOT** 与提升并发吞吐；
+- **Decode 实例池（D 节点）**接手后续生成。分池减少了直接计算争用，仍可能受共享网络、缓存到达和排队影响。
 - **中间桥梁：高速 KV 传输通道**：P 节点算完后，通过高速 RDMA / NVLink（如 NIXL、Mooncake Transfer Engine、昇腾 HCCS/RoCE KV Transfer）按层流水异步把 KV Cache 推给目标 D 节点的对应物理页。
 
 ### PD 分离的理论生效前提（别盲目上！）
 
-PD 分离不是银弹，它有一条极清晰的**收益不等式**：
+先只看干扰与传输两项。若下面的关系成立，分离更有机会获益。
 
-```text
-T_kv_transfer(S)  ≪  T_prefill_interference
+```math
+T_{\text{kv\_transfer}}(S) \;\ll\; T_{\text{prefill\_interference}}
 ```
 
-- 如果集群互联带宽极高（如 RDMA / NVLink），或者模型 KV 本身极度压缩（如 MLA / FP4 KV，128K 仅 100 MB 级，RDMA 仅需几毫秒），PD 分离能带来巨大的 Goodput 飞跃；
-- 反之，若在普通低速以太网上跑传统未压缩的 70B BF16 GQA（128K 高达 40 GB KV！），光跨网传 KV 就要花几秒钟，反而得不偿失——此时单机/同池 **Chunked Prefill** 才是更务实的选择。
+其中 `T_kv_transfer(S)` 为跨节点传输长度为 `S` 的 KV Cache 所需时间，`T_prefill_interference` 为 Prefill 与 Decode 混跑时造成的干扰拖慢时间。
+
+- 比较相同负载下的关键路径，计入额外排队、布局转换以及未被流水隐藏的传输。
+- 若 P 端直接返回首个 token，交接等待可能出现在首个 ITL。若要等 D 端接收后才返回，TTFT 也会受影响。
 
 ## 4. 进阶调度策略：Prefix 感知路由与抢占恢复
 
@@ -94,12 +96,7 @@ T_kv_transfer(S)  ≪  T_prefill_interference
 
 调度器每一步分配和回收的物理页，背后都由显存管理器精准掌控——下一篇[显存与 KV 管理：PagedAttention、Prefix Cache 与混合状态](/learn/inference/kv-memory-management)将彻底拆开这套“GPU 虚拟内存系统”。
 
-## 参考与修订
-
+## 参考资料
 - [Yu et al., Orca: A Distributed Serving System for Transformer-Based Generative Models (OSDI 2022)](https://www.usenix.org/conference/osdi22/presentation/yu)
 - [Agrawal et al., Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve](https://arxiv.org/abs/2403.02310)
 - [Zhong et al., DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving](https://arxiv.org/abs/2401.09670)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：拆解 Static Batching、Continuous Batching、Chunked Prefill 搭车效应与 PD 分离生效前提，补充 Prefix 感知路由与抢占策略，配四代时间轴对比 SVG（`sys-batching-timeline`） |

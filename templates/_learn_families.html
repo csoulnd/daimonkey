@@ -1,101 +1,122 @@
 {% if kind == 'overview_vendors' %}
 <figure class="learn-math learn-arch-svg" data-fam-arch="vendors" aria-label="2026 五大模型厂商代表型号参数构成与架构全景对照图">
   <figcaption>五大厂商代表型号参数构成与架构全景（按厂商分组：主干 HBM / 外置记忆 / 激活参数）</figcaption>
-  <svg viewBox="0 0 820 510" role="img" aria-label="按智谱 GLM、DeepSeek、阿里 Qwen、腾讯混元、MiniMax 五大厂商分组的参数条形与架构标签图">
-    <!-- 1. 智谱 GLM -->
-    <rect x="10" y="12" width="800" height="86" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
-    <rect x="10" y="12" width="4" height="86" rx="2" fill="var(--hue-blue)"/>
-    <text x="26" y="45" class="fam-vendor" fill="var(--hue-blue)">01 智谱 GLM</text>
-    <text x="26" y="64" class="fam-sub">旗舰稳健 · Flash 混合重设计</text>
-    <text x="26" y="81" class="fam-mono-dim">1M 上下文 · 原生多模态</text>
+  <nav class="mechanism-routes" aria-label="按机制选择阅读路径">
+    <strong>从一个问题开始</strong>
+    <details open>
+      <summary>长上下文里，哪些位置值得读？</summary>
+      <p>先看<a href="/learn/inference/attention-variants">注意力变体</a>，再对照<a href="/learn/inference/glm-5-and-53">GLM 的跨层索引</a>与<a href="/learn/inference/hunyuan-hy4-preview">混元的 L1–L5</a>。两层读同一组位置，为什么输出会变？</p>
+    </details>
+    <details>
+      <summary>历史变长，哪些状态会跟着增长？</summary>
+      <p>在<a href="/learn/inference/qwen-family">Qwen</a>和<a href="/learn/inference/minimax-family">MiniMax</a>里切换线性层与全注意力层，再去<a href="/learn/inference/kv-cache-basics">显存账本</a>区分缓存容量和一次查询的读取量。</p>
+    </details>
+    <details>
+      <summary>模型在查记忆，还是在选专家？</summary>
+      <p>从<a href="/learn/inference/moe">专家路由</a>出发，找出<a href="/learn/inference/deepseek-v41-flash">DeepSeek 的 L14</a>与<a href="/learn/inference/hunyuan-hy4-flash">混元 Flash 的 L11</a>。两处都有 Engram，查表和前馈计算各用什么做输入？</p>
+    </details>
+  </nav>
 
-    <text x="192" y="39" class="fam-model">GLM-5.3</text>
+  <svg viewBox="0 0 820 538" role="img" aria-label="按智谱 GLM、DeepSeek、阿里 Qwen、腾讯混元、MiniMax 五大厂商分组的参数条形与架构标签图">
+    <!-- 1. 智谱 GLM -->
+    <rect x="10" y="12" width="800" height="114" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="12" width="4" height="114" rx="2" fill="var(--hue-blue)"/>
+    <text x="26" y="52" class="fam-vendor" fill="var(--hue-blue)">01 智谱 GLM</text>
+    <text x="26" y="71" class="fam-sub">Loop 深度循环 · Flash 重设计</text>
+    <text x="26" y="88" class="fam-mono-dim">1M 上下文 · 原生多模态</text>
+
+    <text x="192" y="39" class="fam-model">GLM-5.4</text>
     <rect x="304" y="25" width="205" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
     <rect x="304" y="25" width="34" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="519" y="38" class="fam-mono">753B / 40B 激活 · DSA+IndexShare</text>
+    <text x="519" y="38" class="fam-mono">~750B / 40B · 28L×2 Loop · 门控+混合KV</text>
 
-    <text x="192" y="75" class="fam-model">GLM-5.3-Flash</text>
-    <rect x="304" y="61" width="132" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="61" width="22" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="446" y="74" class="fam-mono">320B / 18B 激活 · Linear+Sparse · IndexPool · mHC</text>
+    <text x="192" y="73" class="fam-model">GLM-5.3</text>
+    <rect x="304" y="59" width="205" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="59" width="34" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="519" y="72" class="fam-mono">753B / 40B 激活 · DSA+IndexShare</text>
+
+    <text x="192" y="107" class="fam-model">GLM-5.3-Flash</text>
+    <rect x="304" y="93" width="132" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="93" width="22" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="446" y="106" class="fam-mono">320B / 18B 激活 · Linear+Sparse · IndexPool · mHC</text>
 
     <!-- 2. DeepSeek -->
-    <rect x="10" y="108" width="800" height="114" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
-    <rect x="10" y="108" width="4" height="114" rx="2" fill="var(--hue-orange)"/>
-    <text x="26" y="148" class="fam-vendor" fill="var(--hue-orange)">02 DeepSeek</text>
-    <text x="26" y="167" class="fam-sub">极致系统协同 · 非对称与 FP4 KV</text>
-    <text x="26" y="184" class="fam-mono-dim">1M 上下文 · 196B Engram</text>
+    <rect x="10" y="136" width="800" height="114" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="136" width="4" height="114" rx="2" fill="var(--hue-orange)"/>
+    <text x="26" y="176" class="fam-vendor" fill="var(--hue-orange)">02 DeepSeek</text>
+    <text x="26" y="195" class="fam-sub">极致系统协同 · 非对称与 FP4 KV</text>
+    <text x="26" y="212" class="fam-mono-dim">1M 上下文 · 196B Engram</text>
 
-    <text x="192" y="135" class="fam-model">V4-Pro</text>
-    <rect x="304" y="121" width="260" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="121" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="574" y="134" class="fam-mono">1.6T / 49B · CSA+HCA · mHC</text>
+    <text x="192" y="163" class="fam-model">V4-Pro</text>
+    <rect x="304" y="149" width="260" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="149" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="574" y="162" class="fam-mono">1.6T / 49B · CSA+HCA · mHC</text>
 
-    <text x="192" y="169" class="fam-model">V4-Flash</text>
-    <rect x="304" y="155" width="124" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="155" width="18" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="438" y="168" class="fam-mono">284B / 13B · CSA+HCA · mHC</text>
+    <text x="192" y="197" class="fam-model">V4-Flash</text>
+    <rect x="304" y="183" width="124" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="183" width="18" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="438" y="196" class="fam-mono">284B / 13B · CSA+HCA · mHC</text>
 
-    <text x="192" y="203" class="fam-model">V4.1-Flash</text>
-    <rect x="304" y="189" width="174" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="478" y="189" width="58" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <rect x="304" y="189" width="20" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="546" y="202" class="fam-mono">552B+196B / 8B·16B · CED · FP4 KV</text>
+    <text x="192" y="231" class="fam-model">V4.1-Flash</text>
+    <rect x="304" y="217" width="174" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="478" y="217" width="58" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="217" width="20" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="546" y="230" class="fam-mono">552B+196B / 8B·16B · CED · FP4 KV</text>
 
     <!-- 3. 阿里 Qwen -->
-    <rect x="10" y="232" width="800" height="60" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
-    <rect x="10" y="232" width="4" height="60" rx="2" fill="var(--hue-green)"/>
-    <text x="26" y="258" class="fam-vendor" fill="var(--hue-green)">03 阿里 Qwen</text>
-    <text x="26" y="276" class="fam-sub">极低激活 · 线性稀疏混合先行</text>
+    <rect x="10" y="260" width="800" height="60" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="260" width="4" height="60" rx="2" fill="var(--hue-green)"/>
+    <text x="26" y="286" class="fam-vendor" fill="var(--hue-green)">03 阿里 Qwen</text>
+    <text x="26" y="304" class="fam-sub">极低激活 · 线性稀疏混合先行</text>
 
-    <text x="192" y="266" class="fam-model">Qwen3.8-Next</text>
-    <rect x="304" y="252" width="84" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="388" y="252" width="34" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <rect x="304" y="252" width="13" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="432" y="265" class="fam-mono">125B+51B / 仅 6B 激活 · GDN+QSA · 4 路 GR · 256K</text>
+    <text x="192" y="294" class="fam-model">Qwen3.8-Next</text>
+    <rect x="304" y="280" width="84" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="388" y="280" width="34" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="280" width="13" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="432" y="293" class="fam-mono">125B+51B / 仅 6B 激活 · GDN+QSA · 4 路 GR · 256K</text>
 
     <!-- 4. 腾讯混元 -->
-    <rect x="10" y="302" width="800" height="86" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
-    <rect x="10" y="302" width="4" height="86" rx="2" fill="var(--hue-violet)"/>
-    <text x="26" y="334" class="fam-vendor" fill="var(--hue-violet)">04 腾讯混元</text>
-    <text x="26" y="353" class="fam-sub">分层 Engram · 原生投机草稿器</text>
-    <text x="26" y="370" class="fam-mono-dim">1M 上下文 · 4 路 iHC</text>
+    <rect x="10" y="330" width="800" height="86" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="330" width="4" height="86" rx="2" fill="var(--hue-violet)"/>
+    <text x="26" y="362" class="fam-vendor" fill="var(--hue-violet)">04 腾讯混元</text>
+    <text x="26" y="381" class="fam-sub">分层 Engram · 原生投机草稿器</text>
+    <text x="26" y="398" class="fam-mono-dim">1M 上下文 · 4 路 iHC</text>
 
-    <text x="192" y="329" class="fam-model">HY4-Preview</text>
-    <rect x="304" y="315" width="208" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="315" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="522" y="328" class="fam-mono">770B / 49B · Gated DSA · MTP</text>
+    <text x="192" y="357" class="fam-model">HY4-Preview</text>
+    <rect x="304" y="343" width="208" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="343" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="522" y="356" class="fam-mono">770B / 49B · Gated DSA · MTP</text>
 
-    <text x="192" y="365" class="fam-model">HY4-Flash</text>
-    <rect x="304" y="351" width="92" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="396" y="351" width="40" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <rect x="304" y="351" width="17" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="446" y="364" class="fam-mono">156B+64B / 12B · MLA+SWA · DFly2</text>
+    <text x="192" y="393" class="fam-model">HY4-Flash</text>
+    <rect x="304" y="379" width="92" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="396" y="379" width="40" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="379" width="17" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="446" y="392" class="fam-mono">156B+64B / 12B · MLA+SWA · DFly2</text>
 
     <!-- 5. MiniMax -->
-    <rect x="10" y="398" width="800" height="84" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
-    <rect x="10" y="398" width="4" height="84" rx="2" fill="var(--hue-cyan)"/>
-    <text x="26" y="429" class="fam-vendor" fill="var(--hue-cyan)">05 MiniMax</text>
-    <text x="26" y="448" class="fam-sub">钟摆演进：线性 → 极简 → 稀疏</text>
-    <text x="26" y="465" class="fam-mono-dim">Agent 编码 · 原生多模态</text>
+    <rect x="10" y="426" width="800" height="84" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+    <rect x="10" y="426" width="4" height="84" rx="2" fill="var(--hue-cyan)"/>
+    <text x="26" y="457" class="fam-vendor" fill="var(--hue-cyan)">05 MiniMax</text>
+    <text x="26" y="476" class="fam-sub">钟摆演进：线性 → 极简 → 稀疏</text>
+    <text x="26" y="493" class="fam-mono-dim">Agent 编码 · 原生多模态</text>
 
-    <text x="192" y="425" class="fam-model">M2.5 / M2.7</text>
-    <rect x="304" y="411" width="112" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="411" width="15" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="426" y="424" class="fam-mono">229B / 10B · Full GQA + FP8 · 200K</text>
+    <text x="192" y="453" class="fam-model">M2.5 / M2.7</text>
+    <rect x="304" y="439" width="112" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="439" width="15" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="426" y="452" class="fam-mono">229B / 10B · Full GQA + FP8 · 200K</text>
 
-    <text x="192" y="460" class="fam-model">M3 / M3.1-Flash</text>
-    <rect x="304" y="446" width="154" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="446" width="24" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="468" y="459" class="fam-mono">428B / 22B · 自研 MSA 稀疏 · 1M</text>
+    <text x="192" y="488" class="fam-model">M3 / M3.1-Flash</text>
+    <rect x="304" y="474" width="154" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="474" width="24" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="468" y="487" class="fam-mono">428B / 22B · 自研 MSA 稀疏 · 1M</text>
 
     <!-- 图例 -->
-    <rect x="20" y="494" width="12" height="10" rx="2" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="38" y="503" class="fam-legend">单 Token 激活参数（决定算力与 Decode 读权重）</text>
-    <rect x="330" y="494" width="12" height="10" rx="2" fill="var(--hue-blue)" fill-opacity="0.22" stroke="var(--hue-blue)"/>
-    <text x="348" y="503" class="fam-legend">主干总参（驻留 HBM）</text>
-    <rect x="512" y="494" width="12" height="10" rx="2" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <text x="530" y="503" class="fam-legend">外置 N-gram/Engram（可卸载 DRAM）</text>
+    <rect x="20" y="522" width="12" height="10" rx="2" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="38" y="531" class="fam-legend">单 Token 激活参数（决定算力与 Decode 读权重）</text>
+    <rect x="330" y="522" width="12" height="10" rx="2" fill="var(--hue-blue)" fill-opacity="0.22" stroke="var(--hue-blue)"/>
+    <text x="348" y="531" class="fam-legend">主干总参（驻留 HBM）</text>
+    <rect x="512" y="522" width="12" height="10" rx="2" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <text x="530" y="531" class="fam-legend">外置 N-gram/Engram（可卸载 DRAM）</text>
   </svg>
   <div class="learn-math-caption">注：参数口径整理自 2026 公开技术报告、模型卡与配置预览；各柱宽采用平方根比例尺，以便在同一视野内兼顾 6B 极低激活与 1.6T 超大旗舰。</div>
 </figure>
@@ -121,5 +142,247 @@
     <span class="learn-tensor-badge">交互方式: <code>点击模块 / 单步追踪前向计算流</code></span>
   </div>
   <div class="learn-math-calculation" data-fex-note aria-live="polite">参考 InfraTech 模型架构图风格设计：左栏展示 {{ label }} 整网层堆叠全景，右栏展示单层完整前向计算流与张量维度变化，支持逐节点点击检查。</div>
+</figure>
+{% elif kind == 'ds_v41_macro' %}
+<figure class="learn-math learn-arch-svg" data-fam-macro="ds-v41" aria-label="{{ title }}">
+  <figcaption>{{ title }}</figcaption>
+  <svg viewBox="0 0 860 452" role="img" aria-label="DeepSeek-V4.1-Flash 40 层逐层排布与维度总览静态图：L0-L19 Encoder、L20-L39 Decoder、Engram L1/L14 挂载及 Projected FP4 KV 桥">
+    <defs>
+      <marker id="dsv41m-arr-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--dim)"/></marker>
+      <marker id="dsv41m-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-cyan)"/></marker>
+      <marker id="dsv41m-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--hue-green)"/></marker>
+    </defs>
+
+    <!-- Outer frame -->
+    <rect x="6" y="6" width="848" height="440" rx="10" fill="var(--bg)" stroke="var(--line)"/>
+
+    <!-- Top Spec Bar: Real config.json dimensions -->
+    <rect x="18" y="16" width="824" height="44" rx="7" fill="var(--panel2)" stroke="var(--line-strong)"/>
+    <text x="30" y="34" class="fam-box-t" fill="var(--ink)">核心维度（config.json）</text>
+    <text x="206" y="34" class="fam-mono" fill="var(--hue-blue)">D = 5120 · 4 流 mHC [T,4,5120]</text>
+    <text x="456" y="34" class="fam-mono" fill="var(--hue-cyan)">64 Heads (d_h=512, RoPE=64) · KV_h=1</text>
+    <text x="720" y="34" class="fam-mono" fill="var(--hue-orange)">40L · 1M 窗口</text>
+    <text x="30" y="51" class="fam-mono-dim">低秩与 MoE 尺度：q_lora_rank = 1280  |  o_lora_rank = 1024 (8 groups)  |  moe_d_ff = 2304  |  主干 552B + 196B Engram  |  FP4 KV ~890 B/tok</text>
+
+    <!-- Host DRAM Band (196B Engram) -->
+    <rect x="18" y="68" width="824" height="38" rx="7" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)" stroke-dasharray="5,3"/>
+    <text x="30" y="84" class="fam-box-t" fill="var(--hue-green)">Host DRAM 外置记忆：196B Engram 静态 N-gram 表（0 HBM 权重占用）</text>
+    <text x="30" y="99" class="fam-mono-dim">确定性哈希地址提前 1~2 层经 PCIe DMA 异步预取，定向注入早期指定挂载层（如 L1、L14）</text>
+
+    <!-- DMA Arrows straight down into L1 (x=90) and L14 (x=610) -->
+    <line x1="90" y1="106" x2="90" y2="148" stroke="var(--hue-green)" stroke-width="1.6" stroke-dasharray="3,2" marker-end="url(#dsv41m-arr-green)"/>
+    <text x="98" y="122" class="fam-mono" fill="var(--hue-green)">DMA → L1</text>
+    <line x1="610" y1="106" x2="610" y2="148" stroke="var(--hue-green)" stroke-width="1.6" stroke-dasharray="3,2" marker-end="url(#dsv41m-arr-green)"/>
+    <text x="618" y="122" class="fam-mono" fill="var(--hue-green)">DMA → L14</text>
+
+    <!-- Band 1: 20L Causal Encoder (L0-L19) -->
+    <rect x="18" y="126" width="824" height="84" rx="8" fill="var(--hue-blue)" fill-opacity="0.06" stroke="var(--hue-blue)" stroke-width="1.3"/>
+    <text x="32" y="143" class="fam-box-t" fill="var(--hue-blue)">阶段 1 · 20 层 Causal Encoder（L0–L19 · Prefill 仅激活 8B）</text>
+    <text x="828" y="143" text-anchor="end" class="fam-mono-dim">输入: ViT + Embed [B,L,5120] → 4 流 mHC [B,L,4,5120]</text>
+    <rect x="32" y="152" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="50" y="167" text-anchor="middle" class="fam-mono-dim">L0</text>
+    <text x="50" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <text x="50" y="194" text-anchor="middle" style="font-size:8.5px;font-family:var(--mono);font-weight:700" fill="var(--hue-cyan)">Hash</text>
+    <rect x="72" y="152" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="90" y="167" text-anchor="middle" class="fam-mono-dim">L1</text>
+    <text x="90" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <text x="90" y="194" text-anchor="middle" style="font-size:8.5px;font-family:var(--mono);font-weight:700" fill="var(--hue-green)">Eng</text>
+    <rect x="112" y="152" width="36" height="46" rx="5" fill="var(--hue-violet)" fill-opacity="0.24" stroke="var(--hue-violet)" stroke-width="1.8"/>
+    <text x="130" y="167" text-anchor="middle" class="fam-mono-dim">L2</text>
+    <text x="130" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">Full</text>
+    <rect x="152" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="170" y="167" text-anchor="middle" class="fam-mono-dim">L3</text>
+    <text x="170" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="192" y="152" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="210" y="167" text-anchor="middle" class="fam-mono-dim">L4</text>
+    <text x="210" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="232" y="152" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="250" y="167" text-anchor="middle" class="fam-mono-dim">L5</text>
+    <text x="250" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="272" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="290" y="167" text-anchor="middle" class="fam-mono-dim">L6</text>
+    <text x="290" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="312" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="330" y="167" text-anchor="middle" class="fam-mono-dim">L7</text>
+    <text x="330" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="352" y="152" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="370" y="167" text-anchor="middle" class="fam-mono-dim">L8</text>
+    <text x="370" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="392" y="152" width="36" height="46" rx="5" fill="var(--hue-violet)" fill-opacity="0.24" stroke="var(--hue-violet)" stroke-width="1.8"/>
+    <text x="410" y="167" text-anchor="middle" class="fam-mono-dim">L9</text>
+    <text x="410" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">Full</text>
+    <rect x="432" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="450" y="167" text-anchor="middle" class="fam-mono-dim">L10</text>
+    <text x="450" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="472" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="490" y="167" text-anchor="middle" class="fam-mono-dim">L11</text>
+    <text x="490" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="512" y="152" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="530" y="167" text-anchor="middle" class="fam-mono-dim">L12</text>
+    <text x="530" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="552" y="152" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="570" y="167" text-anchor="middle" class="fam-mono-dim">L13</text>
+    <text x="570" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="592" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="610" y="167" text-anchor="middle" class="fam-mono-dim">L14</text>
+    <text x="610" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <text x="610" y="194" text-anchor="middle" style="font-size:8.5px;font-family:var(--mono);font-weight:700" fill="var(--hue-green)">Eng</text>
+    <rect x="632" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="650" y="167" text-anchor="middle" class="fam-mono-dim">L15</text>
+    <text x="650" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="672" y="152" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="690" y="167" text-anchor="middle" class="fam-mono-dim">L16</text>
+    <text x="690" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="712" y="152" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="730" y="167" text-anchor="middle" class="fam-mono-dim">L17</text>
+    <text x="730" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="752" y="152" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="770" y="167" text-anchor="middle" class="fam-mono-dim">L18</text>
+    <text x="770" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="792" y="152" width="36" height="46" rx="5" fill="var(--hue-green)" fill-opacity="0.24" stroke="var(--hue-green)" stroke-width="1.8"/>
+    <text x="810" y="167" text-anchor="middle" class="fam-mono-dim">L19</text>
+    <text x="810" y="182" text-anchor="middle" class="fam-mono" fill="var(--hue-green)">Proj</text>
+    <text x="810" y="194" text-anchor="middle" style="font-size:8.5px;font-family:var(--mono);font-weight:700" fill="var(--hue-green)">KV桥</text>
+
+    <!-- Bridge between Encoder L19 and Decoder L20 -->
+    <rect x="18" y="218" width="824" height="38" rx="7" fill="var(--hue-cyan)" fill-opacity="0.12" stroke="var(--hue-cyan)" stroke-width="1.4"/>
+    <text x="32" y="234" class="fam-box-t" fill="var(--hue-cyan)">CED 跨塔桥梁：L19 末层隐状态 H_enc [B, L, 5120] 一次联合投影 → 共享 FP4 (E2M1) 全局 KV 池（~890 B/tok）</text>
+    <text x="32" y="249" class="fam-mono-dim">L20–L39 所有 Decoder 全局层共享此投影 KV（无需每层独立算 KV），HBM KV 压至前代 1/4，SSD 缓存压至 1/8</text>
+    <line x1="810" y1="198" x2="810" y2="216" stroke="var(--hue-cyan)" stroke-width="2" marker-end="url(#dsv41m-arr-cyan)"/>
+    <line x1="50" y1="256" x2="50" y2="298" stroke="var(--hue-cyan)" stroke-width="2" marker-end="url(#dsv41m-arr-cyan)"/>
+    <text x="60" y="270" class="fam-mono" fill="var(--hue-cyan)">H_enc + 共享 FP4 KV → L20 Full 建候选池</text>
+
+    <!-- Band 2: 20L Causal Decoder (L20-L39) -->
+    <rect x="18" y="276" width="824" height="84" rx="8" fill="var(--hue-orange)" fill-opacity="0.06" stroke="var(--hue-orange)" stroke-width="1.3"/>
+    <text x="32" y="293" class="fam-box-t" fill="var(--hue-orange)">阶段 2 · 20 层 Causal Decoder（L20–L39 · Decode 激活 16B）</text>
+    <text x="828" y="293" text-anchor="end" class="fam-mono-dim">末端 L39 → RMSNorm + LM Head [B,5120]→[B,V] + DSpark 投机草稿头</text>
+    <rect x="32" y="302" width="36" height="46" rx="5" fill="var(--hue-violet)" fill-opacity="0.24" stroke="var(--hue-violet)" stroke-width="1.8"/>
+    <text x="50" y="317" text-anchor="middle" class="fam-mono-dim">L20</text>
+    <text x="50" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">Full</text>
+    <text x="50" y="344" text-anchor="middle" style="font-size:8.5px;font-family:var(--mono);font-weight:700" fill="var(--hue-violet)">建池</text>
+    <rect x="72" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="90" y="317" text-anchor="middle" class="fam-mono-dim">L21</text>
+    <text x="90" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="112" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="130" y="317" text-anchor="middle" class="fam-mono-dim">L22</text>
+    <text x="130" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="152" y="302" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="170" y="317" text-anchor="middle" class="fam-mono-dim">L23</text>
+    <text x="170" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="192" y="302" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="210" y="317" text-anchor="middle" class="fam-mono-dim">L24</text>
+    <text x="210" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="232" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="250" y="317" text-anchor="middle" class="fam-mono-dim">L25</text>
+    <text x="250" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="272" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="290" y="317" text-anchor="middle" class="fam-mono-dim">L26</text>
+    <text x="290" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="312" y="302" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="330" y="317" text-anchor="middle" class="fam-mono-dim">L27</text>
+    <text x="330" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="352" y="302" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="370" y="317" text-anchor="middle" class="fam-mono-dim">L28</text>
+    <text x="370" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="392" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="410" y="317" text-anchor="middle" class="fam-mono-dim">L29</text>
+    <text x="410" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="432" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="450" y="317" text-anchor="middle" class="fam-mono-dim">L30</text>
+    <text x="450" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="472" y="302" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="490" y="317" text-anchor="middle" class="fam-mono-dim">L31</text>
+    <text x="490" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="512" y="302" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="530" y="317" text-anchor="middle" class="fam-mono-dim">L32</text>
+    <text x="530" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="552" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="570" y="317" text-anchor="middle" class="fam-mono-dim">L33</text>
+    <text x="570" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="592" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="610" y="317" text-anchor="middle" class="fam-mono-dim">L34</text>
+    <text x="610" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="632" y="302" width="36" height="46" rx="5" fill="var(--hue-cyan)" fill-opacity="0.13" stroke="var(--hue-cyan)" stroke-width="1.1"/>
+    <text x="650" y="317" text-anchor="middle" class="fam-mono-dim">L35</text>
+    <text x="650" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-cyan)">SWA</text>
+    <rect x="672" y="302" width="36" height="46" rx="5" fill="var(--hue-orange)" fill-opacity="0.13" stroke="var(--hue-orange)" stroke-width="1.1"/>
+    <text x="690" y="317" text-anchor="middle" class="fam-mono-dim">L36</text>
+    <text x="690" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">Reidx</text>
+    <rect x="712" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="730" y="317" text-anchor="middle" class="fam-mono-dim">L37</text>
+    <text x="730" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="752" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="770" y="317" text-anchor="middle" class="fam-mono-dim">L38</text>
+    <text x="770" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <rect x="792" y="302" width="36" height="46" rx="5" fill="var(--hue-blue)" fill-opacity="0.13" stroke="var(--hue-blue)" stroke-width="1.1"/>
+    <text x="810" y="317" text-anchor="middle" class="fam-mono-dim">L39</text>
+    <text x="810" y="332" text-anchor="middle" class="fam-mono" fill="var(--hue-blue)">Reuse</text>
+    <text x="810" y="344" text-anchor="middle" style="font-size:8.5px;font-family:var(--mono);font-weight:700" fill="var(--hue-blue)">输出</text>
+
+    <!-- Legend & Schedule Note -->
+    <rect x="18" y="370" width="824" height="66" rx="7" fill="var(--panel2)" stroke="var(--line)"/>
+    <rect x="30" y="381" width="12" height="12" rx="2" fill="var(--hue-cyan)" fill-opacity="0.24" stroke="var(--hue-cyan)"/>
+    <text x="48" y="391" class="fam-mono">SWA：局部滑窗 Bounded Replay（不落盘）</text>
+    <rect x="292" y="381" width="12" height="12" rx="2" fill="var(--hue-violet)" fill-opacity="0.28" stroke="var(--hue-violet)"/>
+    <text x="310" y="391" class="fam-mono">Full：建 1M 候选池与主索引</text>
+    <rect x="492" y="381" width="12" height="12" rx="2" fill="var(--hue-orange)" fill-opacity="0.24" stroke="var(--hue-orange)"/>
+    <text x="510" y="391" class="fam-mono">Reidx：候选池内二次精选</text>
+    <rect x="676" y="381" width="12" height="12" rx="2" fill="var(--hue-blue)" fill-opacity="0.24" stroke="var(--hue-blue)"/>
+    <text x="694" y="391" class="fam-mono">Reuse：零重算复用索引</text>
+    <text x="30" y="413" class="fam-mono-dim">排布规律：Encoder 浅层 SWA+Hash 启动并挂载 Engram（L1/L14），周期交替 SWA 与 CSA2 组，L19 末层投影全局 FP4 KV；</text>
+    <text x="30" y="428" class="fam-mono-dim">Decoder 以 L20 Full 锚点建立候选池，后续按「Reindex → Reuse×2 + SWA」成组交替（单层精确模式以官方 layer_types 配置为准）。</text>
+  </svg>
+</figure>
+{% elif kind == 'ds_v41_topo' %}
+<figure class="learn-math learn-tensor learn-fam-topo" data-math-interactive data-fam-arch="deepseek-v41flash" data-fam-model="v41flash" data-fam-topo="ds-v41" aria-label="{{ title }}">
+  <figcaption>{{ title }}</figcaption>
+  <div class="learn-fam-modebar" data-topo-modes>
+    <div class="learn-fam-stepbtns">
+      <button type="button" data-topo-prev>◀ 上一步</button>
+      <button type="button" data-topo-next>下一步 ▶</button>
+      <button type="button" data-topo-reset>回到起点</button>
+    </div>
+    <span class="learn-fam-modepill" data-topo-pill>步骤 1 / 6 · 点击图中任意计算子模块查看公式与张量维度变化</span>
+  </div>
+  <div class="learn-arch-svg">
+    <svg viewBox="0 0 860 520" role="img" aria-label="DeepSeek-V4.1-Flash 单层完整计算流与 4 路 Single-Pass mHC、Engram、CSA2 FP4 MLA、SwiGLU MoE 维度变化交互图" data-topo-svg="1">
+      <rect x="10" y="10" width="840" height="500" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+      <text x="430" y="260" text-anchor="middle" class="fam-vendor" fill="var(--dim)">单层完整计算流加载中…</text>
+    </svg>
+  </div>
+  <div class="learn-topo-drill" data-topo-drill aria-live="polite"></div>
+</figure>
+{% elif kind == 'ds_v41_budget' %}
+<figure class="learn-math learn-tensor learn-fam-budget" data-math-interactive data-fam-budget="ds-v41" aria-label="{{ title }}">
+  <figcaption>{{ title }}</figcaption>
+  <div class="learn-budget-controls" data-budget-controls>
+    <div class="learn-budget-group">
+      <label class="learn-budget-label" for="ds-v41-ctx-slider">上下文长度 <code data-budget-ctx-val>1M (1,024K)</code></label>
+      <input id="ds-v41-ctx-slider" type="range" min="32" max="1024" step="32" value="1024" data-budget-ctx-slider />
+      <div class="learn-budget-presets">
+        <button type="button" data-budget-ctx="32">32K</button>
+        <button type="button" data-budget-ctx="128">128K</button>
+        <button type="button" data-budget-ctx="256">256K</button>
+        <button type="button" data-budget-ctx="512">512K</button>
+        <button type="button" data-budget-ctx="1024" class="is-active">1M</button>
+      </div>
+    </div>
+    <div class="learn-budget-group">
+      <span class="learn-budget-label">并发请求数 <code>Batch B</code></span>
+      <div class="learn-budget-presets" data-budget-batch-btns>
+        <button type="button" data-budget-b="1">B=1</button>
+        <button type="button" data-budget-b="4">B=4</button>
+        <button type="button" data-budget-b="16" class="is-active">B=16</button>
+        <button type="button" data-budget-b="64">B=64</button>
+      </div>
+    </div>
+  </div>
+  <div class="learn-arch-svg">
+    <svg viewBox="0 0 860 332" role="img" aria-label="DeepSeek-V4.1-Flash 在不同上下文长度与并发数下的 KV 显存、非对称激活算力与 HBM/DRAM 驻留对比图" data-budget-svg="1">
+      <rect x="10" y="10" width="840" height="312" rx="10" fill="var(--bg)" stroke="var(--line-strong)"/>
+      <text x="430" y="166" text-anchor="middle" class="fam-vendor" fill="var(--dim)">显存与算力模拟器加载中…</text>
+    </svg>
+  </div>
+  <div class="learn-math-calculation" data-budget-note aria-live="polite">拖动上下文长度与并发滑块，观察 V4.1-Flash 如何以 ~890 B/tok 的投影 FP4 KV 与 8B/16B 非对称激活打破长上下文显存与算力墙。</div>
 </figure>
 {% endif %}

@@ -32,13 +32,23 @@ parts:
       - long-context-structure
   - id: families
     title: 模型家族概览
-    description: 认识代表型号、参数规模与常见结构，连接模型原理与推理过程
+    description: 先看五大厂商全景总览，再按模型族折叠展开精读各代表型号
     chapters:
       - model-families-intro
-      - glm-family
-      - deepseek-family
+      - group: 智谱 GLM
+        chapters:
+          - glm-5-and-53
+          - glm-53-flash
+          - glm-54
+      - group: DeepSeek
+        chapters:
+          - deepseek-v4
+          - deepseek-v41-flash
+      - group: 腾讯混元
+        chapters:
+          - hunyuan-hy4-preview
+          - hunyuan-hy4-flash
       - qwen-family
-      - hunyuan-family
       - minimax-family
   - id: foundations
     title: 推理理论分析

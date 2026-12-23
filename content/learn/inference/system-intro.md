@@ -53,12 +53,6 @@ sys-overview-map
 
 接下来进入第 2 篇[请求的一生与框架骨架：EngineCore、调度与插件扩展](/learn/inference/framework-lifecycle)，先把整个引擎的“骨骼”立起来。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM Blog: vLLM V1 — A Major Upgrade to vLLM's Core Architecture](https://blog.vllm.ai/2025/01/27/v1-engine-release.html)
 - [vLLM Official Documentation](https://docs.vllm.ai/en/latest/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：建立第五卷理论瓶颈到第六卷九大系统优化机制的全景映射与阅读路线，配双主题系统加速地图 SVG（`sys-overview-map`） |
-| 2026-11-23 | v0.2 | 新增 Model Runner V2（MRV2）章节至本卷导读路线，形成 V1 与 V2 直接对照 |

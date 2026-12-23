@@ -38,7 +38,16 @@ op-gemm-quant-svg
 - **NVIDIA GPU（Hopper / Blackwell）**：`HBM` ➔ **TMA（Tensor Memory Accelerator）** 异步硬件搬运 ➔ `Shared Memory` ➔ **Tensor Core（WGMMA）** 做 BF16 / FP8 / NVFP4 矩阵乘加 ➔ **FP32 寄存器累加器** ➔ 片上 **Epilogue** 顺手乘完量化 Scale 与 Bias 后写回 HBM；
 - **华为昇腾 NPU（达芬奇架构）**：`GM（分形 NZ 布局）` ➔ **MTE2** 搬进 `L1` ➔ 再搬入矩阵专用 `L0A / L0B` ➔ **Cube 矩阵单元** 硬件执行 `16×16`（FP16/INT8）块乘加写入 `L0C` ➔ **Fixpipe** 沿途完成反量化缩放后直写回 GM 或无缝送入 **Vector 单元**做后续激活。
 
-> **Prefill vs Decode 的核分化**：Prefill 阶段 `M = B·S` 很大，Tile 随便就能填满所有 SM / AI Core；但在 Decode 阶段 `M = B` 极小（如 `M = 1..16`），如果还按大 `BM=128` 切块，90% 的计算都在算空 Padding！因此推理引擎在 Decode 阶段必须自动切换为 **小 M 专用核**（如 Split-K GEMV 或 Marlin 窄块核），沿规约维 `K` 拆分并行度以榨干全卡 HBM 带宽。
+Prefill 的矩阵行数取决于本轮实际获批的输入量，Decode 则取决于活跃序列和验证方式。小矩阵能否充分利用设备，还受分块、布局与内核选择影响。
+
+### 为什么 QKV 拼接，而输出投影要归约？ {#operator-case}
+
+以 M2.5 的一个 token 为例，隐藏宽度 3072、头维 128。教学设 TP=4，每个 rank 有 12 个 Q 头、2 个 K 头和 2 个 V 头。按数学乘法方向写，忽略填充与偏置。
+
+- 本地 QKV 投影为 `[1,3072] × [3072,2048]`。其中 `2048 = (12 + 2 + 2) × 128`，乘加计 2 FLOP，共 12,582,912 FLOP。
+- Attention 只输出 12 个查询头的结果，宽 `12 × 128 = 1536`。输出投影 `[1,1536] × [1536,3072]` 得到部分和。归约后回到宽 3072。
+
+混批时，输入有多少个位置，投影就有多少行，列宽不变。到了[专家层](/learn/inference/moe-execution-and-grouped-gemm)，各专家收到的行数取决于路由。
 
 ## 2. 三大量化 GEMM 执行范式（双栈源码对照）
 
@@ -71,12 +80,7 @@ op-gemm-quant-svg
 
 拿下线性矩阵乘这座大山后，下一篇我们攻克推理中最复杂的第二座大山——[KV 写入与标准 Attention 后端（FA / FlashInfer / FIA）](/learn/inference/paged-attention-and-kv-ops)。
 
-## 参考与修订
-
+## 参考资料
 - [DeepSeek-AI: DeepGEMM — Clean and Efficient FP8 GEMM Kernels](https://github.com/deepseek-ai/DeepGEMM)
 - [vLLM Quantization Kernels & Marlin Implementation](https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers/quantization)
 - [vllm-ascend Quantization & NZ Layout](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/quantization)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：补充 Tensor Core vs 达芬奇 Cube 分块微架构直觉，双栈对照拆解 W8A8（FP8/DeepGEMM/INT8）、W4A16（Marlin/NZ）与 FP4/W4A8 三大量化 GEMM 范式，配双主题架构图 `op-gemm-quant-svg` |

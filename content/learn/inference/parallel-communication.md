@@ -33,8 +33,20 @@ sys-parallel-tbo
 
 ### 1.1 为什么 Attention 不再盲目开大 TP？
 
-- 对 **MLA（单潜向量 KV）** 或 **`n_kv` 很小的 GQA（如 `n_kv = 4` 或 `8`）**，如果把 TP 开到大于 `n_kv`（或 MLA 下强制 TP 复制潜向量），**每张卡都不得不存一份完全相同的重复 KV Cache**，白白浪费 `TP` 倍 HBM！
-- 改成 **Attention 侧开 DP**：每张卡各自处理**互不重叠的一组独立请求 Batch**，各自的 HBM 里只存属于自己这批请求的 KV Cache——**KV 零冗余、Attention 计算零卡间通信**！
+- GQA 按头切分时，TP 大于 KV 头数可能引入复制。例如 8 个 KV 头分给 16 个 rank，每个 rank 保留一个完整头，集群共 16 份头数据，是逻辑总量的 2 倍。MLA 要按潜向量的实际布局另算。
+- **Attention DP** 把不同请求分给不同副本。若副本内部不再切分 Attention，每条请求可由本地 KV 服务。切换到专家并行仍可能需要重排与通信。
+
+### TP 切分之后，哪些 KV 留在本卡？ {#execution-case}
+
+以 M2.5 为例，62 层、头维 128、BF16。单个位置占 2 × 62 × 8 × 128 × 2 B = 248 KiB。先看 TP=4、PP=1，KV 头均分且不复制。
+
+| 输入刚处理完 | 全模型逻辑量 | 每个 rank |
+|---|---:|---:|
+| 查询头 / KV 头 | 48 / 8 | 12 / 2 |
+| 每个位置的 KV（62 层） | 248 KiB | 62 KiB |
+| 8192 个位置 | 1984 MiB | 496 MiB |
+
+按头切分后，每组仍有 6 个查询头。若输出投影按行切分，得到完整输出还要归约部分和。每卡 KV 减为四分之一，不代表生成延迟也减为四分之一。
 
 ### 1.2 进入 MoE 层时切换为大 EP（宽专家并行）
 
@@ -78,12 +90,7 @@ sys-parallel-tbo
 
 接下来进入[长上下文推理服务：Context Parallel 与稀疏索引调度](/learn/inference/long-context-serving)，看多卡协同如何进一步攻克 128K–1M 超长序列的服务难题。
 
-## 参考与修订
-
+## 参考资料
 - [DeepSeek-AI: DeepEP — Efficient Expert-Parallel Communication Library](https://github.com/deepseek-ai/DeepEP)
 - [DeepSeek-AI: EPLB — Expert Parallelism Load Balancer](https://github.com/deepseek-ai/EPLB)
 - [vLLM Data Parallel & Expert Parallel Deployment Guide](https://docs.vllm.ai/en/latest/serving/data_parallel_deployment/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：拆解 Attention DP + 宽 EP 混合拓扑、EPLB 热点冗余负载均衡及 TBO 双微批/共享专家通算掩盖，配双主题架构图 `sys-parallel-tbo` |

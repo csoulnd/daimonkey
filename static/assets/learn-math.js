@@ -448,6 +448,12 @@
       ]
     };
 
+    var presetContexts = {
+      balanced: "当前上文：「大模型推理引擎负责调度并加速整个推理的运行，核心组件包括 ___」（常规分布：多个合理候选竞争，上文已出现「的」）",
+      sharp: "当前上文：「Attention 机制核心是计算 Query 和 Key ___」（高置信分布：语法强约束下「的」几乎一枝独秀）",
+      flat: "当前上文：「接下来我们重点讨论推理优化中常见 ___」（平缓不确定：多个候选分数接近，高温下易混入长尾噪声词「苹果」）"
+    };
+    var contextBox = figure.querySelector("[data-prob-context]");
     var presetBtns = figure.querySelectorAll("[data-prob-preset]");
     var tempBtns = figure.querySelectorAll("[data-prob-temp]");
     var topkBtns = figure.querySelectorAll("[data-prob-topk]");
@@ -464,6 +470,9 @@
     var state = { preset: "balanced", temp: 1.0, topk: 0, topp: 1.0, minp: 0, rep: false };
 
     function render() {
+      if (contextBox && presetContexts[state.preset]) {
+        contextBox.textContent = presetContexts[state.preset];
+      }
       presetBtns.forEach(function (b) { b.classList.toggle("is-active", b.getAttribute("data-prob-preset") === state.preset); });
       tempBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-prob-temp")) === state.temp); });
       topkBtns.forEach(function (b) { b.classList.toggle("is-active", Number(b.getAttribute("data-prob-topk")) === state.topk); });
@@ -474,11 +483,19 @@
         repBtn.setAttribute("aria-pressed", state.rep ? "true" : "false");
       }
 
+      // 0. 计算原始 Softmax 基准分布（τ=1.0、无惩罚、无截断），便于任意调参时对照
+      var rawBase = presets[state.preset];
+      var rawMax = rawBase.reduce(function (acc, it) { return Math.max(acc, it.z); }, -Infinity);
+      var rawExps = rawBase.map(function (it) { return Math.exp(it.z - rawMax); });
+      var rawSum = rawExps.reduce(function (a, b) { return a + b; }, 0);
+      var rawProbs = rawExps.map(function (e) { return e / rawSum; });
+      var isModified = (state.temp !== 1.0) || (state.topk > 0) || (state.topp < 1.0) || (state.minp > 0) || state.rep;
+
       // 1. 重复惩罚（在 logits 阶段施加于 "的"）
-      var items = presets[state.preset].map(function (it, idx) {
+      var items = rawBase.map(function (it, idx) {
         var penalized = state.rep && idx === 0;
         var zAdj = penalized ? (it.z > 0 ? it.z / 1.5 : it.z * 1.5) : it.z;
-        return { tok: it.tok, z: zAdj, penalized: penalized };
+        return { tok: it.tok, z: zAdj, rawZ: it.z, rawP: rawProbs[idx], penalized: penalized };
       });
       items.sort(function (a, b) { return b.z - a.z; });
 
@@ -546,13 +563,22 @@
         row.appendChild(tokSpan);
 
         var track = el("span", "learn-prob-track");
+        if (isModified) {
+          var rawBar = el("span", "learn-prob-raw");
+          rawBar.style.width = (it.rawP * 100).toFixed(1) + "%";
+          rawBar.title = "原始 Softmax (τ=1.0): " + (it.rawP * 100).toFixed(1) + "%";
+          track.appendChild(rawBar);
+        }
         var fillCls = "learn-prob-fill " + (!kept[idx] ? "is-unused-fill" : (it.penalized ? "is-part-b" : "is-part-a"));
         var fill = el("span", fillCls);
         fill.style.width = (finalProbs[idx] * 100).toFixed(1) + "%";
         track.appendChild(fill);
         row.appendChild(track);
 
-        row.appendChild(el("span", "learn-prob-val", (finalProbs[idx] * 100).toFixed(1) + "%"));
+        var valText = isModified
+          ? ("原" + (it.rawP * 100).toFixed(1) + "% → " + (finalProbs[idx] * 100).toFixed(1) + "%")
+          : ((finalProbs[idx] * 100).toFixed(1) + "%");
+        row.appendChild(el("span", "learn-prob-val", valText));
         row.appendChild(el("span", "learn-prob-tag", reasons[idx]));
         barsBox.appendChild(row);
       });
@@ -634,7 +660,8 @@
       fp8e4m3: { w: "8 bit (1 B)", layout: "1S + 4E + 3M", max: "448", role: "前向推理权重/激活/KV", cells: [["S", 1, "is-part-d"], ["E", 4, "is-part-a"], ["M", 3, "is-part-b"]], note: "FP8 E4M3 把更多比特留给尾数，相对精度优于 E5M2，搭配外置 per-tensor/per-group scale 是当前 FP8 推理主力。" },
       fp8e5m2: { w: "8 bit (1 B)", layout: "1S + 5E + 2M", max: "57344", role: "大动态范围张量 / 梯度", cells: [["S", 1, "is-part-d"], ["E", 5, "is-part-a"], ["M", 2, "is-part-b"]], note: "FP8 E5M2 指数位与 FP16 相同、动态范围很大，但尾数仅 2 位，相邻可表示数步长较粗。" },
       int8: { w: "8 bit (1 B)", layout: "8 bit 定点整数", max: "[-128, 127]", role: "W8A8 / KV8 线性量化", cells: [["I", 8, "is-part-c"]], note: "INT8 没有指数位，256 个刻度等距分布；必须配合外置浮点 scale 才能表示小数或大数。" },
-      int4: { w: "4 bit (0.5 B)", layout: "4 bit 定点整数", max: "仅 16 个刻度", role: "W4A16 / W4A8 极致权重压缩", cells: [["I", 4, "is-part-c"]], note: "INT4 只有 16 个离散值（2 个数打包进 1 字节），几乎必须采用 Per-Group（如每 128 元素一组 scale）才能保住精度。" }
+      int4: { w: "4 bit (0.5 B)", layout: "4 bit 定点整数", max: "仅 16 个刻度", role: "W4A16 / W4A8 极致权重压缩", cells: [["I", 4, "is-part-c"]], note: "INT4 只有 16 个离散值（2 个数打包进 1 字节），几乎必须采用 Per-Group（如每 128 元素一组 scale）才能保住精度。" },
+      mxfp4: { w: "4.25 bit/元素 (4+8/32)", layout: "单元素 1S+2E+1M (E2M1) + 块共享 8E (E8M0)", max: "单元素 ±6.0 · 乘 2^(±127)", role: "新一代硬件低比特权重/激活/KV", cells: [["S", 1, "is-part-d"], ["E", 2, "is-part-a"], ["M", 1, "is-part-b", "单元素 FP4 (E2M1)"], ["E", 8, "is-part-a", "+ 每32元素共享 8-bit 块指数 (E8M0)"]], note: "MXFP4 把每个元素压缩到 4 bit（仅 16 个浮点值 ±{0, 0.5, 1, 1.5, 2, 3, 4, 6}），再由每 32 个相邻元素共享 1 个 8-bit 纯指数 E8M0（2 的幂次缩放），平均仅占 4.25 bit/元素，兼顾 FP32 级动态范围与硬件原生 FP4 乘加加速。" }
     };
     var tabs = figure.querySelectorAll("[data-bit-fmt]");
     var strip = figure.querySelector("[data-bit-strip]");
@@ -2159,9 +2186,9 @@
           macroSub: "DSA + IndexShare 跨层索引复用",
           stack: [
             ["输入 Embedding", "原生 1M 上下文扩展", "blue"],
-            ["浅层 Dense 热身", "稳定超长序列特征分布", "orange"],
-            ["MoE + DSA (Reindex 层)", "轻量索引器建 Top-K 索引表", "cyan"],
-            ["MoE + DSA (IndexShare 层)", "直接复用前层索引 · 零重算!", "green"],
+            ["L0–L2 · Dense 热身", "稳定超长序列特征分布", "orange"],
+            ["MoE · 重建索引（如 L6）", "轻量索引器建 Top-K 索引表", "cyan"],
+            ["MoE · 复用索引（如 L7）", "复用位置表 · 本层仍算注意力", "green"],
             ["LM Head + 编码/Agent 优化", "slime 异步 RL 后训练", "violet"]
           ],
           specs: ["总参: ~753B（旗舰集群）", "激活: ~40B / token", "核心: DSA + IndexShare"],
@@ -2189,9 +2216,9 @@
           macroSub: "Linear+Sparse · IndexPool · mHC",
           stack: [
             ["原生多模态输入", "文本 · 图像 · 视频统一交错", "violet"],
-            ["局部层 · Linear Attention", "定长递归状态 · 零 KV 膨胀", "green"],
-            ["全局层 · Sparse + IndexPool", "池化压缩索引缓存 · KV ↓4.44×", "blue"],
-            ["4 路 mHC + 18B 轻 MoE", "流形约束超连接 · 激活减半", "orange"],
+            ["34 层 · 线性注意力", "定长递归状态 · 零 KV 膨胀", "green"],
+            ["11 层 · DSA + IndexPool", "每 4 个索引键合成 1 个", "blue"],
+            ["4 路 mHC + 前馈层", "L0–L2 稠密 · L3 起 MoE", "orange"],
             ["LM Head（128K 长输出）", "FlashX 冲 200+ tok/s", "cyan"]
           ],
           specs: ["总参: 320B（较旗舰减半）", "激活: 仅 18B / token", "收益: 算力↓3.01× · KV↓4.44×"],
@@ -2212,6 +2239,41 @@
             { t: "⑥ 多流汇合 ➔ 128K 长输出解码", s: "支持超长思考链与多模态 Agent", shape: "[B, D] ➔ [B, V]", hw: "Piecewise Graph + 投机加速", spec: "高吞吐高并发线上主力",
               note: "把 1M 输入、128K 输出、原生多模态与极低 KV 体积集于一身，是智谱高性价比线上 API 的核心底座。" }
           ]
+        },
+        glm54: {
+          tab: "④ GLM-5.4 (~750B/40B · Loop 旗舰)",
+          macroTitle: "GLM-5.4 · Loop 旗舰",
+          macroSub: "28 层×2 循环 · 门控 · 混合 KV",
+          flowTitle: "28 层 × 2 次循环前向计算流（点击节点追踪）",
+          stack: [
+            ["原生多模态输入", "图文 · 视频 · 4K 视觉交错", "violet"],
+            ["前段层 · 进入循环前", "特征提取与全局基底建立", "blue"],
+            ["28 层 Loop 块 · Pass 1", "保守门控 · 建 DSA 索引与 KV", "cyan"],
+            ["28 层 Loop 块 · Pass 2", "复用权重/索引/KV + 局部滑窗", "orange"],
+            ["后段层 + LM Head (128K)", "隐空间深度推理 · 广义编码", "green"]
+          ],
+          specs: ["总参: ~750B (28L×2 共享)", "循环块执行 56 层次", "核心: Loop · 门控 · 混合 KV"],
+          streams: 1, streamLabel: "Loop 门控渐进残差流",
+          mergeSteps: [2, 4, 5],
+          steps: [
+            { t: "① 原生多模态与 1M 广义编码", s: "文本/4K 图像/视频统一映射进主干", shape: "图文输入 → 隐状态 h₀", hw: "ViT 视觉编码 + Gather", spec: "1M 上下文 / 128K 输出",
+              note: "GLM-5.4 将原生高分辨率视觉（最高 4096×4096）、视频与代码统一进同一旗舰基座，支撑 UI 转代码、3D 着色器与机械 CAD 等广义编码（Generalized Coding）任务。" },
+            { t: "② Loop Pass 1：DSA 与稀疏 KV", s: "28 层首轮前向，建索引与全局稀疏 KV", shape: "28L Pass 1 ➔ 稀疏索引+KV", hw: "Lightning Indexer + MLA", spec: "首轮建索引供次轮共享",
+              side: ["Pass 1 索引+KV", "首轮落盘供 Pass 2 共享", "cyan"],
+              note: "中间 28 层进入第 1 轮循环（Pass 1）：运行 MLA 与 DSA Lightning Indexer 选出全局 Top-K 稀疏块并生成首轮稀疏 KV 状态，同时将稀疏索引与压缩 KV 缓存下来供第 2 轮直接复用。" },
+            { t: "③ Pass 1 逐 Token 保守门控", s: "Per-Token Gate 小步长写回防漂移", shape: "h₁ = h₀ + g₁(x) ⊙ Δh₁", hw: "融合 Gate + AddRMSNorm", spec: "自适应门控防范数爆炸",
+              side: ["Per-Token Gate g₁", "保守步长 · 难词自适应", "green"],
+              note: "多层权重循环最怕激活范数爆炸或分布漂移。GLM-5.4 为每次循环配备独立的逐 Token 门控（Per-Token Gate）：Pass 1 采用较保守的小门控值建立全局上下文，仅对高复杂度 Token 自适应加大首轮更新步长。" },
+            { t: "④ Loop Pass 2：权重与索引复用", s: "同组 28 层二次执行，零重算复用索引", shape: "复用 W_loop(28L) + P1 Index", hw: "零增权重 HBM · 省二次索引", spec: "28 层 × 2 次循环共享",
+              side: ["跨循环 Index 复用", "直接复用 P1 选词零重算", "violet"],
+              note: "隐状态回流进同一组 28 层物理权重执行第 2 轮循环（Pass 2）。为避免 1M 长度下二次检索成为算力瓶颈，Pass 2 直接复用 Pass 1 生成的稀疏注意力索引（Sparse Index Reuse），省去整轮重算开销。" },
+            { t: "⑤ Hybrid KV 滑窗 + 放开门控", s: "复用 P1 全局稀疏 KV + P2 局部滑窗", shape: "KV_global(P1) ∪ KV_win(P2)", hw: "仅增 1 个局部滑窗 KV 显存", spec: "双流重叠注意力 + 宽门控 g₂",
+              side: ["Hybrid KV 双流池", "P1 全局 + P2 滑窗重叠", "orange"],
+              note: "若为 Pass 2 重建全量 KV，1M 上下文显存会直接翻倍。GLM-5.4 让 Pass 2 直接复用 Pass 1 的全局稀疏 KV，仅在局部滑动窗口内维护 Pass 2 独立的新 KV（双流可在同位置重叠），再以放开的门控 g₂ 深度精炼特征！" },
+            { t: "⑥ 旗舰 MoE ➔ 128K 深度推理", s: "循环结束后进入后段层与输出头", shape: "最终隐状态 → 词表分数", hw: "循环块增加一次前向计算", spec: "需控 Marathon 长考预算",
+              side: ["隐空间深度循环", "需控 Marathon 长考预算", "blue"],
+              note: "通过在隐空间内完成循环递进推理，GLM-5.4 无需将物理参数扩至 2T–3T 即可在复杂逻辑与长程编码上达到相近上限；工程部署时需注意 28 层双次执行带来的单步算力增长，并通过 Effort Level 控制马拉松式长考（Marathon Thinking）。" }
+          ]
         }
       }
     },
@@ -2225,8 +2287,8 @@
           macroSub: "Hybrid (CSA+HCA) · MoE · mHC",
           stack: [
             ["输入 Embedding", "32T+ 语料预训练 · 1M 窗口", "blue"],
-            ["浅层 Dense 热身", "稳住 1.6T 超大主干特征", "orange"],
-            ["Hybrid CSA + HCA 层", "压缩稀疏 + 层次注意力混排", "cyan"],
+            ["L0–L1 · HCA + 滑窗", "L0–L2 使用哈希路由 MoE", "orange"],
+            ["Hybrid CSA + HCA 层", "L2 起压缩稀疏与重压缩交替", "cyan"],
             ["超大细粒度 MoE + mHC", "1.6T 总参 / 49B 激活", "violet"],
             ["LM Head + 原生 MTP", "高难推理 / SWE-bench 旗舰", "green"]
           ],
@@ -2256,7 +2318,7 @@
           macroSub: "284B 总参 / 仅 13B 激活 · 1M",
           stack: [
             ["输入 Embedding", "原生 1M 上下文", "blue"],
-            ["浅层 Dense 热身", "紧凑高能效骨架", "orange"],
+            ["L0–L1 · 仅滑窗", "L0–L2 使用哈希路由 MoE", "orange"],
             ["Hybrid CSA + HCA 层", "高性价比 1M 稀疏注意力", "cyan"],
             ["284B MoE + mHC", "仅 13B 激活 · 单机 8 卡直跑", "green"],
             ["LM Head + 投机加速", "高并发通用 API 主力", "violet"]
@@ -2349,7 +2411,7 @@
         },
         qwen38: {
           tab: "② Qwen3.8-Flash-Next (125B+51B · 仅 6B 激活)",
-          macroTitle: "Qwen3.8-Next · Qwen4 预览",
+          macroTitle: "Qwen3.8-Flash-Next · 预览",
           macroSub: "GDN + QSA · 4 路 GR · 仅 6B 激活",
           stack: [
             ["原生多模态输入", "256K 窗口 · 图文统一", "blue"],
@@ -2454,7 +2516,7 @@
       models: {
         m1: {
           tab: "① M1 / 01 (456B/45.9B · Lightning 混合)",
-          macroTitle: "MiniMax-01 / M1 · 线性探路者",
+          macroTitle: "MiniMax-M1-80k · 混合注意力",
           macroSub: "Lightning Linear + Softmax · 1M",
           stack: [
             ["输入 Embedding", "率先验证 1M 窗口", "blue"],
@@ -2483,7 +2545,7 @@
         },
         m25: {
           tab: "② M2.5 / M2.7 (229B/10B · 极简 GQA)",
-          macroTitle: "MiniMax-M2.5 / M2.7 · 极简标杆",
+          macroTitle: "MiniMax-M2.5 · GQA",
           macroSub: "全层 Full GQA + FP8 · 仅 10B 激活",
           stack: [
             ["输入 Embedding", "192K–200K Agent 甜蜜区", "blue"],
@@ -2519,7 +2581,7 @@
             ["~600M 原生视觉编码器", "图文视频统一交错输入", "violet"],
             ["自研 MSA 稀疏注意力", "破 1M 窗口 · 较 M2 快 9–15×!", "cyan"],
             ["128 专家 Top-4 MoE", "428B 总参 / 22–23B 激活", "orange"],
-            ["M3.1-Flash 高并发路由", "兼顾旗舰精度与低成本 API", "green"],
+            ["M3 共享专家", "兼顾旗舰精度与低成本 API", "green"],
             ["LM Head 输出", "Computer-Use 与 1M Agent", "blue"]
           ],
           specs: ["总参: 428B (+600M 视觉)", "激活: ~22–23B（128 选 4）", "核心: 自研 MSA 稀疏 · 1M"],
@@ -2608,9 +2670,506 @@
     }
     if (stepBar) stepBar.hidden = false;
 
+    // GLM-5 / 5.3: zero-based layer numbers from zai-org config.json.
+    // 5.3 indexer_types begins full, full, full, shared x3, full, ...
+    var sharedModel = curModel === "glm53";
+    var layered = sharedModel || curModel === "glm5";
+    var layer = 3;
+    var chart = svg.parentNode;
+    var jump = el("div", "fam-jump");
+    var bridge = el("div", "fam-bridge");
+    var reference = el("a", "");
+    bridge.appendChild(reference);
+    if (layered) {
+      var picker = el("div", "fam-picker");
+      var label = el("strong", "");
+      var slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = 0;
+      slider.max = 77;
+      slider.setAttribute("aria-label", "选择解码层，编号从 0 开始");
+      slider.oninput = function () { chooseLayer(Number(slider.value)); };
+      picker.append(label, slider);
+      [2, 3, 6, 77].forEach(function (n) {
+        var btn = el("button", "", "L" + n);
+        btn.type = "button";
+        btn.onclick = function () { chooseLayer(n); };
+        picker.appendChild(btn);
+      });
+      figure.insertBefore(picker, stepBar);
+      var config = el("a", "", "官方层配置 ↗");
+      config.href = "https://huggingface.co/zai-org/GLM-5" + (sharedModel ? ".3" : "") + "/blob/main/config.json";
+      bridge.appendChild(config);
+    }
+    function chooseLayer(n) {
+      layer = n;
+      if (curStep === 0 || curStep === 5) curStep = 2;
+      render();
+    }
+    function layerView(base) {
+      var source = sharedModel && layer >= 3 ? layer - (layer - 2) % 4 : layer;
+      var reuse = source !== layer;
+      var dense = layer < 3;
+      var steps = base.steps.map(function (s) { return Object.assign({}, s); });
+      var name = "L" + layer + " · " + (dense ? "Dense" : "MoE");
+      label.textContent = name + (reuse ? " · 复用 L" + source : " · 本层选取");
+      slider.value = layer;
+      slider.setAttribute("aria-valuetext", label.textContent);
+      picker.querySelectorAll("button").forEach(function (b) {
+        b.setAttribute("aria-pressed", b.textContent === "L" + layer);
+      });
+      Object.assign(steps[0], {shape:"[T] → [T, 6144]",
+        note:"每个输入位置查表得到 6144 维向量。下方以 T 表示本次处理的位置数，L0 是第一层。"});
+      Object.assign(steps[1], {shape:"[T, 6144] → c_KV [T, 512] + k_R [T, 64]",
+        spec:"KV 低秩维 512 · RoPE 维 64"});
+      Object.assign(steps[2], {
+        t: reuse ? "③ DSA · 复用 L" + source + " 的索引" : "③ DSA · L" + layer + " 计算索引",
+        s:"按位置读取本层 KV，计算本层注意力",
+        side:[reuse ? "IndexShare" : "Lightning Indexer", reuse ? "L" + source + " → L" + layer : "本层选 Top-K", "cyan"],
+        shape:"索引 [T, K] → 按索引取 KV → 注意力",
+        spec:"K ≤ 2048 · 每个查询的位置数", hw:reuse ? "跳过索引筛选，仍需读 KV" : "索引打分与 Top-K 筛选",
+        note:(reuse ? "L" + source + " 已选好要读的位置。L" + layer + " 沿用这份位置表，仍用自己的 Q 和 KV 重新计算注意力。" :
+          "索引器为每个查询筛出相关位置，注意力只在选中的位置上计算。") +
+          (sharedModel ? " 对照 L2 → L3 → L6，观察索引何时更新。" : " 下一张图会展示如何跨层复用位置表。")
+      });
+      Object.assign(steps[3], {shape:"输出投影 → [T, 6144] + 残差 → [T, 6144]",
+        note:"输出投影把多头结果映回残差宽度。相加并归一化后，进入" + (dense ? "稠密 FFN。" : "专家路由。")});
+      if (dense) steps[4] = {t:"⑤ Dense FFN", s:"所有位置经过同一组前馈权重",
+        shape:"[T, 6144] → [T, 12288] → [T, 6144]", hw:"稠密矩阵乘", spec:"L0–L2 · 无路由",
+        note:"切到 L3 比较前馈层。中间计算变了，输出依然是 6144 维，可以和残差相加。"};
+      else Object.assign(steps[4], {t:"⑤ MoE · 256 选 8 + 1 共享",s:"按权重汇合专家输出，再加共享分支",
+        shape:"每个位置 6144 → 各专家中间维 2048 → 汇合为 6144",spec:"路由 8 / 256 · 共享 1",
+        note:"注意力选择要读的历史位置，路由器选择执行计算的专家。切回 L2，可以看到相同输出宽度下的稠密路径。"});
+      Object.assign(steps[5], {shape:"每个预测位置 [6144] → [154880]",
+        s:"全部 78 层完成后映射到词表",
+        note:"L0 至 L77 依次更新残差。只有走完整个主干，才经最终归一化和 LM Head 得到词表分数。"});
+      steps[1].shortShape = "KV 512 + RoPE 64";
+      steps[3].shortShape = "[T, 6144] + 残差";
+      steps[4].shortShape = "6144 → 12288 → 6144";
+      steps[5].shortShape = "6144 → 154880";
+      return Object.assign({}, base, {steps:steps, flowTitle:name + " · 单层与整网出入口",
+        currentBlock:curStep === 0 ? 0 : curStep === 5 ? base.stack.length-1 : dense ? 1 : reuse ? 3 : 2});
+    }
+    fam.models[curModel].steps.forEach(function (_, i) {
+      var btn = el("button", "");
+      btn.type = "button";
+      btn.onclick = function () { curStep = i; render(); };
+      jump.appendChild(btn);
+    });
+    var toggle = el("button", "fam-expand", "查看整网原图");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.onclick = function () {
+      var open = chart.classList.toggle("fam-open");
+      toggle.textContent = open ? "收起整网原图" : "查看整网原图";
+      toggle.setAttribute("aria-expanded", open);
+    };
+    figure.insertBefore(jump, chart);
+    figure.insertBefore(toggle, chart);
+    figure.appendChild(bridge);
+    // Keep experiments local to each pinned figure. Never mutate the shared model.
+    var flash = curModel === "glm53f";
+    var loop = curModel === "glm54";
+    var prelude = false;
+    var poolPick = 0, kvPick = 7;
+    var flashLayer = 3, tokens = 8, pass = 1, gates = [0.25, 0.75];
+    if (flash || loop) {
+      var lab = el("section", "glm-lab");
+      var controls = el("div", "glm-controls");
+      var title = el("strong", "");
+      var track = el("div", "glm-track");
+      var output = el("div", "glm-readout");
+      output.setAttribute("aria-live", "polite");
+      var detail = el("div", "glm-detail");
+      detail.setAttribute("aria-live","polite");
+      lab.append(title, controls, track, detail, output);
+      figure.insertBefore(lab, stepBar);
+      var sourceLink = el("a", "", flash ? "官方层配置 ↗" : "官方循环结构 ↗");
+      sourceLink.href = flash ? "https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json" : "https://docs.z.ai/guides/llm/glm-5.4";
+      var prior = el("a", "", flash ? "对照 · GLM-5.3 索引复用" : "对照 · Flash 索引池化");
+      prior.href = "/learn/inference/" + (flash ? "glm-5-and-53" : "glm-53-flash");
+      bridge.append(prior, sourceLink);
+      if (flash) {
+        var implementation = el("a", "", "KPool 实现 ↗");
+        implementation.href = "https://www.amd.com/en/developer/resources/technical-articles/2026/tokenspeed-sets-the-state-of-the-art-for-glm-5-3-flash.html";
+        bridge.appendChild(implementation);
+      }
+      var sliderLab = document.createElement("input");
+      sliderLab.type = "range";
+      sliderLab.min = 0;
+      sliderLab.max = flash ? 44 : 100;
+      sliderLab.step = flash ? 1 : 5;
+      sliderLab.setAttribute("aria-label", flash ? "选择文本层，编号从 0 开始" : "当前轮的示例门值，百分比");
+      var presets = flash ? [2,3,4,43,44] : [1,2];
+      presets.forEach(function (n) {
+        var button = el("button", "", flash ? "L" + n : "Pass " + n);
+        button.type = "button";
+        button.onclick = function () {
+          if (flash) { flashLayer = n; curStep = 2; }
+          else curStep = n === 1 ? 1 : 3;
+          render();
+        };
+        controls.appendChild(button);
+      });
+      controls.appendChild(sliderLab);
+      sliderLab.oninput = function () {
+        if (flash) { flashLayer = Number(sliderLab.value); curStep = 2; }
+        else { gates[pass-1] = Number(sliderLab.value)/100; curStep = pass * 2; }
+        render();
+      };
+      if (flash) {
+        var lengthBtn = el("button", "");
+        lengthBtn.type = "button";
+        lengthBtn.onclick = function () { tokens = tokens === 8 ? 16 : 8; poolPick = 0; curStep = 2; render(); };
+        controls.appendChild(lengthBtn);
+      }
+    }
+    function drawTrack(labelText, cells, tone, select) {
+      var row = el("div", "glm-row");
+      row.appendChild(el("span", "", labelText));
+      var strip = el("div", "glm-strip");
+      cells.forEach(function (cell,i) {
+        var item = el(cell && select ? "button" : "span", cell ? tone : "", cell || "·");
+        if (cell && select) {
+          item.type = "button";
+          item.setAttribute("aria-label", labelText + " " + cell);
+          item.dataset.pick = i;
+          item.onclick = function () { select(i); };
+        }
+        strip.appendChild(item);
+      });
+      row.appendChild(strip);
+      track.appendChild(row);
+    }
+    function experiment(model) {
+      var steps = model.steps.map(function (item) { return Object.assign({}, item); });
+      var block, heading;
+      track.replaceChildren();
+      detail.textContent = "";
+      function mark(i) {
+        track.querySelectorAll("button").forEach(function (item) {
+          item.setAttribute("aria-pressed", Number(item.dataset.pick) === i);
+        });
+      }
+      if (flash) {
+        // text_config.layer_types: 11 groups of [KDA, KDA, KDA, DSA], then KDA.
+        var sparse = flashLayer % 4 === 3;
+        var denseFFN = flashLayer < 3;
+        heading = "L" + flashLayer + " · " + (sparse ? "DSA + IndexPool" : "线性注意力") + " · " + (denseFFN ? "Dense" : "MoE");
+        title.textContent = heading + "　/　45 层，从 L0 起";
+        sliderLab.value = flashLayer;
+        sliderLab.setAttribute("aria-valuetext", heading);
+        lengthBtn.textContent = tokens === 8 ? "增至 16 个位置" : "减至 8 个位置";
+        var keys = Array.from({length:tokens/4}, function (_,i) { return (4*i+1) + "–" + (4*i+4); });
+        drawTrack("位置分组", keys, "glm-history");
+        if (sparse) {
+          drawTrack("池化索引键", keys.map(function (_,i) {return "K" + (i+1);}), "glm-fresh", chooseKey);
+          function chooseKey(i) {
+            poolPick = i;
+            mark(i);
+            detail.textContent = "点选候选键 · K" + (i+1) + " → 展开位置 " + keys[i] + " → 读取这 4 个位置的主 KV";
+          }
+          chooseKey(poolPick);
+          output.textContent = tokens + " 个索引键 → " + keys.length + " 个池化键。每 4 个键加权合成 1 个，原始注意力 KV 仍按位置保留。仅示意完整分组，不模拟尾组和 Top-K。";
+        } else {
+          drawTrack("递归状态", ["S₀ → S" + (tokens===8 ? "₈" : "₁₆") + " · 大小固定"], "glm-fresh");
+          output.textContent = "依次读入 " + tokens + " 个位置，每次更新同一份定长状态。切到 L3 看同一段输入如何建立索引。";
+        }
+        Object.assign(steps[1], {s:sparse ? "生成查询、KV 和索引键" : "准备线性注意力的门控与投影"});
+        steps[2] = sparse ? {
+          t:"③ DSA · IndexPool", s:"先池化索引键，再筛选相关位置", shape:tokens+" 个索引键 → "+keys.length+" 个池化键",
+          hw:"按索引读取历史 KV", spec:"index_kpool = 4", side:["IndexPool","每 4 个索引键合成 1 个","cyan"],
+          note:"GLM-5.3 在层之间复用位置表。这里沿序列压缩索引键，节约的是索引器的缓存与检索开销。"
+        } : {
+          t:"③ 线性注意力 · KDA", s:"读旧状态，合入当前位置，再写回", shape:"S(t−1) → S(t)", hw:"定长状态读写",
+          spec:"34 个线性层 · 11 个稀疏层", side:["递归状态","长度增加，状态形状不变","green"],
+          note:"推理引擎复用前缀时，还要恢复该位置对应的递归状态。仅保存稀疏层的 KV 无法继续这个计算。"
+        };
+        if (denseFFN) steps[4] = {t:"⑤ Dense FFN", s:"所有位置走同一组前馈权重",shape:"4096 → 12288 → 4096",hw:"稠密矩阵乘",spec:"L0–L2",note:"切到 L4，注意力仍是线性的，前馈层却已切换为 MoE。"};
+        else Object.assign(steps[4], {shape:"[T, 4096] → [T, 4096]",s:"路由、专家计算与加权合并",note:"对照 L3 和 L4，两层的注意力不同，前馈部分都使用专家路由。"});
+        block = [0, sparse?2:1, sparse?2:1,3,3,4][curStep];
+      } else {
+        pass = curStep < 3 ? 1 : 2;
+        var second = pass === 2;
+        heading = "Pass " + pass + " · W · 28 层共享权重";
+        title.textContent = heading + "　/　示例门值 " + gates[pass-1].toFixed(2);
+        sliderLab.value = Math.round(100*gates[pass-1]);
+        sliderLab.setAttribute("aria-valuetext","Pass " + pass + " · " + gates[pass-1].toFixed(2));
+        function chooseKV(i) {
+          kvPick = i+1;
+          mark(i);
+          var globalKV = [1,3,7].includes(kvPick);
+          var localKV = second && kvPick >= 6;
+          detail.textContent = "点选位置 · " + kvPick + " → " + (globalKV ? "首轮 KV₁" : "") + (globalKV && localKV ? " + " : "") + (localKV ? "次轮 KV₂" : "") + (globalKV && localKV ? "，同一位置的两份表示可以不同" : "");
+        }
+        drawTrack("首轮稀疏 KV", ["1","","3","","","","7",""], "glm-history", chooseKV);
+        drawTrack("次轮局部 KV", second ? ["","","","","","6","7","8"] : Array(8).fill(""), "glm-fresh", chooseKV);
+        chooseKV(!second && kvPick >= 6 ? 6 : kvPick-1);
+        var h1 = 1 + gates[0], h2 = h1 + gates[1]*0.5;
+        output.textContent = "标量示例 · h₀ = 1 → h₁ = 1 + " + gates[0].toFixed(2) + " × 1 = " + h1.toFixed(2) +
+          (second ? " → h₂ = " + h1.toFixed(2) + " + " + gates[1].toFixed(2) + " × 0.5 = " + h2.toFixed(3) + "。" : "。切到 Pass 2，观察同一组权重如何接收新的输入。") +
+          " 位置、窗口、门值与增量均为教学假设。";
+        block = [prelude ? 1 : 0,2,2,3,3,4][curStep];
+        if (prelude && curStep === 0) {
+          steps[0].t = "① 前段层 · 准备循环输入";
+          steps[0].note = "前段层把输入变为循环起点 h₀。选择 Pass 1 查看第一次更新。";
+        }
+        prelude = false;
+        steps[1].note = "5.3 跨层共享索引，Flash 沿序列池化索引键。这里跨轮共享权重、索引和选中的全局 KV，第二轮另写局部 KV。";
+        steps[1].side = ["首轮索引与 KV","留在缓存供次轮读取","cyan"];
+        steps[2].shape = "示例 h₁ = " + h1.toFixed(2);
+        steps[4].shape = "示例 h₂ = " + h2.toFixed(3);
+        steps[4].note = "第二轮沿用首轮的索引和全局稀疏 KV，同时保留本轮窗口内的新 KV。共享权重仍要重新执行，门控决定本轮增量写回多少。";
+      }
+      presets.forEach(function (n,i) {
+        controls.children[i].setAttribute("aria-pressed", n === (flash ? flashLayer : pass));
+      });
+      return Object.assign({},model,{steps:steps,currentBlock:block,flowTitle:heading});
+    }
+
+    // Compare logical entries for one final query. Excludes MTP, bytes and latency.
+    var isV4 = curModel === "v4pro" || curModel === "v4flash";
+    var isQ = curModel === "qwen35" || curModel === "qwen38";
+    var pro = curModel === "v4pro", qsa = curModel === "qwen38";
+    var pickedBlock=0;
+    // Each entry names the specific published checkpoint represented by the controls.
+    var probe = {
+      hy4p:{name:"Hy4-Preview",last:77,first:2,pins:[0,1,2,4,5],jump:[1,2],source:"tencent/Hy4-preview/blob/main/config.json",compare:"glm-5-and-53",link:"对照 · IndexShare"},
+      hy4f:{name:"Hy4-Flash",last:41,first:11,pins:[0,1,2,5,11,21,31],jump:[2,1],source:"tencent/Hy4-flash",compare:"deepseek-v41-flash",link:"对照 · Engram"},
+      m1:{name:"M1-80k",last:79,first:6,pins:[0,6,7,8,15],jump:[6,7],source:"MiniMaxAI/MiniMax-M1-80k/blob/main/config.json",compare:"qwen-family",link:"对照 · 线性状态"},
+      m25:{name:"M2.5",last:47,first:5,pins:[0,5,6,11,47],jump:[5,6],source:"MiniMaxAI/MiniMax-M2.5/blob/main/config.json",compare:"kv-cache-basics",link:"计算 KV 显存"},
+      m3:{name:"M3",last:59,first:3,pins:[0,2,3,4,59],jump:[2,3],source:"MiniMaxAI/MiniMax-M3/blob/main/config.json",compare:"qwen-family",link:"对照 · QSA 微块"}
+    }[curModel];
+    var heads = curModel==="m25";
+    var pins = probe ? probe.pins : [0,1,2,3];
+    var initial = probe ? probe.first : isV4 ? 2 : 3;
+    function probeView(n,steps) {
+      var mode,items,detail,side,index,labels,rule;
+      if (curModel==="hy4p") {
+        var from = n===0 ? 0 : n-(n-1)%4;
+        var create = n===from;
+        mode = create ? "建立索引" : "沿用 L"+from;
+        index = create ? 1 : 2;
+        labels = ["本层筛选","跨层复用"];
+        items = [["位置表来源","L"+from],["可选上限",Math.min(length,2048)],["前馈层",n?"MoE":"Dense"]];
+        side = "L"+from+" → L"+n;
+        rule = "Gated DSA · IndexCache";
+        detail = create ? "L0 和 L1 分别选取位置，此后从 L5 起每隔四层更新一次。选 L2 或 L4 查看同一份索引的去向。" :
+          "L"+n+" 沿用 L"+from+" 的位置表，用本层的查询与 KV 计算注意力。位置表可以复用，注意力输出仍要更新。";
+      } else if (curModel==="hy4f") {
+        var sparse = n===0 || n%4===1;
+        var memory = [1,11,21,31].includes(n);
+        index = sparse ? 2 : 1;
+        labels = ["SWA · 512 位滑窗","IndexPool · 稀疏选位"];
+        mode = (sparse?"IndexPool":"SWA")+(memory?" + Engram":"");
+        items = [["可读位置上限",sparse?Math.min(length,2048):512],["N-gram 查表",memory?"开启":"无"],["前馈层",n?"LatentMoE":"Dense"]];
+        side = sparse?"分组选择":"当前及前 511 位";
+        rule = sparse?"稀疏位置预算 2048":"局部因果窗口 512";
+        detail = (memory?"本层查二元、三元组合的嵌入表。":"本层没有 Engram 查表。")+"对照 L1 与 L11，两层都注入外部记忆，却分别走稀疏检索和滑窗。";
+        steps[3] = {t:memory?"④ Engram 记忆注入":"④ 跳过 Engram",s:memory?"按二元、三元组合查表":"此层未挂载记忆表",shape:memory?"每阶 8 × 96 维":"保留主干表示",hw:memory?"哈希查表":"无查表开销",spec:"L1 / 11 / 21 / 31",note:"注意力决定读哪些历史位置，Engram 另按 Token 组合查表。两条路径的选择条件不同。"};
+      } else if (curModel==="m1") {
+        var full = n%8===7;
+        mode = full?"Softmax":"Lightning";
+        index = full?2:1;
+        labels = ["Lightning · 递归状态","Softmax · 历史 KV"];
+        items = [["八层组内",n%8+1+" / 8"],["缓存形式",full?"逐位 KV":"定长状态"],["追加 1 位",full?"新增 KV":"更新状态"]];
+        side = full?length+" 个历史位置":"状态形状不变";
+        rule = "每 8 层中 7 层线性";
+        detail = full?"本层可以读整个可见前缀。切回 L6，看相同长度下前一层如何保存历史。":"处理 "+length+" 个位置后，本层保留递归状态。切到 L7，完整前缀 KV 仍由另一层单独维护。";
+      } else if (heads) {
+        var group = Math.floor(n/6);
+        mode="GQA · KV"+group;
+        index=group===0?1:2;
+        labels=["Q0–5 → KV0","Q6–47 → KV1–7"];
+        items=[["共用一组 KV","Q"+group*6+"–"+(group*6+5)],["KV 头","KV"+group],["每层 KV",length*8*128*2*2/1048576+" MiB"]];
+        side="Q"+n+" → KV"+group;
+        rule="48 个 Q 头 · 8 个 KV 头";
+        detail="跨过 Q5 → Q6，KV 头随之切换。显存按 M2.5 单请求单层、K 和 V 各 128 维、每元素 2 字节估算。换头不增加缓存，拉长上下文才增加。";
+      } else {
+        var msa=n>=3;
+        var blocks=length/128;
+        mode=msa?"MSA":"全注意力";
+        index=msa?2:1;
+        labels=["L0–2 · 全注意力","L3 起 · MSA"];
+        items=[["完整前缀块",blocks],["选块配置",msa?"Top-16":"全部"],["每块位置",128]];
+        side=msa?"按 128 位分块":"全前缀读取";
+        rule=msa?"MSA · 16 块预算":"无稀疏筛选";
+        detail=msa?"前缀分成 "+blocks+" 块。对比 1K 和 64K，候选块增加，Top-K 配置保持 16。示意省略局部块合并与实际打分，不能据此估算 KV 占用。":"前 3 层不启用 MSA。切到 L3，观察读取范围如何由逐位访问变成按块选择。";
+      }
+      steps[2]={t:"③ "+mode,s:rule,shape:side,hw:rule,spec:probe.name,side:["当前路径",side,"cyan"],note:detail};
+      if (curModel==="hy4p" || curModel==="hy4f") {
+        var latent=curModel==="hy4f";
+        steps[4]=n===0?{t:"⑤ Dense FFN",s:"L0 无专家路由",shape:"[T, D] → [T, D]",hw:"稠密计算",spec:"L0",note:"切换至 L1 后才开始专家路由。"}:
+          {t:latent?"⑤ LatentMoE":"⑤ MoE",s:latent?"512 选 16 + 1 共享":"256 选 8 + 1 共享",shape:latent?"路由分支 3072 → 1536 → 3072":"[T, D] → [T, D]",hw:"分组矩阵乘",spec:probe.name,note:latent?"路由分支先降到 1536 维计算，映回 3072 维后与共享分支汇合。":"路由器选择计算专家，和稀疏注意力选择历史位置是两个独立问题。"};
+      }
+      return {mode:mode,items:items,detail:detail,index:index,labels:labels};
+    }
+
+    var pathLayer = initial, length = 8192;
+    if (probe || isV4 || isQ) {
+      var panel = el("section","attn-path");
+      var heading = el("strong","");
+      var options = el("div","attn-options");
+      var lens = el("div","attn-options");
+      var counts = el("div","attn-counts");
+      var explain = el("div","");
+      explain.setAttribute("aria-live","polite");
+      var range = document.createElement("input");
+      range.type = "range";
+      range.min = 0;
+      range.max = probe ? probe.last : isV4 ? (pro ? 60 : 42) : (qsa ? 47 : 59);
+      range.setAttribute("aria-label",heads ? "选择查询头，从 Q0 起" : "选择主干层，从 L0 起");
+      range.oninput = function () { pathLayer = Number(range.value); curStep = 2; render(); };
+      panel.append(heading,options,lens,counts,explain);
+      if (qsa) {
+        var micro = el("div","attn-options");
+        var groupHint = el("div","");
+        groupHint.setAttribute("aria-live","polite");
+        micro.appendChild(el("span","","手选微块"));
+        [0,1,2,3].forEach(function (k) {
+          var b=el("button","","B"+k);
+          b.type="button";
+          b.onclick=function(){pickedBlock=k;curStep=2;render();};
+          micro.appendChild(b);
+        });
+        panel.append(micro,groupHint);
+      }
+      figure.insertBefore(panel,stepBar);
+      pins.forEach(function (n) {
+        var btn = el("button","",(heads?"Q":"L")+n);
+        btn.type = "button";
+        btn.onclick = function () { pathLayer = n; curStep = 2; render(); };
+        options.appendChild(btn);
+      });
+      options.appendChild(range);
+      lens.appendChild(el("span","","上下文"));
+      [1024,8192,65536].forEach(function (n) {
+        var btn = el("button","",n/1024+"K");
+        btn.type = "button";
+        btn.onclick = function () { length = n; curStep = 2; render(); };
+        lens.appendChild(btn);
+      });
+      var familyLink = el("a","",isV4 ? "对照 · GLM 索引池化" : "对照 · Flash 线性状态");
+      familyLink.href = "/learn/inference/glm-53-flash";
+      var overview = el("a","","模型家族总览");
+      overview.href = "/learn/inference/model-families-intro";
+      var official = el("a","","官方资料 ↗");
+      official.href = "https://huggingface.co/" + (isV4 ? "deepseek-ai/DeepSeek-V4-"+(pro?"Pro":"Flash")+"/blob/main/config.json" :
+        qsa ? "Qwen/Qwen3.8-Flash-Next" : "Qwen/Qwen3.5-397B-A17B/blob/main/config.json");
+      if (probe) {
+        official.href="https://huggingface.co/"+probe.source;
+        familyLink.href="/learn/inference/"+probe.compare;
+        familyLink.textContent=probe.link;
+      }
+      bridge.append(familyLink,overview,official);
+    }
+    function attentionView(base) {
+      var steps = base.steps.map(function (s) {return Object.assign({},s);});
+      var mode, detail, index;
+      var n = pathLayer;
+      range.value = n;
+      var items = [];
+      var stack = base.stack.slice();
+      if (probe) {
+        var view = probeView(n,steps);
+        mode=view.mode; detail=view.detail; index=view.index; items=view.items;
+        stack[1]=[view.labels[0],"点击查看第一条路径","green"];
+        stack[2]=[view.labels[1],"点击对照第二条路径","cyan"];
+        if (curModel==="hy4f") stack[0]=["多模态嵌入与 iHC","4 路残差 · 主干 3072 维","violet"];
+        stack[3]=[steps[4].t.slice(1).trim(),curModel==="hy4f"?"注意力与记忆查表独立":"查看前馈计算","orange"];
+      } else if (isV4) {
+        // compress_ratios from the two released configs (backbone entries only).
+        var ratio = n < 2 ? (pro ? 128 : 0) : n%2 ? 128 : 4;
+        var pool = ratio ? length/ratio : 0;
+        var limit = pro ? 1024 : 512;
+        var read = ratio === 4 ? Math.min(pool,limit) : pool;
+        mode = ratio===4 ? "CSA" : ratio ? "HCA" : "仅滑窗";
+        index = n < 2 ? 1 : 2;
+        items = [["局部窗口",128],["压缩条目",pool],["全局最多读",read]];
+        detail = ratio===4 ? "每 4 个位置产生一个压缩条目，相邻组有重叠。索引器最多选 "+limit+" 条，切到 1K 看候选不足时的变化。" :
+          ratio ? "每 128 个位置产生一个压缩条目。HCA 读取全部可见压缩条目，近邻细节另由滑窗保留。" :
+          "Flash 的前两层只读滑窗。同样选 L0，对照 Pro 从首层就有的 HCA 分支。";
+        steps[2] = {t:"③ "+mode+" · L"+n, s:ratio ? "局部滑窗与压缩历史并行读取" : "仅保留最近 128 个位置",shape:"128 个局部位置 + "+read+" 个全局条目上限",
+          hw:ratio===4?"压缩后筛选":ratio?"重压缩后全读":"局部窗口",spec:ratio?"压缩步长 "+ratio:"无压缩分支",
+          side:[mode,ratio===4?"Top-K ≤ "+limit:ratio?"无索引筛选":"不建压缩池","cyan"],
+          note:"按最后一个查询可见的完整组计数。压缩条目与局部窗口可能覆盖相同位置，数量不能直接换算成显存或时延。"};
+        steps[4].t = n<3 ? "⑤ 哈希路由 MoE" : "⑤ 得分路由 MoE";
+        steps[4].note = n<3 ? "L0–L2 按 Token ID 查表确定专家编号。切到 L3 对照基于隐状态的路由。" : "从 L3 开始，门控网络根据隐状态计算路由分数并选择专家。";
+        steps[4].s = n<3 ? "Token ID → 专家编号" : "隐状态 → 路由打分 → 专家编号";
+        steps[4].shape = "[T, D] → [T, D]";
+      } else {
+        var linear = n%4!==3;
+        mode = linear ? "Gated DeltaNet" : qsa ? "QSA" : "Full GQA";
+        index = linear ? 1 : 2;
+        var budget = Math.min(length,2048);
+        if (qsa) {
+          micro.hidden = groupHint.hidden = linear;
+          micro.querySelectorAll("button").forEach(function (b,i) {b.setAttribute("aria-pressed",i===pickedBlock);});
+          groupHint.textContent = "B"+pickedBlock+" → 位置 "+[0,1,2,3].map(function(i){return 4*pickedBlock+i;}).join("、")+"。仅示意前 4 块的粒度，不模拟索引器打分。";
+        }
+        items = linear ? [["输入位置",length],["递归状态","定长"],["更新后","S("+length+")"]] :
+          qsa ? [["可见微块",length/4],["预算上限","512 块"],["最多读取",budget+" 位"]] :
+          [["可见位置",length],["KV 头数",2],["逐头可读",length+" 位"]];
+        detail = linear ? "每个新位置更新递归状态和短卷积缓存。长度增加时，状态的值改变，形状保持不变。" :
+          qsa ? "以 4 个位置为一个微块，最多选择 512 块。切换 1K 与 64K，对照可见范围和选择预算。预算不等于缓存容量。" :
+          "末位查询可访问整个因果前缀。对照下一张图的 L3，看 QSA 如何限制长前缀的读取范围。";
+        steps[2] = {t:"③ "+mode+" · L"+n,s:linear?"更新递归状态和短卷积缓存":qsa?"选择微块后读取历史 KV":"读取可见前缀的完整 KV",
+          shape:linear?"S(t−1) → S(t)":qsa?"最多 "+budget+" 个位置":length+" 个可见位置",
+          hw:linear?"状态读写":qsa?"按块稀疏检索":"全前缀注意力",spec:"每 4 层中第 "+(n%4+1)+" 层",
+          side:[linear?"线性状态":qsa?"微块预算":"全量读取",linear?"每层独立更新":qsa?"512 块 × 4 位":"2 个 KV 头","cyan"],
+          note:"前三层各自更新线性状态，第四层使用"+(qsa?" QSA":"全注意力")+"。切换 L2 与 L3，留意两种缓存随上下文长度的变化。"};
+        if (!qsa && !linear) Object.assign(steps[1],{t:"② RMSNorm + Q/K/V 投影",s:"为全注意力生成查询、键和值",shape:"32 个 Q 头 · 2 个 KV 头",note:"GQA 让多组查询共享两组 KV，仍然可读全部可见位置。",spec:"头维度 256",hw:"投影与缓存写入"});
+      }
+      var caption = (heads?"Q":"L")+n+" · "+mode;
+      heading.textContent = (probe?probe.name+" · ":"")+caption+(heads?"　/　48 头，从 Q0 起":"　/　"+(Number(range.max)+1)+" 层，从 L0 起");
+      range.setAttribute("aria-valuetext",caption);
+      Array.from(options.querySelectorAll("button")).forEach(function (b,i){b.setAttribute("aria-pressed",pins[i]===n);});
+      Array.from(lens.querySelectorAll("button")).forEach(function (b,i){b.setAttribute("aria-pressed",[1024,8192,65536][i]===length);});
+      counts.replaceChildren();
+      items.forEach(function (pair) {
+        var item = el("div","",pair[0]);
+        item.appendChild(el("strong","",pair[1]));
+        counts.appendChild(item);
+      });
+      explain.textContent = detail;
+      return Object.assign({},base,{stack:stack,steps:steps,flowTitle:caption+" · 末位查询",currentBlock:[0,index,index,3,3,4][curStep]});
+    }
+
+    function updateTrace(steps) {
+      Array.from(jump.children).forEach(function (b,i) {
+        b.textContent = steps[i].t;
+        b.setAttribute("aria-pressed", i === curStep);
+      });
+      var dest = [
+        ["embedding","词嵌入如何查表"],["attention-variants","注意力的投影与缓存"],
+        ["long-context-structure","长上下文如何减少读取"],["ffn-norm","残差与归一化"],
+        ["moe","专家路由如何分配计算"],["probability","从词表分数到采样"]
+      ][curStep];
+      if (probe && curStep===2) dest = heads ? ["kv-cache-basics","按头数估算 KV"] : ["attention-variants","注意力变体"];
+      if ((curModel==="hy4p" || curModel==="hy4f") && pathLayer===0 && curStep===4) dest=["ffn-norm","稠密前馈层"];
+      if (curModel==="hy4f" && curStep===3) dest=["deepseek-v41-flash","对照 Engram"];
+      if (isQ && curStep===2) dest = pathLayer%4===3 ? ["attention-variants","全量和稀疏注意力"] : ["kv-memory-management","推理状态管理"];
+      if (isV4 && curStep===2) dest = ["mla-sparse-and-linear-attn-ops","稀疏注意力算子"];
+      if (flash && curStep === 2) dest = flashLayer % 4 === 3 ? ["kv-cache-basics","索引键与 KV 缓存"] : ["attention-variants","线性与稀疏注意力"];
+      if (flash && curStep === 4 && flashLayer < 3) dest = ["ffn-norm","稠密前馈层"];
+      if (loop && curStep < 5) dest = [
+        ["glm-5-and-53","GLM 基座"],["kv-cache-basics","KV 如何保留历史"],
+        ["ffn-norm","残差写回"],["long-context-structure","长上下文稀疏检索"],
+        ["kv-memory-management","推理引擎如何管理 KV"]
+      ][curStep];
+      if ((flash || loop) && curStep === 5) dest = ["inference-stack","推理系统全流程"];
+      if (layered && layer < 3 && curStep === 4) dest = ["ffn-norm","稠密前馈层如何变换维度"];
+      reference.href = "/learn/inference/" + dest[0];
+      reference.textContent = "回看 · " + dest[1] + " →";
+    }
+
     function render() {
       var m = fam.models[curModel];
+      if (layered) m = layerView(m);
+      if (flash || loop) m = experiment(m);
+      if (probe || isV4 || isQ) m = attentionView(m);
       var steps = m.steps;
+      updateTrace(steps);
       if (curStep < 0) curStep = 0;
       if (curStep >= steps.length) curStep = steps.length - 1;
       var active = steps[curStep];
@@ -2620,6 +3179,7 @@
       if (prevBtn) prevBtn.disabled = curStep === 0;
       if (nextBtn) nextBtn.disabled = curStep === steps.length - 1;
 
+      svg.setAttribute("role","group");
       svg.textContent = "";
       var defs = sEl("defs");
       var mk = sEl("marker", { id: "fex-arr-" + uid, viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "5.5", markerHeight: "5.5", orient: "auto-start-reverse" });
@@ -2642,9 +3202,35 @@
       m.stack.forEach(function (blk, idx) {
         var by = y0 + idx * (boxH + gapY);
         var col = HUE[blk[2]] || "var(--hue-blue)";
-        svg.appendChild(sEl("rect", { x: 24, y: by, width: 216, height: boxH, rx: 6, fill: col, "fill-opacity": "0.13", stroke: col }));
-        svg.appendChild(sEl("text", { x: 132, y: by + (boxH >= 50 ? 22 : 18), "text-anchor": "middle", "class": "fam-box-t" }, blk[0]));
-        svg.appendChild(sEl("text", { x: 132, y: by + (boxH >= 50 ? 40 : 34), "text-anchor": "middle", "class": "fam-box-s" }, blk[1]));
+        var block = svg;
+        if (layered || flash || loop || probe || isV4 || isQ) {
+          block = sEl("g", {class:"fam-node", role:"button", tabindex:0, "data-block":idx,
+            "aria-label":blk[0], "aria-pressed":idx === m.currentBlock});
+          function selectBlock() {
+            if (probe || isV4 || isQ) {
+              if (idx===1 || idx===2) pathLayer = probe ? probe.jump[idx-1] : isV4 ? (idx===1?0:2) : (idx===1?2:3);
+              curStep = [0,2,2,4,5][idx];
+            } else if (flash) {
+              if (idx === 1 || idx === 2) flashLayer = idx === 1 ? 4 : 3;
+              curStep = [0,2,2,3,5][idx];
+            } else if (loop) { prelude = idx === 1; curStep = [0,0,1,3,5][idx]; }
+            else if (idx === 0 || idx === stN-1) curStep = idx === 0 ? 0 : 5;
+            else {
+              layer = idx === 1 ? 2 : sharedModel ? (idx === 2 ? 6 : 7) : 3;
+              curStep = sharedModel && idx > 1 ? 2 : 4;
+            }
+            render();
+            svg.querySelector('[data-block="' + idx + '"]').focus({preventScroll:true});
+          }
+          block.onclick = selectBlock;
+          block.onkeydown = function (e) {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectBlock(); }
+          };
+          svg.appendChild(block);
+        }
+        block.appendChild(sEl("rect", { x: 24, y: by, width: 216, height: boxH, rx: 6, fill: col, "fill-opacity": idx === m.currentBlock ? "0.24" : "0.10", stroke: idx === m.currentBlock ? "var(--acc)" : col, "stroke-width": idx === m.currentBlock ? 2.6 : 1 }));
+        block.appendChild(sEl("text", { x: 132, y: by + (boxH >= 50 ? 22 : 18), "text-anchor": "middle", "class": "fam-box-t" }, blk[0]));
+        block.appendChild(sEl("text", { x: 132, y: by + (boxH >= 50 ? 40 : 34), "text-anchor": "middle", "class": "fam-box-s" }, blk[1]));
         if (idx < stN - 1) {
           svg.appendChild(sEl("line", {
             x1: 132, y1: by + boxH, x2: 132, y2: by + boxH + gapY - 2,
@@ -2661,7 +3247,7 @@
 
       /* ---------- RIGHT PANE: Clickable Forward Computation Flow (x: 266..808) ---------- */
       svg.appendChild(sEl("rect", { x: 266, y: 10, width: 542, height: 428, rx: 10, fill: "var(--bg)", stroke: "var(--line-strong)" }));
-      svg.appendChild(sEl("text", { x: 280, y: 32, "class": "fam-vendor", fill: "var(--hue-orange)" }, "单层完整前向计算流（点击节点追踪）"));
+      svg.appendChild(sEl("text", { x: 280, y: 32, "class": "fam-vendor", fill: "var(--hue-orange)" }, m.flowTitle || "单层完整前向计算流（点击节点追踪）"));
       svg.appendChild(sEl("text", { x: 794, y: 32, "text-anchor": "end", "class": "fam-mono-dim" }, "InfraTech 风格拓扑"));
 
       // Left Residual Rail (1 stream vs 4 streams)
@@ -2677,7 +3263,7 @@
       svg.appendChild(sEl("text", { x: 296, y: 236, "text-anchor": "middle", "class": "fam-mono", fill: railColor, transform: "rotate(-90 296 236)" }, m.streamLabel));
 
       // Skip-connection taps into Step 3 (y=234+25) and Step 5 (y=358+25)
-      [3, 5].forEach(function (mergeIdx) {
+      (m.mergeSteps || [3, 5]).forEach(function (mergeIdx) {
         var my = 48 + mergeIdx * 62 + 25;
         svg.appendChild(sEl("line", {
           x1: 314, y1: my, x2: 326, y2: my,
@@ -2735,13 +3321,14 @@
           g.appendChild(sEl("text", {
             x: 710, y: ny + 29, "text-anchor": "middle", "class": "fam-mono-dim",
             fill: isAct ? "var(--acc)" : ""
-          }, st.shape));
+          }, st.shortShape || st.shape));
         }
 
         // Click & keyboard handlers
-        g.addEventListener("click", function () { curStep = i; render(); });
+        g.setAttribute("aria-pressed", isAct);
+        g.addEventListener("click", function () { curStep = i; render(); svg.querySelector('[data-step="' + i + '"]').focus({preventScroll:true}); });
         g.addEventListener("keydown", function (ev) {
-          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); curStep = i; render(); }
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); curStep = i; render(); svg.querySelector('[data-step="' + i + '"]').focus({preventScroll:true}); }
         });
         svg.appendChild(g);
 
@@ -2769,8 +3356,769 @@
 
     if (prevBtn) prevBtn.addEventListener("click", function () { if (curStep > 0) { curStep--; render(); } });
     if (nextBtn) nextBtn.addEventListener("click", function () { if (curStep < fam.models[curModel].steps.length - 1) { curStep++; render(); } });
-    if (resetBtn) resetBtn.addEventListener("click", function () { curStep = 0; render(); });
+    if (resetBtn) resetBtn.addEventListener("click", function () {
+      if (probe || isV4 || isQ) { pickedBlock=0; pathLayer = initial; length = 8192; }
+      if (flash) { flashLayer = 3; tokens = 8; poolPick = 0; }
+      if (loop) { gates = [0.25,0.75]; kvPick = 7; }
+      curStep = 0;
+      render();
+    });
     render();
   });
+
+
+  // Render fenced ```math blocks with self-hosted KaTeX (click-to-zoom + copy LaTeX)
+  if (typeof window.katex !== "undefined") {
+    var formulaBlocks = document.querySelectorAll("pre > code.language-math");
+    if (formulaBlocks.length) {
+      function copyTex(tex, btn) {
+        var finish = function () {
+          if (!btn) return;
+          var old = btn.textContent;
+          btn.textContent = "已复制 ✓";
+          btn.classList.add("is-done");
+          setTimeout(function () {
+            btn.textContent = old;
+            btn.classList.remove("is-done");
+          }, 1400);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(tex).then(finish, function () { fallbackCopy(tex, finish); });
+        } else {
+          fallbackCopy(tex, finish);
+        }
+      }
+      function fallbackCopy(text, cb) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+        cb();
+      }
+
+      var modal = null;
+      var modalStage = null;
+      var modalSrc = null;
+      var modalCopyBtn = null;
+      var currentTex = "";
+
+      function ensureModal() {
+        if (modal) return;
+        modal = document.createElement("div");
+        modal.className = "learn-formula-modal";
+        modal.hidden = true;
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", "公式放大视图");
+
+        var dialog = document.createElement("div");
+        dialog.className = "learn-formula-dialog";
+
+        var head = document.createElement("div");
+        head.className = "learn-formula-dialog-head";
+        var title = document.createElement("span");
+        title.textContent = "公式放大视图（按 Esc 或点击空白处关闭）";
+        var actions = document.createElement("div");
+        actions.className = "learn-formula-dialog-actions";
+
+        modalCopyBtn = document.createElement("button");
+        modalCopyBtn.type = "button";
+        modalCopyBtn.className = "learn-formula-btn";
+        modalCopyBtn.textContent = "复制 LaTeX";
+        modalCopyBtn.addEventListener("click", function () { copyTex(currentTex, modalCopyBtn); });
+
+        var closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "learn-formula-btn";
+        closeBtn.textContent = "关闭";
+        closeBtn.addEventListener("click", closeModal);
+
+        actions.appendChild(modalCopyBtn);
+        actions.appendChild(closeBtn);
+        head.appendChild(title);
+        head.appendChild(actions);
+
+        modalStage = document.createElement("div");
+        modalStage.className = "learn-formula-dialog-stage";
+
+        modalSrc = document.createElement("pre");
+        modalSrc.className = "learn-formula-dialog-src";
+
+        dialog.appendChild(head);
+        dialog.appendChild(modalStage);
+        dialog.appendChild(modalSrc);
+        modal.appendChild(dialog);
+        document.body.appendChild(modal);
+
+        modal.addEventListener("click", function (ev) {
+          if (ev.target === modal) closeModal();
+        });
+        document.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape" && modal && !modal.hidden) closeModal();
+        });
+      }
+
+      function openModal(tex) {
+        ensureModal();
+        currentTex = tex;
+        modalStage.textContent = "";
+        try {
+          window.katex.render(tex, modalStage, { displayMode: true, throwOnError: false, strict: false });
+        } catch (err) {
+          modalStage.textContent = tex;
+        }
+        modalSrc.textContent = tex;
+        modal.hidden = false;
+      }
+
+      function closeModal() {
+        if (modal) modal.hidden = true;
+      }
+
+      formulaBlocks.forEach(function (codeEl) {
+        var pre = codeEl.parentElement;
+        if (!pre || pre.dataset.katexRendered) return;
+        var tex = (codeEl.textContent || "").trim();
+        if (!tex) return;
+
+        var box = document.createElement("div");
+        box.className = "learn-formula";
+        box.setAttribute("role", "math");
+
+        var tools = document.createElement("div");
+        tools.className = "learn-formula-tools";
+
+        var zoomBtn = document.createElement("button");
+        zoomBtn.type = "button";
+        zoomBtn.className = "learn-formula-btn";
+        zoomBtn.textContent = "放大";
+        zoomBtn.title = "点击放大查看公式";
+        zoomBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          openModal(tex);
+        });
+
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "learn-formula-btn";
+        copyBtn.textContent = "复制";
+        copyBtn.title = "复制 LaTeX 源码";
+        copyBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          copyTex(tex, copyBtn);
+        });
+
+        tools.appendChild(zoomBtn);
+        tools.appendChild(copyBtn);
+
+        var body = document.createElement("div");
+        body.className = "learn-formula-body";
+        body.title = "点击放大查看";
+        body.addEventListener("click", function () { openModal(tex); });
+
+        try {
+          window.katex.render(tex, body, { displayMode: true, throwOnError: false, strict: false });
+          box.appendChild(tools);
+          box.appendChild(body);
+          pre.dataset.katexRendered = "1";
+          pre.replaceWith(box);
+        } catch (err) {
+          // Keep original code block if KaTeX fails
+        }
+      });
+    }
+  }
+
+
+  /* =========================================================================
+     DeepSeek-V4.1-Flash 单层完整计算流交互图（4 流 mHC + 精确维度 + 公式下钻）
+     ========================================================================= */
+  (function initDsV41Topology() {
+    var figs = document.querySelectorAll('[data-fam-topo="ds-v41"]');
+    if (!figs.length) return;
+    var NS = "http://www.w3.org/2000/svg";
+    function sEl(tag, attrs, txt) {
+      var el = document.createElementNS(NS, tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function (k) {
+          if (attrs[k] !== undefined && attrs[k] !== "") el.setAttribute(k, String(attrs[k]));
+        });
+      }
+      if (txt !== undefined) el.textContent = txt;
+      return el;
+    }
+
+    var STEPS = [
+      {
+        id: "mhc_pre",
+        idx: 1,
+        title: "① Single-Pass mHC 读入聚合（4 流 → 单流）",
+        badge: "H_pre: [1×4] · Mega-mHC",
+        tone: "violet",
+        micro: ["x_l [T, 4, 5120]", "展平 RMSNorm", "H_pre = σ(H̃_pre) [1×4]", "x_in = H_pre @ x_l [T, 5120]"],
+        formula: "x_in = σ(H̃_pre) · x_l，将 4 条并行残差轨道加权汇聚为单条 5120 维主干输入；Single-Pass 错位复用前块系数，省去同步等待。",
+        shape: "输入 x_l: [T, 4, 5120]  ×  H_pre: [T, 1, 4]  ➔  输出 x_in: [T, 5120]（随后进入 RMSNorm）",
+        ops: "Mega-mHC 融合核一次遍历片上 SRAM 完成归一化与 4 流加权，激活访存带宽直接减半。"
+      },
+      {
+        id: "engram",
+        idx: 2,
+        title: "② Engram 静态 N-gram 查表与上下文门控融合",
+        badge: "Host DRAM · L1 / L14 挂载",
+        tone: "green",
+        micro: ["Token 2/3-gram ID", "多头确定性哈希 O(1)", "PCIe DMA 预取 e_t", "g = σ(RMS(x)·W_k·e_t)", "x' = x_in + g ⊙ (W_v·e_t)"],
+        formula: "e_t = Concat(Table_h[Hash_h(ngram)])；通过上下文门控 g = σ(q_t · k_e / √d) 调制静态记忆并加回主干，避免无关词组干扰。",
+        shape: "查表向量 e_t: [T, d_eng]  ➔  投影 k_e, v_e: [T, 5120]  ➔  门控融合输出 x': [T, 5120]",
+        ops: "196B 权重常驻 Host DRAM（Pinned Memory），因哈希地址仅依赖 Token ID，可提前 1~2 层异步 PCIe DMA 预取完全掩盖延迟。"
+      },
+      {
+        id: "qkv_proj",
+        idx: 3,
+        title: "③ 低秩 Q / 共享 KV 投影与部分旋转",
+        badge: "q_rank=1280 · KV_h=1 · d_h=512",
+        tone: "blue",
+        micro: ["RMSNorm [T, 5120]", "Q: 5120→1280→64×512（含 64 维 RoPE）", "KV: 共享 K=V [T,1,512]", "量化写入 FP4 (E2M1)"],
+        formula: "Q 经 1280 维低秩投影与归一化后展开为 64 个头。每头在最后 64 维应用 RoPE。解码器的全局 KV 从 L19 输出投影得到，在 L20 建立。",
+        shape: "Q: [T, 64, 512]  |  KV: [T, 1, 512]  |  512 = 448 + 64（旋转部分）",
+        ops: "Q 低秩瓶口（1280）大幅削减激活显存；KV 端单头共享（K=V）叠加 FP4 E2M1 分组量化，把 1M 上下文 KV 压至 0.85 GB。"
+      },
+      {
+        id: "csa2_attn",
+        idx: 4,
+        title: "④ CSA2 分层稀疏索引 + FP4 MLA 注意力计算",
+        badge: "Full / Reindex / Reuse · 1M 封顶",
+        tone: "cyan",
+        micro: ["Indexer Top-K 选块", "按索引读 FP4 KV 页", "SRAM 片上 FP4→BF16", "Score = Q·K^T / √d → Softmax", "O_raw = P·V [T, 64, 512]"],
+        formula: "解码器的 L20 建立候选池，Reindex 层在池内重新选择位置，Reuse 层沿用最近的位置表。下式只展示全局分支，局部滑窗仍然参与注意力。",
+        shape: "Q: [T, 64, 512] × K_sel: [TopK, 512]^T ➔ P: [T, 64, TopK] × V_sel: [TopK, 512] ➔ O_raw: [T, 64, 512]",
+        ops: "FP4 E2M1 反量化与矩阵吸收必须在 FlashMLA 寄存器/SRAM 内融合，严禁把展开后的 BF16 KV 写回 HBM。"
+      },
+      {
+        id: "mhc_post_attn",
+        idx: 5,
+        title: "⑤ 分组低秩 O-Proj + mHC 双随机流形混合写回",
+        badge: "o_rank=1024(8g) · Sinkhorn 4×4",
+        tone: "violet",
+        micro: ["O_raw [T, 64, 512]", "8 组低秩 W_o (rank=1024)", "y_attn [T, 5120]", "H_res = Sinkhorn(H̃_res) [4×4]", "x_mid = H_res·x_l + H_post^T·y"],
+        formula: "x_mid = Sinkhorn(H̃_res)·x_l + (2σ(H̃_post))^T · y_attn；H_res 经 Sinkhorn-Knopp 投影至 Birkhoff 多面体（行/列和均为 1，谱范数 ≤ 1），彻底锁死深层多流残差幅值。",
+        shape: "O_raw [T, 32768] ➔ 8 组低秩 [T, 1024] ➔ y_attn [T, 5120] ➔ 混合写回 x_mid [T, 4, 5120]",
+        ops: "H_res (4×4) 与 H_post (1×4) 计算极轻，全部在片上与下一个子层的 RMSNorm 融合，避免 4 倍宽度残差反复读写 HBM。"
+      },
+      {
+        id: "moe_ffn",
+        idx: 6,
+        title: "⑥ mHC 聚合 + 细粒度 SwiGLU MoE + mHC 写回",
+        badge: "moe_d_ff=2304 · 8B(P)/16B(D)",
+        tone: "orange",
+        micro: ["H_pre @ x_mid [T, 5120]", "RMSNorm → Router Top-K", "Shared + Routed SwiGLU (2304)", "加权 Combine [T, 5120]", "H_res·x_mid + H_post^T·y_moe"],
+        formula: "y_moe = FFN_shared(u) + Σ_{i∈TopK} w_i · (W_down(SiLU(u·W_gate) ⊙ (u·W_up)))，最终经第二轮 mHC（H_res + H_post^T）写回 4 路残差输出 x_{l+1}。",
+        shape: "u: [T, 5120] ➔ 专家隐层 [T_e, 2304] ➔ y_moe: [T, 5120] ➔ 层输出 x_{l+1}: [T, 4, 5120]",
+        ops: "Encoder 层激活 8B 轻量专家、Decoder 层激活 16B 强专家；通过 FP8 Grouped GEMM 与多卡 EP All-to-All 计算通信重叠执行。"
+      }
+    ];
+
+    figs.forEach(function (fig, figIdx) {
+      var svg = fig.querySelector("[data-topo-svg]");
+      var drillEl = fig.querySelector("[data-topo-drill]");
+      var pillEl = fig.querySelector("[data-topo-pill]");
+      var prevBtn = fig.querySelector("[data-topo-prev]");
+      var nextBtn = fig.querySelector("[data-topo-next]");
+      var resetBtn = fig.querySelector("[data-topo-reset]");
+      if (!svg || !drillEl) return;
+
+      var curIdx = 0;
+      // Released text_config, zero-based backbone only. Local SWA exists on all layers.
+      var macro = document.querySelector('[data-fam-macro="ds-v41"]');
+      if (macro) {
+        var map = macro.querySelector("svg");
+        var sources = [2,8,14,20], indices = sources.concat([24,28,32,36]);
+        var cells = [];
+        var explorer = el("section","attn-path");
+        var picks = el("div","attn-options");
+        var chosen = el("strong","");
+        var readout = el("div","");
+        var deep = el("button","");
+        var jumpTo = 3;
+        deep.type = "button";
+        readout.setAttribute("aria-live","polite");
+        var dial = document.createElement("input");
+        dial.type = "range";
+        dial.min = 0; dial.max = 39;
+        dial.setAttribute("aria-label","选择 CED 主干层，从 L0 起");
+        function mode(n) {
+          return n<2 ? "SWA" : sources.includes(n) ? "Full" : indices.includes(n) ? "Reidx" : "Reuse";
+        }
+        function select(n) {
+          var kind = mode(n);
+          var kv = sources.filter(function (v) { return v<=n; }).pop();
+          var ix = indices.filter(function (v) { return v<=n; }).pop();
+          var memory = n===1 || n===14;
+          var label = "L"+n+" · "+(n<20?"因果编码器":"解码器")+" · "+(kind==="Reidx"?"Reindex":kind)+(memory?" + Engram":"");
+          chosen.textContent = label;
+          dial.value = n;
+          dial.setAttribute("aria-valuetext",label);
+          cells.forEach(function (c,i) {c.setAttribute("aria-pressed",i===n);});
+          picks.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed",b.textContent==="L"+n); });
+          var why = n<2 ? "本层只读局部滑窗。" : n===20 ? "用 L19 的编码器输出投影全局 KV，建立候选池与首份解码器索引。" :
+            kind==="Full" ? "本层生成新的压缩 KV、索引键与位置表。" :
+            kind==="Reidx" ? "在 L20 建好的候选池内重新筛选位置，沿用共享的全局 KV。" :
+            "沿用 L"+ix+" 选出的位置，用本层查询重新计算注意力。";
+          readout.textContent = (n<2 ? "" : "全局 KV 来自 L"+kv+" · 位置表来自 L"+ix+"。") + why +
+            (memory ? " 这里还按相邻 Token 组合查 Engram 记忆表，再门控写回。" : n===19 ? " 此层的输出供 L20 建立共享 KV。" : "");
+          jumpTo = memory ? 1 : n===19 ? 2 : n<2 ? 0 : 3;
+          deep.textContent = "查看单层示意 · " + ["mHC 聚合","Engram 查表","投影","稀疏注意力"][jumpTo] + " ↓";
+        }
+        [1,14,19,20,24,25].forEach(function(n) {
+          var btn=el("button","","L"+n);
+          btn.type="button";
+          btn.onclick=function(){select(n);};
+          picks.appendChild(btn);
+        });
+        picks.appendChild(dial);
+        dial.oninput=function(){select(Number(dial.value));};
+        deep.onclick=function(){
+          curIdx=jumpTo; renderSvg(); renderDrill();
+          drillEl.tabIndex=-1;
+          drillEl.focus({preventScroll:true});
+          drillEl.scrollIntoView({block:"center"});
+        };
+        var links=el("div","fam-bridge");
+        [["/learn/inference/deepseek-v4","回看 · V4 压缩注意力"],["/learn/inference/kv-memory-management","KV 管理"],["https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/config.json","官方配置 ↗"]].forEach(function(a){
+          var link=el("a","",a[1]); link.href=a[0]; links.appendChild(link);
+        });
+        explorer.append(chosen,picks,readout,deep,links);
+        macro.insertBefore(explorer,map);
+        map.setAttribute("role","group");
+        map.setAttribute("aria-label","40 层 CED 结构，可选择任一层查看 KV 与索引来源");
+        map.querySelectorAll("text").forEach(function (t) {
+          if (t.textContent.startsWith("排布规律")) t.textContent="每层都有局部滑窗。L0、L1 仅用滑窗；L2、L8、L14 更新编码器压缩 KV 和索引，L1 与 L14 接入 Engram。";
+          if (t.textContent.startsWith("Decoder 以")) t.textContent="L20 建立共享全局 KV 与候选池。L24、L28、L32、L36 在池内重选，其余解码层复用最近的位置表。";
+          if (t.textContent.startsWith("Full：")) t.textContent="Full：生成 KV 与索引";
+          if (t.textContent.startsWith("Reuse：")) t.textContent="Reuse：沿用位置表";
+        });
+        map.querySelectorAll('rect[width="36"][height="46"]').forEach(function(rect) {
+          var tag=rect.nextElementSibling;
+          if (!tag || !/^L\d+$/.test(tag.textContent)) return;
+          var n=Number(tag.textContent.slice(1)), kind=mode(n);
+          var col="var(--hue-"+({SWA:"cyan",Full:"violet",Reidx:"orange",Reuse:"blue"})[kind]+")";
+          var subtitle=tag.nextElementSibling;
+          subtitle.textContent=kind;
+          subtitle.setAttribute("fill",col);
+          rect.setAttribute("stroke",col); rect.setAttribute("fill",col);
+          var g=sEl("g",{role:"button",tabindex:0,"data-ced":n,"aria-label":"L"+n+" "+kind});
+          rect.before(g);
+          var foot=subtitle.nextElementSibling;
+          g.append(rect,tag,subtitle);
+          if(foot && foot.tagName==="text" && ["194","344"].includes(foot.getAttribute("y"))) g.appendChild(foot);
+          g.onclick=function(){select(n);};
+          g.onkeydown=function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();select(n);}};
+          cells[n]=g;
+        });
+        select(20);
+      }
+
+
+      function renderDrill() {
+        var m = STEPS[curIdx];
+        svg.setAttribute("role","group");
+        if (pillEl) pillEl.textContent = "步骤 " + (curIdx + 1) + " / " + STEPS.length + " · " + m.title;
+        if (prevBtn) prevBtn.disabled = curIdx === 0;
+        if (nextBtn) nextBtn.disabled = curIdx === STEPS.length - 1;
+
+        drillEl.textContent = "";
+        var hd = document.createElement("div");
+        hd.className = "learn-topo-drill-hd";
+        var tt = document.createElement("div");
+        tt.className = "learn-topo-drill-title";
+        tt.textContent = m.title;
+        var bd = document.createElement("span");
+        bd.className = "learn-topo-badge is-" + m.tone;
+        bd.textContent = m.badge;
+        hd.appendChild(tt);
+        hd.appendChild(bd);
+        drillEl.appendChild(hd);
+
+        var micro = document.createElement("div");
+        micro.className = "learn-topo-micro";
+        m.micro.forEach(function (st, i) {
+          var sp = document.createElement("span");
+          sp.className = "learn-topo-micro-step";
+          sp.textContent = st;
+          micro.appendChild(sp);
+          if (i < m.micro.length - 1) {
+            var ar = document.createElement("span");
+            ar.className = "learn-topo-micro-arr";
+            ar.textContent = "→";
+            micro.appendChild(ar);
+          }
+        });
+        drillEl.appendChild(micro);
+
+        var grid = document.createElement("div");
+        grid.className = "learn-topo-grid";
+        [
+          ["核心运算逻辑与公式", m.formula],
+          ["张量维度变化（config.json）", m.shape],
+          ["硬件访存与算子融合", m.ops]
+        ].forEach(function (pair) {
+          var cell = document.createElement("div");
+          cell.className = "learn-topo-cell";
+          var k = document.createElement("div");
+          k.className = "learn-topo-cell-k";
+          k.textContent = pair[0];
+          var v = document.createElement("div");
+          v.textContent = pair[1];
+          cell.appendChild(k);
+          cell.appendChild(v);
+          grid.appendChild(cell);
+        });
+        drillEl.appendChild(grid);
+      }
+
+      function renderSvg() {
+        var uid = "dsv41l-" + figIdx;
+        svg.textContent = "";
+        var defs = sEl("defs");
+        [
+          ["arr-dim-" + uid, "var(--dim)"],
+          ["arr-acc-" + uid, "var(--acc)"],
+          ["arr-violet-" + uid, "var(--hue-violet)"],
+          ["arr-blue-" + uid, "var(--hue-blue)"],
+          ["arr-cyan-" + uid, "var(--hue-cyan)"],
+          ["arr-green-" + uid, "var(--hue-green)"],
+          ["arr-orange-" + uid, "var(--hue-orange)"]
+        ].forEach(function (pair) {
+          var mk = sEl("marker", { id: pair[0], viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
+          mk.appendChild(sEl("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: pair[1] }));
+          defs.appendChild(mk);
+        });
+        svg.appendChild(defs);
+
+        svg.appendChild(sEl("rect", { x: 6, y: 6, width: 848, height: 508, rx: 10, fill: "var(--bg)", stroke: "var(--line)" }));
+
+        // ---- LEFT RAIL: 4-Stream Single-Pass mHC Residual Highway (x: 20..188) ----
+        svg.appendChild(sEl("rect", { x: 18, y: 18, width: 170, height: 484, rx: 9, fill: "var(--hue-violet)", "fill-opacity": "0.06", stroke: "var(--hue-violet)", "stroke-opacity": "0.7" }));
+        svg.appendChild(sEl("text", { x: 103, y: 37, "text-anchor": "middle", "class": "topo-title", fill: "var(--hue-violet)" }, "4 路 mHC 残差高速轨"));
+        svg.appendChild(sEl("text", { x: 103, y: 52, "text-anchor": "middle", "class": "topo-mono" }, "x_l : [T, 4, 5120]"));
+
+        // Draw 4 parallel stream lines running top to bottom
+        [52, 86, 120, 154].forEach(function (sx, si) {
+          svg.appendChild(sEl("line", { x1: sx, y1: 64, x2: sx, y2: 472, stroke: "var(--hue-violet)", "stroke-width": "1.6", "stroke-opacity": "0.55" }));
+          svg.appendChild(sEl("text", { x: sx, y: 488, "text-anchor": "middle", "class": "topo-tag", fill: "var(--hue-violet)" }, "S" + si));
+        });
+
+        // Draw Sinkhorn H_res (4x4) mixing nodes right on the 4-stream rail!
+        // Mix 1 (after Attention, y=296)
+        var mix1Sel = curIdx === 4;
+        svg.appendChild(sEl("rect", {
+          x: 32, y: 292, width: 142, height: 48, rx: 6,
+          fill: "var(--bg)", stroke: mix1Sel ? "var(--acc)" : "var(--hue-violet)",
+          "stroke-width": mix1Sel ? "2.4" : "1.4"
+        }));
+        svg.appendChild(sEl("text", { x: 103, y: 310, "text-anchor": "middle", "class": "topo-tag", fill: "var(--hue-violet)" }, "H_res (4×4 Sinkhorn)"));
+        svg.appendChild(sEl("text", { x: 103, y: 327, "text-anchor": "middle", "class": "topo-mono" }, "H_res·x_l + H_post^T·y"));
+
+        // Mix 2 (after MoE, y=412)
+        var mix2Sel = curIdx === 5;
+        svg.appendChild(sEl("rect", {
+          x: 32, y: 408, width: 142, height: 48, rx: 6,
+          fill: "var(--bg)", stroke: mix2Sel ? "var(--acc)" : "var(--hue-orange)",
+          "stroke-width": mix2Sel ? "2.4" : "1.4"
+        }));
+        svg.appendChild(sEl("text", { x: 103, y: 426, "text-anchor": "middle", "class": "topo-tag", fill: "var(--hue-orange)" }, "H_res (4×4) + 写回"));
+        svg.appendChild(sEl("text", { x: 103, y: 443, "text-anchor": "middle", "class": "topo-mono" }, "→ x_{l+1} [T, 4, 5120]"));
+
+        // Helper for clickable computation nodes in the right area (x: 210..840)
+        function drawNode(stepIdx, x, y, w, h, colVar, title, line1, line2, pill) {
+          var sel = curIdx === stepIdx;
+          var g = sEl("g", {
+            "class": "topo-node",
+            tabindex: "0",
+            role: "button",
+            "aria-label": title + "（点击查看公式与张量维度）"
+          });
+          g.appendChild(sEl("rect", {
+            "class": "topo-box",
+            x: x, y: y, width: w, height: h, rx: 8,
+            fill: colVar,
+            "fill-opacity": sel ? "0.20" : "0.09",
+            stroke: sel ? "var(--acc)" : colVar,
+            "stroke-width": sel ? "2.5" : "1.3"
+          }));
+          if (pill) {
+            var pw = Math.max(78, pill.length * 6.8 + 16);
+            g.appendChild(sEl("rect", { x: x + w - pw - 8, y: y + 8, width: pw, height: 18, rx: 9, fill: "var(--panel)", stroke: colVar, "stroke-opacity": "0.75" }));
+            g.appendChild(sEl("text", { x: x + w - pw / 2 - 8, y: y + 20.5, "text-anchor": "middle", "class": "topo-tag", fill: colVar }, pill));
+          }
+          g.appendChild(sEl("text", { x: x + 14, y: y + 23, "class": "topo-title" }, title));
+          if (line1) g.appendChild(sEl("text", { x: x + 14, y: y + 42, "class": "topo-mono" }, line1));
+          if (line2) g.appendChild(sEl("text", { x: x + 14, y: y + 58, "class": "topo-sub" }, line2));
+          g.addEventListener("click", function () { curIdx = stepIdx; renderSvg(); renderDrill(); });
+          g.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); curIdx = stepIdx; renderSvg(); renderDrill(); svg.querySelectorAll(".topo-node")[stepIdx].focus({preventScroll:true}); }
+          });
+          svg.appendChild(g);
+        }
+
+        // ---- ROW 1 (y: 18..90): ① mHC Pre-Aggregate + ② Engram Gate ----
+        // Arrow from 4-stream rail -> ① mHC Pre
+        svg.appendChild(sEl("line", { x1: 188, y1: 54, x2: 214, y2: 54, stroke: "var(--hue-violet)", "stroke-width": "2", "marker-end": "url(#arr-violet-" + uid + ")" }));
+        drawNode(
+          0, 218, 18, 286, 72, "var(--hue-violet)",
+          "① Single-Pass mHC 聚合",
+          "H_pre = σ(H̃_pre) [1×4] @ x_l",
+          "输出单流 x_in: [T, 5120]（Mega-mHC 融合）",
+          "4 流→1 流"
+        );
+
+        svg.appendChild(sEl("line", { x1: 504, y1: 54, x2: 530, y2: 54, stroke: "var(--hue-green)", "stroke-width": "2", "marker-end": "url(#arr-green-" + uid + ")" }));
+        drawNode(
+          1, 534, 18, 308, 72, "var(--hue-green)",
+          "② Engram 哈希查表 + 门控融合",
+          "DRAM 预取 e_t → g = σ(q·k) ⊙ v",
+          "x' = x_in + g⊙v : [T, 5120]（L1/L14 挂载）",
+          "Host DRAM"
+        );
+
+        // Wire down from Row 1 -> Row 2 (③ Q/KV Proj)
+        svg.appendChild(sEl("path", {
+          d: "M 688 90 L 688 106 L 370 106 L 370 122",
+          fill: "none", stroke: "var(--hue-blue)", "stroke-width": "1.8",
+          "marker-end": "url(#arr-blue-" + uid + ")"
+        }));
+        svg.appendChild(sEl("text", { x: 528, y: 102, "text-anchor": "middle", "class": "topo-mono", fill: "var(--hue-blue)" }, "RMSNorm(x') : [T, 5120]"));
+
+        // ---- ROW 2 (y: 126..202): ③ Low-Rank Q / Shared KV Projection ----
+        drawNode(
+          2, 218, 126, 624, 74, "var(--hue-blue)",
+          "③ 低秩 Q 投影 + 共享 KV + 部分旋转",
+          "Q 路: [T,5120] → W_dq [T,1280] → W_uq [T, 64, 512] （含 RoPE）",
+          "KV 路: 单头共享 [T, 1, 512]，其中末 64 维应用 RoPE",
+          "q_rank=1280 · KV_h=1"
+        );
+
+        // Wire down from ③ -> ④ CSA2 + FP4 MLA
+        svg.appendChild(sEl("line", { x1: 530, y1: 200, x2: 530, y2: 224, stroke: "var(--hue-cyan)", "stroke-width": "2", "marker-end": "url(#arr-cyan-" + uid + ")" }));
+        svg.appendChild(sEl("text", { x: 540, y: 216, "class": "topo-mono", fill: "var(--hue-cyan)" }, "Q:[T,64,512]（含 RoPE）+ FP4 KV 页"));
+
+        // ---- ROW 3 (y: 228..302): ④ CSA2 Hierarchical Indexer + FP4 MLA ----
+        drawNode(
+          3, 218, 228, 624, 74, "var(--hue-cyan)",
+          "④ CSA2 分层稀疏索引 + FP4 片上反量化 MLA 精算",
+          "Indexer 选 Top-K 页 (Full→Reindex→Reuse) → SRAM 片上 FP4→BF16 反量化",
+          "Softmax(Q·K_sel^T / √d) · V_sel  ➔  输出多头 O_raw : [T, 64, 512] (= 32,768 维)",
+          "1M 算力封顶"
+        );
+
+        // Wire down from ④ -> ⑤ O-Proj + mHC Post
+        svg.appendChild(sEl("line", { x1: 530, y1: 302, x2: 530, y2: 324, stroke: "var(--hue-violet)", "stroke-width": "2", "marker-end": "url(#arr-violet-" + uid + ")" }));
+        svg.appendChild(sEl("text", { x: 540, y: 317, "class": "topo-mono", fill: "var(--hue-violet)" }, "O_raw : [T, 64, 512]"));
+
+        // ---- ROW 4 (y: 328..396): ⑤ Grouped Low-Rank O-Proj + mHC Writeback ----
+        drawNode(
+          4, 218, 328, 624, 68, "var(--hue-violet)",
+          "⑤ 分组低秩 O-Proj + mHC 流形混合写回",
+          "O_raw [T,32768] → 8 组低秩 (o_rank=1024) → y_attn [T,5120] → H_post^T (4×1)",
+          "与左轨 H_res (4×4 Sinkhorn)·x_l 汇合，输出中段 4 路残差态 x_mid : [T, 4, 5120]",
+          "o_rank=1024 (8g)"
+        );
+        // Arrow from ⑤ back into Left Rail Mix 1!
+        svg.appendChild(sEl("path", {
+          d: "M 218 358 L 196 358 L 196 316 L 178 316",
+          fill: "none", stroke: "var(--hue-violet)", "stroke-width": "2",
+          "marker-end": "url(#arr-violet-" + uid + ")"
+        }));
+
+        // Arrow from Left Rail (x_mid) into ⑥ MoE FFN
+        svg.appendChild(sEl("line", { x1: 188, y1: 422, x2: 214, y2: 422, stroke: "var(--hue-orange)", "stroke-width": "2", "marker-end": "url(#arr-orange-" + uid + ")" }));
+
+        // ---- ROW 5 (y: 414..496): ⑥ mHC Pre + SwiGLU MoE + mHC Writeback ----
+        drawNode(
+          5, 218, 412, 624, 84, "var(--hue-orange)",
+          "⑥ mHC 聚合 + 细粒度 SwiGLU MoE + 第二轮 mHC 写回",
+          "H_pre·x_mid → RMSNorm [T,5120] → Router Top-K + Shared + Routed SwiGLU (d_ff=2304)",
+          "加权 Combine → y_moe [T,5120] → 回写左轨 H_res·x_mid + H_post^T·y_moe → x_{l+1} [T,4,5120]",
+          "8B(P) / 16B(D)"
+        );
+        // Arrow from ⑥ back into Left Rail Mix 2!
+        svg.appendChild(sEl("path", {
+          d: "M 218 468 L 196 468 L 196 440 L 178 440",
+          fill: "none", stroke: "var(--hue-orange)", "stroke-width": "2",
+          "marker-end": "url(#arr-orange-" + uid + ")"
+        }));
+      }
+
+      if (prevBtn) prevBtn.addEventListener("click", function () { if (curIdx > 0) { curIdx--; renderSvg(); renderDrill(); } });
+      if (nextBtn) nextBtn.addEventListener("click", function () { if (curIdx < STEPS.length - 1) { curIdx++; renderSvg(); renderDrill(); } });
+      if (resetBtn) resetBtn.addEventListener("click", function () { curIdx = 0; renderSvg(); renderDrill(); });
+
+      renderSvg();
+      renderDrill();
+    });
+  })();
+
+  /* =========================================================================
+     DeepSeek-V4.1-Flash 上下文长度与显存/算力账本模拟器（32K–1M）
+     ========================================================================= */
+  (function initDsV41Budget() {
+    var figs = document.querySelectorAll('[data-fam-budget="ds-v41"]');
+    if (!figs.length) return;
+    var NS = "http://www.w3.org/2000/svg";
+    function sEl(tag, attrs, txt) {
+      var el = document.createElementNS(NS, tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function (k) {
+          if (attrs[k] !== undefined && attrs[k] !== "") el.setAttribute(k, String(attrs[k]));
+        });
+      }
+      if (txt !== undefined) el.textContent = txt;
+      return el;
+    }
+
+    function fmtGB(gb) {
+      if (gb >= 1024) return (gb / 1024).toFixed(2) + " TB";
+      if (gb >= 100) return gb.toFixed(0) + " GB";
+      if (gb >= 10) return gb.toFixed(1) + " GB";
+      return gb.toFixed(2) + " GB";
+    }
+    function fmtCtx(k) {
+      return k >= 1024 ? "1M (1,024K)" : k + "K";
+    }
+
+    figs.forEach(function (fig) {
+      var svg = fig.querySelector("[data-budget-svg]");
+      var noteEl = fig.querySelector("[data-budget-note]");
+      var slider = fig.querySelector("[data-budget-ctx-slider]");
+      var ctxValEl = fig.querySelector("[data-budget-ctx-val]");
+      var ctxBtns = fig.querySelectorAll("[data-budget-ctx]");
+      var bBtns = fig.querySelectorAll("[data-budget-b]");
+      if (!svg) return;
+
+      var ctxK = 1024;
+      var batchB = 16;
+      var outTok = 512;
+
+      function syncBtns() {
+        if (slider) slider.value = String(ctxK);
+        if (ctxValEl) ctxValEl.textContent = fmtCtx(ctxK);
+        ctxBtns.forEach(function (btn) {
+          btn.classList.toggle("is-active", Number(btn.getAttribute("data-budget-ctx")) === ctxK);
+        });
+        bBtns.forEach(function (btn) {
+          btn.classList.toggle("is-active", Number(btn.getAttribute("data-budget-b")) === batchB);
+        });
+      }
+
+      function render() {
+        syncBtns();
+        var tokens = ctxK * 1024;
+        // Bytes per token across full model
+        var gqaGB = (tokens * batchB * 327680) / (1024 * 1024 * 1024); // ~320 KB/tok (70B BF16 GQA)
+        var mlaGB = (tokens * batchB * 71680) / (1024 * 1024 * 1024);  // ~70 KB/tok (V3 BF16 MLA)
+        var v41GB = (tokens * batchB * 890) / (1024 * 1024 * 1024);    // ~890 B/tok (V4.1-Flash CED+FP4)
+
+        // Active parameter-tokens (in B-param * K-tokens) for heavy-input Agent (input=ctxK*1024, output=512)
+        var symAct = (tokens * 37 + outTok * 37) / 1e6; // relative unit (T-param-tokens)
+        var v41PrefillAct = (tokens * 8) / 1e6;
+        var v41DecodeAct = (outTok * 16) / 1e6;
+        var v41Act = v41PrefillAct + v41DecodeAct;
+        var speedup = symAct / v41Act;
+
+        svg.textContent = "";
+        svg.appendChild(sEl("rect", { x: 6, y: 6, width: 848, height: 320, rx: 10, fill: "var(--bg)", stroke: "var(--line)" }));
+
+        // ---- TOP PANEL: KV Cache HBM Footprint Comparison (Log scale bar for readability) ----
+        svg.appendChild(sEl("rect", { x: 18, y: 16, width: 824, height: 152, rx: 8, fill: "var(--panel)", "fill-opacity": "0.35", stroke: "var(--line-strong)" }));
+        svg.appendChild(sEl("text", { x: 32, y: 37, "class": "fam-vendor", fill: "var(--hue-cyan)" }, "1. KV Cache 显存占用实算（" + fmtCtx(ctxK) + " × B=" + batchB + "，对数比例尺）"));
+        svg.appendChild(sEl("text", { x: 828, y: 37, "text-anchor": "end", "class": "fam-mono-dim" }, "较传统 GQA 压缩 ~368× · 较前代 MLA 压缩 ~80×"));
+
+        var barX = 256;
+        var maxBarW = 396;
+        var logMax = Math.log10(Math.max(gqaGB, 100) + 1);
+        function barW(gb) {
+          var v = Math.log10(gb + 1) / logMax;
+          return Math.max(10, Math.min(maxBarW, Math.round(v * maxBarW)));
+        }
+        // 80GB single-GPU reference line
+        var refX = barX + barW(80);
+        svg.appendChild(sEl("line", { x1: refX, y1: 48, x2: refX, y2: 156, stroke: "var(--hue-red)", "stroke-width": "1.2", "stroke-dasharray": "3,3" }));
+        svg.appendChild(sEl("text", { x: refX + 4, y: 58, "class": "fam-mono-dim", fill: "var(--hue-red)" }, "80GB 单卡线"));
+
+        var kvRows = [
+          { lbl: "传统 GQA (BF16 · ~320KB/tok)", gb: gqaGB, col: "var(--hue-red)", tag: "远超单机显存" },
+          { lbl: "前代 MLA (BF16 · ~70KB/tok)", gb: mlaGB, col: "var(--hue-orange)", tag: "需跨机大池" },
+          { lbl: "V4.1-Flash (FP4 · 890B/tok)", gb: v41GB, col: "var(--hue-cyan)", tag: v41GB <= 80 ? "单卡 80G 可装" : "8 卡轻松容纳" }
+        ];
+        kvRows.forEach(function (r, idx) {
+          var ry = 66 + idx * 32;
+          var w = barW(r.gb);
+          svg.appendChild(sEl("text", { x: 32, y: ry + 14, "class": idx === 2 ? "fam-model" : "fam-mono-dim" }, r.lbl));
+          svg.appendChild(sEl("rect", { x: barX, y: ry, width: maxBarW, height: 19, rx: 4, fill: "var(--bg)", stroke: "var(--line)" }));
+          svg.appendChild(sEl("rect", { x: barX, y: ry, width: w, height: 19, rx: 4, fill: r.col, "fill-opacity": idx === 2 ? "0.85" : "0.42" }));
+          svg.appendChild(sEl("text", { x: barX + maxBarW + 12, y: ry + 13.5, "class": "fam-mono", fill: r.col }, fmtGB(r.gb) + " · " + r.tag));
+        });
+
+        // ---- BOTTOM LEFT: Asymmetric Prefill/Decode Compute Savings ----
+        svg.appendChild(sEl("rect", { x: 18, y: 178, width: 404, height: 136, rx: 8, fill: "var(--panel)", "fill-opacity": "0.35", stroke: "var(--line-strong)" }));
+        svg.appendChild(sEl("text", { x: 32, y: 199, "class": "fam-vendor", fill: "var(--hue-blue)" }, "2. 重输入 Agent 激活计算量（输出 512 tok）"));
+        var cBarW = 240;
+        var v41W = Math.max(14, Math.round((v41Act / symAct) * cBarW));
+
+        svg.appendChild(sEl("text", { x: 32, y: 226, "class": "fam-mono-dim" }, "对称 37B 激活（Prefill/Decode 同 37B）"));
+        svg.appendChild(sEl("rect", { x: 32, y: 233, width: cBarW, height: 18, rx: 4, fill: "var(--hue-orange)", "fill-opacity": "0.45" }));
+        svg.appendChild(sEl("text", { x: 32 + cBarW + 10, y: 246, "class": "fam-mono" }, "100% 基准"));
+
+        svg.appendChild(sEl("text", { x: 32, y: 272, "class": "fam-model" }, "V4.1-Flash（Prefill 8B / Decode 16B）"));
+        svg.appendChild(sEl("rect", { x: 32, y: 279, width: cBarW, height: 18, rx: 4, fill: "var(--bg)", stroke: "var(--line)" }));
+        svg.appendChild(sEl("rect", { x: 32, y: 279, width: v41W, height: 18, rx: 4, fill: "var(--hue-blue)", "fill-opacity": "0.85" }));
+        svg.appendChild(sEl("text", { x: 32 + cBarW + 10, y: 292, "class": "fam-mono", fill: "var(--hue-blue)" }, "仅占 " + (100 / speedup).toFixed(1) + "%（省 " + speedup.toFixed(1) + "×）"));
+
+        // ---- BOTTOM RIGHT: Weight Residency Split (HBM vs Host DRAM) ----
+        svg.appendChild(sEl("rect", { x: 434, y: 178, width: 408, height: 136, rx: 8, fill: "var(--panel)", "fill-opacity": "0.35", stroke: "var(--line-strong)" }));
+        svg.appendChild(sEl("text", { x: 448, y: 199, "class": "fam-vendor", fill: "var(--hue-green)" }, "3. 748B 总参数分层驻留（HBM vs DRAM）"));
+
+        var totW = 376;
+        var hbmW = Math.round(totW * (552 / 748));
+        var dramW = totW - hbmW;
+        svg.appendChild(sEl("rect", { x: 448, y: 222, width: hbmW, height: 28, rx: 5, fill: "var(--hue-blue)", "fill-opacity": "0.25", stroke: "var(--hue-blue)" }));
+        svg.appendChild(sEl("text", { x: 448 + hbmW / 2, y: 240, "text-anchor": "middle", "class": "fam-mono" }, "552B 主干 · FP8 ≈ 552GB (HBM)"));
+
+        svg.appendChild(sEl("rect", { x: 448 + hbmW + 4, y: 222, width: dramW - 4, height: 28, rx: 5, fill: "var(--hue-green)", "fill-opacity": "0.25", stroke: "var(--hue-green)", "stroke-dasharray": "4,2" }));
+        svg.appendChild(sEl("text", { x: 448 + hbmW + dramW / 2, y: 240, "text-anchor": "middle", "class": "fam-mono", fill: "var(--hue-green)" }, "196B DRAM"));
+
+        svg.appendChild(sEl("text", { x: 448, y: 274, "class": "fam-mono-dim" }, "• 8×80G HBM (640GB) 装完 552GB 主干后剩 ~88GB KV 池"));
+        svg.appendChild(sEl("text", { x: 448, y: 294, "class": "fam-mono-dim" }, "• 当前 " + fmtCtx(ctxK) + " × B=" + batchB + " KV 仅占 " + fmtGB(v41GB) + "，" + (v41GB <= 88 ? "单机 8×80G 即可跑满!" : "建议 8×96G 或 PD 分离扩容")));
+
+        if (noteEl) {
+          noteEl.textContent = "在 " + fmtCtx(ctxK) + " 上下文、B=" + batchB + " 并发下：传统 BF16 GQA 的 KV Cache 高达 " + fmtGB(gqaGB) + "，前代 BF16 MLA 为 " + fmtGB(mlaGB) + "，而 DeepSeek-V4.1-Flash 凭借 CED 投影共享与 FP4 (E2M1) 压缩仅需 " + fmtGB(v41GB) + "；同时在重输入 Agent 场景（输出 512 tok）下，8B Prefill / 16B Decode 非对称激活较 37B 对称模型节省约 " + speedup.toFixed(1) + "× 激活计算量。";
+        }
+      }
+
+      if (slider) {
+        slider.addEventListener("input", function () {
+          ctxK = Number(slider.value) || 1024;
+          render();
+        });
+      }
+      ctxBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          ctxK = Number(btn.getAttribute("data-budget-ctx")) || 1024;
+          render();
+        });
+      });
+      bBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          batchB = Number(btn.getAttribute("data-budget-b")) || 16;
+          render();
+        });
+      });
+
+      render();
+    });
+  })();
 
 })();

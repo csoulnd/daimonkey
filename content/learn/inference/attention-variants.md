@@ -23,12 +23,13 @@ Attention 是 Transformer 内部唯一跨 token 交换信息的模块，也是�
 
 对单个注意力头，设 Query 形状 `[Sq, d]`、历史 Key `[Sk, d]`、历史 Value `[Sk, dv]`：
 
-```text
-1. 匹配打分：  S = (Q @ Kᵀ) / √d        [Sq, Sk]   ← 沿特征轴 d 归约
-2. 因果掩码：  对所有 k_pos > q_pos 的位置加 −∞（必须在 Softmax 之前！）
-3. 权重归一化：H = softmax(S, dim=-1)    [Sq, Sk]   ← 沿 key token 轴 Sk 归一化
-4. 信息汇总：  O = H @ V                 [Sq, dv]   ← 沿 key token 轴 Sk 归约
+```math
+S = \frac{Q K^{\top}}{\sqrt{d}} + M_{\text{causal}}, \qquad
+H = \operatorname{softmax}(S,\; \text{dim}=-1), \qquad
+O = H V
 ```
+
+其中 `Q` 形状 `[Sq, d]`、`K` 形状 `[Sk, d]`、`V` 形状 `[Sk, dv]`；`M_causal` 为因果掩码（对所有 `k_pos > q_pos` 位置填 `−∞`，必须在 Softmax 之前施加）；`S` 与注意力权重 `H` 形状为 `[Sq, Sk]`；输出 `O` 形状为 `[Sq, dv]`。
 
 两条必须记牢的推理细节：
 
@@ -60,10 +61,14 @@ arch-attn-mla-absorb
 
 利用矩阵乘法的结合律，Decode 阶段无需还原每个历史 token 的大 `K` 与大 `V`：
 
-```text
-朴素展开：  score = q · (c_KV · W_UK)ᵀ           ← 要对全历史 Sk 个 token 展开大矩阵 K！
-矩阵吸收：  score = (q · W_UKᵀ) · c_KVᵀ          ← 把 W_UKᵀ 提前乘到单个 query q 上！
+```math
+\begin{aligned}
+\text{朴素展开：}\quad \text{score} &= q \cdot \bigl(c_{\text{KV}} W_{\text{UK}}\bigr)^{\top} \\[4pt]
+\text{矩阵吸收：}\quad \text{score} &= \bigl(q W_{\text{UK}}^{\top}\bigr) \cdot c_{\text{KV}}^{\top}
+\end{aligned}
 ```
+
+其中 `q` 为当前单个 query 向量，`c_KV` 为历史 token 缓存的低维压缩潜向量，`W_UK` 为 Key 的升维投影权重；矩阵吸收利用结合律把 `W_UKᵀ` 提前乘到 `q` 上，避免对全部 `Sk` 个历史 token 展开完整 Key 矩阵。
 
 同理，在 `H @ V = H @ (c_KV · W_UV)` 后接输出投影 `W_O` 时，先在低维潜空间里算完 `o_lat = H @ c_KV`，再把 `W_UV` 合并吸收进 `W_O` 一次投影回隐藏维 `D`！
 
@@ -112,15 +117,9 @@ assert all(abs(a - b) < 1e-12 for a, b in zip(score_naive[0], score_absorb[0]))
 
 下一篇[FFN、激活函数、Norm 与残差](/learn/inference/ffn-norm)将深入 Transformer 的另一半主力——门控 FFN、常见激活函数、归一化与残差主干。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python MLA 矩阵吸收等价性验证已在 Python 3.12 实测断言通过。
 
 - [Vaswani et al., Attention Is All You Need](https://arxiv.org/abs/1706.03762)
 - [Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245)
 - [DeepSeek-AI, DeepSeek-V2（MLA 与矩阵吸收）](https://arxiv.org/abs/2405.04434)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：MHA/GQA/MQA/MLA 与投影吸收（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 重构强化四代注意力 KV 账本、MLA 解耦 RoPE 与矩阵吸收代数推导，并补齐与混合/稀疏注意力的衔接；移除自测；升级为两组双主题原生交互图（`arch-attn-kv` / `arch-attn-mla-absorb`） |

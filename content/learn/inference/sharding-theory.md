@@ -39,20 +39,22 @@ theory-sharding-svg
 
 - **切分方式**：按 Megatron 经典的**列切 + 行切**把同一层内的权重矩阵拆到 `N` 张卡上——Attention 按头数拆 `W_Q/W_K/W_V`（列切）与 `W_O`（行切），FFN 先列切 `W_gate/W_up` 再行切 `W_down`；
 - **资源收益**：
-  - 单卡权重显存与 KV Cache 均**严格降为 `1/N`**；
-  - 更关键的是，`N` 张卡**并行从各自 HBM 读取 `1/N` 权重**，等效聚合了接近 **`N` 倍的 HBM 带宽与 `N` 倍的峰值算力**——因此 **TP 是唯一能直接大幅压低单请求 TTFT 与 Decode TPOT 的切分策略！**
-- **通信代价（高频、强同步）**：每经过 1 层 Transformer，Attention 的 `W_O` 之后和 FFN 的 `W_down` 之后各产生 **1 次 `AllReduce`**（每层 2 次，整网 `L` 层共 `2L` 次），且直接挡在主干前向路径上！
+  - 可均分且不复制的权重和 KV 各降为 `1/N`。GQA 的 KV 头不够分时，某些实现会复制。
+  - 多卡可以并行读取本地权重，但能否缩短单请求时延，还要扣除同步与负载不均的代价。
+- **通信代价**以常见行并行输出为例，若每层分别在 Attention 和 FFN 输出处做一次 AllReduce，共 `2L` 次。其他布局和融合方式会改变次数。
 - **单卡 Ring AllReduce 理论流量公式**（批次 token 数 `T`，隐藏维 `D`，激活精度 `b` 字节）：
 
-```text
-Bytes_per_AR_per_rank = 2 · ((N - 1) / N) · T · D · b
+```math
+\text{Bytes}_{\text{AR\_per\_rank}} = 2 \cdot \frac{N - 1}{N} \cdot T \cdot D \cdot b
 ```
 
-代入一组真实数字感受它的威力（Python 精确验算，`TP=8, L=80, D=8192, BF16`）：
+其中 `N` 为张量并行卡数（TP size），`T` 为批次 token 数，`D` 为隐藏维度，`b` 为激活单元素字节数。
 
-- **Decode 小并发（`T = 1`）**：单次 AllReduce 张量仅 **16 KB**，带宽几乎用不满，160 次同步全卡在**微秒级通信启动延迟（Latency-bound）**上（哪怕每次 10 μs 也要白白花掉 1.6 ms）；
-- **Prefill（`T = 4096`）**：单次张量达 **64 MB**，80 层 160 次 AllReduce 累计每卡流量高达 **17.50 GB**！走机内 **450 GB/s NVLink** 仅约 **38.9 ms**；一旦跨 PCIe（50 GB/s）就会暴涨到 **350 ms** 彻底拖垮性能！
-- **铁律**：**TP 几乎必须严格限制在具备高带宽机内互联（NVLink / HCCS）的单节点内**（常见 `TP = 2 / 4 / 8`），且 `TP` 不能超过 GQA 的 `n_kv` 头数（否则 KV 会被迫重复存储）。
+用一组教学参数复算，`TP=8, L=80, D=8192, BF16`。上式只计每个 rank 的发送量，假设各次通信串行。
+
+- **Decode** 单行输入 `8192 × 2 = 16 KiB`，环上发送 `16 × 1.75 = 28 KiB`。若每次启动 10 μs，160 次仅启动就需 1.6 ms。
+- **Prefill** 的 4096 行共 64 MiB，每次发送 112 MiB。160 次共 `17920 MiB = 17.5 GiB`。按有效单向带宽 450 或 50 GB/s（十进制），纯传输分别约 41.8 或 375.8 ms。
+- **以 M2.5 为例**，[TP=8 和 16 的对照](/learn/inference/parallel-communication#tp-case)展示了 KV 复制的边界。比较每卡驻留量时，别把这里的发送量也加进去。
 
 ### 1.3 PP（Pipeline Parallelism，流水线并行）：按层切分，专攻跨机装超大模型
 
@@ -79,7 +81,7 @@ Bytes_per_AR_per_rank = 2 · ((N - 1) / N) · T · D · b
 | 切分策略 | 切分维度 | 单卡权重 | 单卡 KV | 单请求时延（TTFT/TPOT） | 系统总吞吐 | 集合通信原语 | 匹配的硬件互联层 |
 |---|---|---|---|---|---|---|---|
 | **DP** | 请求 Batch | `1×`（不省） | 总池 `N×` | 不变 | **近线性 `N×`** | 无（仅路由） | 跨机普通网络 |
-| **TP** | 层内矩阵 / 头 | **`1/N`** | **`1/N`**（`N≤n_kv`） | **显著下降**（聚带宽/算力） | 提升 | 每层 **2×AllReduce** | **机内 NVLink / HCCS** |
+| **TP** | 层内矩阵 / 头 | 可均分部分 `1/N` | 按头均分或复制 | 取决于计算与同步 | 随负载而变 | 示例每层 2 次 AllReduce | 优先高速互联 |
 | **PP** | 模型层数 `L` | **`1/N`** | **`1/N`** | 略增（串行+转发） | 需 Micro-batch 填满 | 段间 **P2P Send/Recv** | 跨机以太网 / IB |
 | **EP** | MoE 专家数 `E` | 专家 **`1/N`** | 不切（常配 DP/TP） | 视通信与热点而定 | **大幅提升**（MoE） | 每层 **2×All-to-All** | **NVLink/HCCS 或高带宽 RDMA** |
 
@@ -93,13 +95,8 @@ Bytes_per_AR_per_rank = 2 · ((N - 1) / N) · T · D · b
 
 到这里，第五卷《推理理论分析》全部收官——我们用纯粹的物理与数学模型算清了**阶段资源、Roofline 算力带宽、显存状态与多卡切分**四笔硬账。下一卷[推理系统与优化：系统加速地图与 vLLM V1 全景](/learn/inference/system-intro)将正式进入真实推理引擎，看调度器、PagedAttention、EPLB/TBO、量化、投机解码与 Piecewise 图执行如何把这些理论上限榨成真实线上吞吐！
 
-## 参考与修订
-
-文中 TP=8（L=80, D=8192, BF16）Decode 16 KB 与 Prefill 17.50 GB 通信流量及 NVLink/PCIe 耗时测算均已在 Python 3.12 实测验算通过。
+## 参考资料
+流量按上文 Ring AllReduce 公式估算，未计协议开销、竞争或重叠。可对照[通信算子中的归约输入](/learn/inference/comm-and-sampling-ops#operator-case)。
 
 - [Shoeybi et al., Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism](https://arxiv.org/abs/1909.08053)
 - [Austin et al., How to Scale Your Model: Parallelism & Inference](https://jax-ml.github.io/scaling-book/inference/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：从显存、带宽、时延与通信量四维理论拆解 DP/TP/PP/EP（及 CP）切分策略与互联硬件匹配，配双主题对照图 `theory-sharding-svg` |

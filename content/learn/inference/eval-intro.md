@@ -58,11 +58,6 @@ eval-overview-svg
 
 接下来进入[性能评测指标与压测方法：TTFT、TPOT、Goodput 与压测工具](/learn/inference/perf-benchmark-metrics)，先把性能这笔账测准。
 
-## 参考与修订
-
+## 参考资料
 - [MLPerf Inference Datacenter Benchmark](https://mlcommons.org/benchmarks/inference-datacenter/)
 - [vLLM Benchmarking Suite Documentation](https://docs.vllm.ai/en/latest/benchmarking/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：建立推理工程性能与精度双门禁评测体系，厘清三类评测边界与受控对照四条铁律，配双主题全景图 `eval-overview-svg` |

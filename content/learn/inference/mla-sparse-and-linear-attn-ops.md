@@ -71,12 +71,7 @@ op-modern-seq-svg
 
 攻克完所有序列混合算子后，下一篇我们拆解 2026 百亿/万亿旗舰模型里最复杂、也最容易藏性能坑的算子流水线——[MoE 全链路算子：路由、重排、Grouped GEMM 与 EP 分发](/learn/inference/moe-execution-and-grouped-gemm)。
 
-## 参考与修订
-
+## 参考资料
 - [DeepSeek-AI: FlashMLA — Efficient MLA Decoding Kernels](https://github.com/deepseek-ai/FlashMLA)
 - [vLLM MLA & Mamba/GDN Attention Backends](https://github.com/vllm-project/vllm/tree/main/vllm/v1/attention/backends/mla)
 - [vllm-ascend MLA / SFA / Context Parallel & csrc Kernels](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/attention)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：对照 vLLM 与 vllm-ascend 拆解 MLA 双形态（FlashMLA / `npu_mla_prolog`）、动态稀疏索引（Lightning Indexer / SFA）、GDN 线性状态（Chunkwise / Recurrent）与 CP LSE 归约核，配双主题架构图 `op-modern-seq-svg` |

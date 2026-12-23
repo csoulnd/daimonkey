@@ -23,7 +23,7 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 47)
+        self.assertEqual(inference["total"], 51)
         self.assertGreaterEqual(inference["total"], inference["count"])
         planned = [c for p in inference["parts"] for c in p["chapters"] if c.get("planned")]
         self.assertEqual(planned, [])
@@ -69,7 +69,8 @@ class LearnContentTest(unittest.TestCase):
         self.assertEqual(rendered.count('<figure class="learn-math"'), 3)
         self.assertNotIn("language-learn-diagram", rendered)
         self.assertNotIn("<script", rendered)
-        self.assertIn("(m × n) @ (n × p) → (m × p)", rendered)
+        self.assertIn("language-math", rendered)
+        self.assertIn(r"(m \times n)", rendered)
         self.assertIn("第 1 列：1 × 1 + 2 × 2 = 5", rendered)
         self.assertIn('data-math-weight', rendered)
         self.assertIn('data-math-output', rendered)
@@ -90,9 +91,12 @@ class LearnContentTest(unittest.TestCase):
         fragment, _ = learn._render_markdown(
             body, "inference", "tensor-layout", set(articles), set())
         rendered = learn._render_diagrams(fragment, env)
-        self.assertEqual(rendered.count('<figure class="learn-math '), 3)
+        self.assertEqual(rendered.count('<figure class="learn-math '), 6)
         self.assertNotIn("language-learn-diagram", rendered)
         self.assertNotIn("<script", rendered)
+        self.assertIn('data-tensor-diagram="packing"', rendered)
+        self.assertIn('data-tensor-diagram="slice_split"', rendered)
+        self.assertIn('data-tensor-diagram="expand_bcast"', rendered)
         self.assertIn('data-tensor-diagram="heads"', rendered)
         self.assertIn('data-tensor-diagram="storage"', rendered)
         self.assertIn('data-tensor-diagram="ops"', rendered)
@@ -104,7 +108,7 @@ class LearnContentTest(unittest.TestCase):
         self.assertNotIn("information-theory", articles)
         env = Environment(loader=FileSystemLoader(learn.ROOT / "templates"), autoescape=True)
         expectations = [
-            ("probability", 2, ['data-prob-diagram="sampling"', 'data-prob-diagram="speculative"']),
+            ("probability", 3, ['data-prob-diagram="pipeline"', 'data-prob-diagram="sampling"', 'data-prob-diagram="speculative"']),
             ("numeric-formats", 3, ['data-num-diagram="bits"', 'data-num-diagram="quant"', 'data-num-diagram="schemes"']),
             ("hardware-basics", 2, ['data-hw-diagram="pipeline"', 'data-hw-diagram="hierarchy"']),
             ("inference-stack", 3, ['data-stack-diagram="ecosystem"', 'data-stack-diagram="gpu"', 'data-stack-diagram="exec"']),
@@ -117,10 +121,14 @@ class LearnContentTest(unittest.TestCase):
             ("moe", 2, ['data-arch2-diagram="moe_route"', 'data-arch2-diagram="moe_engram"']),
             ("long-context-structure", 2, ['data-arch2-diagram="lc_sparse"', 'data-arch2-diagram="lc_cost"']),
             ("model-families-intro", 1, ['data-fam-arch="vendors"']),
-            ("glm-family", 3, ['data-fam-model="glm5"', 'data-fam-model="glm53"', 'data-fam-model="glm53f"']),
-            ("deepseek-family", 3, ['data-fam-model="v4pro"', 'data-fam-model="v4flash"', 'data-fam-model="v41flash"']),
+            ("glm-5-and-53", 2, ['data-fam-model="glm5"', 'data-fam-model="glm53"']),
+            ("glm-53-flash", 1, ['data-fam-model="glm53f"']),
+            ("glm-54", 1, ['data-fam-model="glm54"']),
+            ("deepseek-v4", 2, ['data-fam-model="v4pro"', 'data-fam-model="v4flash"']),
+            ("deepseek-v41-flash", 3, ['data-fam-macro="ds-v41"', 'data-fam-model="v41flash"', 'data-fam-budget="ds-v41"']),
+            ("hunyuan-hy4-preview", 1, ['data-fam-model="hy4p"']),
+            ("hunyuan-hy4-flash", 1, ['data-fam-model="hy4f"']),
             ("qwen-family", 2, ['data-fam-model="qwen35"', 'data-fam-model="qwen38"']),
-            ("hunyuan-family", 2, ['data-fam-model="hy4p"', 'data-fam-model="hy4f"']),
             ("minimax-family", 3, ['data-fam-model="m1"', 'data-fam-model="m25"', 'data-fam-model="m3"']),
             ("request-lifecycle", 1, ['data-theory-diagram="stages"']),
             ("cost-model", 1, ['data-theory-lab="roofline"']),

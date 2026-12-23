@@ -29,7 +29,16 @@ op-comm-sample-svg
 
 ## 1. 集合通信与通算融合：打破 TP 多卡同步墙
 
-第五卷我们算过：在 `TP=8, L=80` 的多卡部署中，每跑 1 步 Decode 就要执行 **160 次 AllReduce**，但单次张量只有区区 **16 KB**；而 Prefill 阶段单次张量高达几十 MB，串行等通信会白白闲置庞大的矩阵算力。
+每层的集合通信次数取决于切分方式。例如 80 层且每层恰有两次独立 AllReduce，才得到每步 160 次。融合、序列并行和专家并行都可能改变这个计数。
+
+### 选了八个专家，就要跨卡发送八次吗？ {#operator-case}
+
+先分清输出投影的部分和与发给专家的激活。两种通信的目标不同。
+
+- **投影归约**取 TP=4。假设用 BF16 汇总每个 rank 的局部输出，一行 `3072 × 2 = 6144 B`，即 6 KiB。2048 行是 12 MiB。这里算的是每个 rank 的归约输入，链路流量还取决于算法和拓扑。
+- **专家交换**另设纯 EP=4，将 256 个专家按编号连续均分。教学路由为 `0、1、64、65、128、129、192、193`。从 rank 0 发起时，两条本地、六条远端，目的地只有三个远端 rank。若后端按目的 rank 去重，同一 token 的激活只需向每个远端 rank 发一次，再由目的端分给本地专家。实际还要看元数据和回传。
+
+分析时间线时，分别标出投影归约、专家分派和结果回收。只数专家个数，无法推算链路实际传输了多少字节。
 
 两大生态针对这个痛点演化出了各具代表性的“破墙利器”：
 
@@ -83,12 +92,7 @@ op-comm-sample-svg
 
 一切架构、系统与算子优化上线前，都必须经受最严格的科学与工程检验——最后一卷[评测：推理性能与精度评测全景](/learn/inference/eval-intro)将系统梳理当下最主流的**性能与精度评测指标、无损验证方法与权威评测数据集**！
 
-## 参考与修订
-
+## 参考资料
 - [vLLM Distributed Device Communicators (`custom_all_reduce` / `symm_mem`)](https://github.com/vllm-project/vllm/tree/main/vllm/distributed/device_communicators)
 - [vLLM V1 Sampler & RejectionSampler (`vllm/v1/sample/`)](https://github.com/vllm-project/vllm/tree/main/vllm/v1/sample)
 - [vllm-ascend MC2 MatMul-AllReduce & NPU Sampling](https://github.com/vllm-project/vllm-ascend)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：双栈对照拆解 CUDA `custom_all_reduce`/图融合与昇腾 MC2 核内通算融合，以及 FlashInfer 免排序大词表采样、`npu_top_k_top_p` 与零同步 `RejectionSampler`，配双主题架构图 `op-comm-sample-svg` |

@@ -104,14 +104,8 @@ assert prefix_hit_tokens(turn1, turn2_changed_first) == 0 # 开头改 1 个 toke
 
 下一篇[词嵌入、N-gram 条件记忆与输出头](/learn/inference/embedding)将说明这些整数 Token ID 如何通过静态查表进入连续向量空间，以及 DeepSeek Engram 如何用 N-gram 查表卸载静态知识记忆。
 
-## 参考与修订
-
+## 参考资料
 文中纯 Python Prefix 块匹配示例已在 Python 3.12 实测通过；交互图中的 Token ID 为教学编号。
 
 - [Hugging Face Transformers：Chat Templating 官方文档](https://huggingface.co/docs/transformers/chat_templating)
 - [vLLM：Tool Calling 与 Parser 文档](https://docs.vllm.ai/en/latest/features/tool_calling/)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-04 | v0.1–v0.2 | 初稿：分词流程、Chat Template 与停止条件（静态 SVG 图） |
-| 2026-11-23 | v0.3 | 聚焦现代 Agent 协议：深度补充 System Prompt、Tool Call / Function Calling、`<think>` 特殊标记、Tool/Reasoning Parser、受限解码与 Prefix Cache 前缀敏感性；移除自测；升级为两组双主题原生交互图（`arch-tok-bpe` / `arch-tok-template`） |

@@ -65,11 +65,6 @@ op-elem-fuse-svg
 
 清扫完这些最容易拖慢 Decode 的轻量融合算子后，下一篇我们正面硬刚整网最重、算力与带宽占比最高的基石——[稠密与量化矩阵乘（FP8 / INT8 / W4A16 / FP4）](/learn/inference/dense-and-quantized-gemm)。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM Model Executor Layers (LayerNorm / Activation / RoPE)](https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers)
 - [vllm-ascend Custom Ops & csrc/mrope](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/ops)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：定量对比融合前后 HBM 访存差距，对照 vLLM 与 vllm-ascend 拆解 Add+RMSNorm、SwiGLU、RoPE/mRoPE 及跨通信融合四大算子模式，配双主题架构图 `op-elem-fuse-svg` |

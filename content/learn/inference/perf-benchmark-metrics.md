@@ -31,7 +31,7 @@ eval-perf-svg
 | 类别 | 核心指标 | 精确定义与工程解读 |
 |---|---|---|
 | **单请求延迟** | **TTFT**（Time To First Token） | 从发起请求到收到第 1 个输出 token 的耗时；包含网络排队 + Tokenize + Prefill，决定“首字响应快不快” |
-| **单请求延迟** | **TPOT**（Time Per Output Token） | `(E2E - TTFT) / (输出总 token 数 - 1)`，即整条回复的**平均**字间耗时；倒数为单用户吐字速率（tok/s） |
+| **单请求延迟** | **TPOT**（Time Per Output Token） | 从首个到末个 token 的时间除以 `输出数 − 1`。输出不足两个时无定义。 |
 | **单请求延迟** | **ITL**（Inter-Token Latency） | 相邻两个输出 token 之间的**逐次真实间隔**；均值与 TPOT 接近，但 **P99 ITL** 能立刻暴露 Chunked 抢占或 GC 卡顿！ |
 | **单请求延迟** | **E2E Latency** | 端到端总耗时（非流式 API、批量离线推理与 Agent 工具同步等待核心关注项） |
 | **系统效率** | **Output / Total Throughput** | 单位时间内集群合计产出的**输出 tok/s**（常更关注）或**输入+输出总 tok/s**，归一化到单卡记为 **`tok/s/GPU`** |
@@ -42,11 +42,22 @@ eval-perf-svg
 
 很多厂商宣传海报只丢出一个极大 Batch（如 `B = 512`）跑出来的“峰值吞吐”，绝口不提此时单用户 TPOT 已经慢到 `180 ms/tok`（每秒只蹦 5 个字，根本没法交互！）。
 
-科学的对比方法永远是**扫描并发度（或到达率 QPS），画出「TPOT / ITL P99（横轴） vs 单卡吞吐 tok/s/GPU（纵轴）」的帕累托前沿曲线**：
+固定负载分布，扫描并发度或到达率。图中横轴使用每条请求平均间隔的 P99（TPOT P99），纵轴看输出吞吐。若关注逐次卡顿，另看 ITL 分布。
 
 - 在横轴上按业务需求划出 **SLA 红线**（例如交互对话要求 `TTFT P99 ≤ 1.5s`、`TPOT P99 ≤ 50ms`，即 `≥ 20 tok/s`）；
-- **SLA 红线左侧与帕累托曲线的交点，才是该架构真实可用的「最大 Goodput」**；
-- 只有当一项优化（如 FP8、MRV2、PD 分离、投机解码）把整条曲线往**左上角**推进（同延迟下吞吐更高，或同吞吐下延迟更低），才算真正的有效加速！
+- 红线左侧只表示 TPOT P99 通过，还要检查 TTFT 和失败率。计算 Goodput 要逐条核对是否同时达标。
+- 在相同约束下比较可持续吞吐，同时记录延迟变化。
+
+### 首个 token 快了，整场就更快吗？ {#request-case}
+
+下面用一组教学时间戳区分单条延迟和整场吞吐。比较两种配置时，固定输入、到达序列和缓存初态，同时报告失败数。
+
+- **一条成功请求**输入 8192、输出 128 个 token。客户端从 0 ms 发出，200 ms 收首个，2740 ms 收末个。TTFT 为 200 ms，TPOT 为 `(2740 − 200) ÷ 127 = 20 ms`，即首个之后平均 50 token/s。单次 ITL 仍可能超过 20 ms。
+- **一场测试**从首次发出到全部结束共 10 s，发出 10 条，成功 8 条各输出 128 个，失败 2 条不计产出。成功吞吐 `8 ÷ 10 = 0.8 请求/s`，输出吞吐 `8 × 128 ÷ 10 = 102.4 token/s`。若仅 6 条同时满足 TTFT ≤ 300 ms 和 TPOT ≤ 25 ms，Goodput 为 `0.6 请求/s`。
+
+若请求只输出一个 token，仍能报告 TTFT，但没有第二个时间戳可算 TPOT。
+
+若首字慢、后续却很稳，先把[请求时间线拆到调度器和 Worker](/learn/inference/framework-lifecycle#execution-case)，再判断该优化排队、计算还是传输。
 
 ## 3. 科学压测方法与必避的五大“假跑分”陷阱
 
@@ -78,12 +89,7 @@ eval-perf-svg
 
 性能数字跑漂亮了，但模型有没有变笨、量化有没有静默掉点？下一篇[精度评测方法与误差归因：量化/优化无损验证与对齐](/learn/inference/accuracy-eval-methods)将拆解三层精度验证体系与逐层二分排障法。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM Benchmarking Suite](https://docs.vllm.ai/en/latest/benchmarking/)
 - [NVIDIA AIPerf (GenAI-Perf Next)](https://github.com/ai-dynamo/aiperf)
 - [ModelScope EvalScope Performance Benchmark](https://github.com/modelscope/evalscope)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：梳理 TTFT/TPOT/ITL/Goodput/MFU-MBU 指标体系、帕累托前沿分析法、五大假跑分陷阱及主流压测工具，配双主题架构图 `eval-perf-svg` |

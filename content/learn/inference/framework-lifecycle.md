@@ -32,7 +32,7 @@ vLLM V1 彻底将系统切分成**三个职责单一的进程层级**，通过�
 
 - 负责 OpenAI 兼容 HTTP 路由、鉴权、参数校验、流式 SSE 响应推送；
 - **最关键的卸载**：把 **Tokenize、多模态图像/视频预处理（InputProcessor）与流式 Detokenize（OutputProcessor）** 全部留在前端进程，只把紧凑的整数 `prompt_token_ids` 和采样参数发给后端；
-- 可以按 CPU 核数横向多开 API Server 进程，彻底消除“CPU 分词拖慢 GPU”的经典瓶颈。
+- 增加 API Server 进程可以分摊分词负担。先检查 CPU 排队和进程间传输，再决定是否扩容。
 
 ### 1.2 第二层：EngineCore 调度核心进程（状态中枢）
 
@@ -50,12 +50,18 @@ vLLM V1 彻底将系统切分成**三个职责单一的进程层级**，通过�
 - **`ForwardContext` 与 `AttentionMetadata`**：在真正进入 `model(...)` 前，统一组装好本步的上下文对象（每个请求的序列长度、物理块表 `block_tables`、`slot_mapping`、以及多卡通信/多流重叠标志），供底层每一层直接读取；
 - **模型前向 + 设备端采样**：通过分段捕获的 CUDA Graph / ACL Graph 执行模型前向计算，紧接着在设备端完成采样或投机验证，最后只把极轻的 `sampled_token_ids` 回传给 `EngineCore`。
 
-## 2. 零气泡异步调度循环：如何把 CPU 耗时“藏”在 GPU 计算后面？
+### 首字的 200 ms 花在哪？ {#execution-case}
+
+以一条请求为例。假定同一时钟下，客户端在 0 ms 发出，20 ms 入队，80 ms 首次获调度，180 ms 采样完成，200 ms 收到首个 token。
+
+这 200 ms 中，首轮排队占 `80 − 20 = 60 ms`。中间 100 ms 还可能包含多轮等待。用同一请求 ID 对齐每轮获批 token 数、Worker 执行区间和首个返回事件。
+
+## 2. 异步调度能隐藏多少 CPU 耗时？ {#2-零气泡异步调度循环如何把-cpu-耗时藏在-gpu-计算后面}
 
 假设某款 Flash 模型单步 Decode 在 GPU 上只需要 **6 ms**，而 CPU 侧执行一次 Scheduler 规划 + 元数据准备 + D2H 取回上一步 Token ID 需要 **1.2 ms**。
 
-- **同步串行执行**：`CPU 准备 (1.2ms) → GPU 计算 (6.0ms) → 同步等结果 → CPU 准备 (1.2ms)`，单步实耗 `7.2 ms`，**17% 的硬件算力白白蒸发**！
-- **异步流水重叠（Async Scheduling）**：利用硬件命令队列（CUDA Stream / Ascend Stream）的异步提交特性——**当 GPU/NPU 正在忙着算第 `t` 步前向时，CPU 已经开始提前准备第 `t+1` 步的调度与元数据，并把下一批内核提前排进设备执行队列**！只要 `T_cpu < T_gpu`，整个 CPU 调度与 Python 框架开销就会被完美隐藏在设备计算耗时之下，GPU 时间轴上几乎看不到气泡。
+- **串行**时一轮 7.2 ms，设备等待占 `1.2 ÷ 7.2 ≈ 16.7%`。
+- **异步**时，能提前准备的下一步工作可以与当前计算重叠。理想稳态间隔为 `max(6, 1.2) = 6 ms`。若必须等采样结果才能继续，依赖链上仍有空隙。
 
 ## 3. 硬件插件化扩展机制：`vllm-ascend` 如何零侵入接入昇腾 NPU？
 
@@ -70,11 +76,6 @@ vLLM 设计了一套清晰的 **Plugin / Platform 分层接口**，`vllm-ascend`
 
 看清了 V1 “三层进程 + Persistent InputBatch + 插件扩展”的全局骨架之后，下一篇[Model Runner V2：从 V1 到 V2 的 GPU 原生与异步重构](/learn/inference/model-runner-v2)将直接与本篇对照，看 2026 年主流默认执行的 V2 如何彻底解耦状态与输入、将簿记推上 GPU。
 
-## 参考与修订
-
+## 参考资料
 - [vLLM V1 Architecture Deep Dive](https://blog.vllm.ai/2025/01/27/v1-engine-release.html)
 - [vllm-project/vllm-ascend Plugin Architecture](https://github.com/vllm-project/vllm-ascend)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-11-23 | v0.1 | 首稿上线：解剖 vLLM V1 三进程解耦骨架、Persistent InputBatch、零气泡异步调度循环及 vllm-ascend 四大插件挂载点，配双主题架构图 `sys-vllm-arch` |

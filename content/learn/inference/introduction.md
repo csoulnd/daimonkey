@@ -59,14 +59,5 @@ inference-stack
 - [**知识库** *csoulnd/InferTechNote* 查阅笔记、交流补充](https://github.com/csoulnd/InferTechNote){: .learn-contact }
 - [**邮件联系** *daidaicurry@foxmail.com* 交流想法与实践经验](mailto:daidaicurry@foxmail.com){: .learn-contact }
 
-## 参考与修订
-
+## 参考资料
 架构分层参考[昇腾软硬件平台](https://www.hiascend.com/)，框架职责参考[vLLM 架构说明](https://docs.vllm.ai/en/v0.32.0/design/arch_overview/)，按本教程的推理范围重新组织。
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-10-23 | v0.1 | 初稿：五卷结构、读法、写作约定 |
-| 2026-10-24 | v0.2–v0.6 | 重排七卷，补学习路线，将写作约定移入《知识库核心思路》 |
-| 2026-10-24 | v0.7 | 增加静态软硬件全景；数学与计算基础独立成卷，模型结构前置；三条路线改为文字 |
-| 2026-10-24 | v0.8 | 按当前目录同步八卷表；精简架构图为六层静态主干；优化结尾与联系入口 |
-| 2026-11-23 | v0.9 | 全系列 8 卷 47 篇完结校对：同步八卷表（推理理论分析 / 推理系统 V1·V2 / 核心算子与硬件后端 / 评测）及三条学习路线措辞 |

@@ -3,7 +3,7 @@ title: "张量基础：形状、布局与数据类型"
 type: guide
 domain: inference
 status: active
-one_liner: "从轴与形状出发，讲清逻辑视图与底层存储的分离、转置连续化、推理常见张量操作与真实显存账本。"
+one_liner: "从推理常见多维张量布局出发，讲清逻辑视图与底层存储分离、常见张量操作的实际存储变化与真实显存账本。"
 prereq: [linear-algebra]
 related: []
 sources:
@@ -17,407 +17,441 @@ sources:
   - https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/TensorShape.cpp
   - https://github.com/vllm-project/vllm/blob/128eb0f9ca383353a867009126683e97dd0312e8/vllm/model_executor/models/llama.py
   - https://github.com/vllm-project/vllm-ascend/blob/7d9e52da97606050f61f33275b9d9a0def86881a/vllm_ascend/attention/attention_v1.py
-version: "v0.5"
+version: "v0.7"
 ---
 
 # 张量基础：形状、布局与数据类型
 
-上一篇以二维矩阵 `Y = XW`（`[T, d_in]`）为主线，引入了 token 轴与 feature 轴。真实推理中，模型还要同时组织批（batch）、序列位置（sequence）和多个注意力头（head），于是代码里频繁出现 `[B, S, D]`、`reshape`、`permute`、`contiguous`、`split`、`gather` 与 `bfloat16`。
+上一篇以二维矩阵 `Y = XW`（`[T, d_in]`）为主线，引入了 token 轴与 feature 轴。实际推理过程中的张量组织形式通常是多维的，常见的有 `BSD`、`BSND`、`BNSD`、`TND` 等；同时在 metadata 准备阶段和预处理阶段还会出现很多诸如 `reshape`、`squeeze`、`permute`、`slice` 等张量操作，再结合数值精度的转化（如 `FP16`/`BF16` 与 `FP32`/`FP8` 互转），又会引入大量的类型转换（`cast` / `.to(dtype)`）操作。
 
-读懂这些操作，只看 `shape` 远远不够，必须始终分清两个视角：
+读懂这些多维布局与张量操作，只看 `shape` 远远不够，必须始终分清两个视角：
 
 - **逻辑视图（view 视角）**：由 `shape`、`stride` 和 `offset` 决定的逻辑形状与索引规则——也就是你写 `X[b, s, d]` 时“看到”的张量；
 - **底层存储（storage 视角）**：数据在一维线性内存（storage）里的真实物理排列——也就是硬件真正读写的一串连续槽位。
 
-本篇按三条主线推进：**先快速统一轴语义与形状运算 → 再深入拆解逻辑视图与底层存储的分离（重点回答为什么转置不拷贝，而「转置 + `contiguous()`」会改变存储方式）→ 最后把推理中的常见张量操作与真实显存峰值账本连起来。**
+我们即将学习的就是推理常见的张量布局和对应张量操作的实际变化。
 
-本文把张量作为深度学习中的多维数组来讲解，布局部分限定为普通稠密 strided 张量与 PyTorch 标准行主序连续格式；稀疏、分布式与硬件专用分块格式留给后续章节。
+## 1. 推理中常见的多维张量组织形式
 
-## 1. 轴语义与常见形状运算
-
-### 1.1 从二维 `[T, D]` 到 `[B, S, D]` 与打包 `[T, D]`
+### 1.1 按推理模块拆解常见张量布局：基础主干、Attention 与 MoE
 
 张量的 `shape` 是各轴长度的有序列表，轴的数量叫阶数（`ndim`），普通稠密张量的逻辑元素数等于各轴长度乘积 `numel`。口语里“三维张量”指 3 个轴，“特征维度为 4”指单轴长度；还要区分**矩阵秩**——一个 `[3, 4]` 矩阵永远是二阶张量，矩阵秩只反映数值上的线性无关方向数。
 
-在上一篇 `[T, D]` 的基础上加入批轴 `B`，把单条输入的 token 位置记为 `S`，多头时再把总特征 `D` 拆为头数 `H` 与每头维度 `d`（`D = H × d`）：
+在 `vLLM` 和 `vLLM-Ascend` 等真实推理引擎中，不同计算模块对轴的组织需求不同，常见布局可按实际使用场景拆分为三类：
 
-| 形状 | 阶数 | 典型含义 | 常见场景 |
+#### （1）基础主干与残差流布局：`BSD` 与紧凑打包 `TD`
+
+在 Embedding 输出、RMSNorm、稠密线性层（QKV/FFN 投影）以及层间残差流上，尚未拆出注意力头，张量只围绕**批（`B`）、序列位置（`S`）或有效 token 总数（`T`）、以及总隐藏特征（`D`，昇腾 CANN 文档常记为 `H`）**组织：
+
+| 布局名 | 形状记法 | 轴语义 | 典型推理使用场景 |
 |---|---|---|---|
-| `[B, S, D]` | 3 | 批、补齐后的序列位置、总特征 | 规则 batch 的线性层与残差流 |
-| `[T, D]` | 2 | 整个批次的有效 token 总数、总特征 | 去 padding 后的打包输入（packing） |
-| `[B, S, H, d]` / `[B, H, S, d]` | 4 | 拆头后的多头表示（`BSND` / `BNSD`） | 多头注意力的 Q / K / V |
+| `BSD`（或 `BSH`） | `[B, S, D]` | 批、补齐后的序列位置、总隐藏特征 | 规则矩形 batch 下的 Embedding、Norm、Linear 与层间残差流（变长请求需补 `PAD`） |
+| `TD`（去 padding 紧凑打包） | `[T, D]` | 整个批次去 padding 后的有效 token 总数、总隐藏特征 | 现代推理框架（vLLM / vLLM-Ascend）主干残差流的默认紧凑优化布局 |
 
-增加批轴不改变线性层的规则：`[B, S, D] @ [D, O] → [B, S, O]`。对照 [PyTorch v2.14.1 `Linear.forward`](https://github.com/pytorch/pytorch/blob/v2.14.1/torch/nn/modules/linear.py#L130-L134)，它直接把输入交给 `F.linear(input, self.weight, self.bias)`，按末轴做特征映射，保留前面所有批轴和序列轴。
+增加前置批轴不改变线性层的规则：`[B, S, D] @ [D, O] → [B, S, O]`。对照 [PyTorch v2.14.1 `Linear.forward`](https://github.com/pytorch/pytorch/blob/v2.14.1/torch/nn/modules/linear.py#L130-L134)，它直接把输入交给 `F.linear(input, self.weight, self.bias)`，按最后一轴做特征映射，保留前面所有批轴和序列轴。
 
-当批次里各请求长度不同（例如长度为 3 和 2），补齐成 `[2, 3, D]` 会产生无效 padding；推理引擎常把有效 token 紧凑拼成 `[T, D]`（`T = 3 + 2 = 5`），同时用边界数组 `boundaries = [0, 3, 5]` 标出两条请求的区间 `[0, 3)` 与 `[3, 5)`。打包不是简单的 `reshape(-1, D)`：它移除了 padding，且注意力算子必须依赖序列边界防止不同请求相互看见。
+#### （2）Attention 与 KV Cache 相关布局：`BSND`、`BNSD`、`TND` 与分页块布局
 
-### 1.2 索引、广播、归约与批量矩阵乘法
+进入多头注意力（MHA / GQA / MLA）阶段后，总特征 `D` 被拆分为头数 `N`（本篇公式中也记为 `H`）与单头维度 `d`（`D = N × d`），同时还要组织物理 KV Cache 池：
 
-日常追踪模型形状，抓住四条核心规则即可：
+| 布局名 | 形状记法 | 轴语义 | 典型推理使用场景 |
+|---|---|---|---|
+| `BSND` | `[B, S, H, d]` | 批、序列位置、注意力头、单头特征 | QKV 线性投影刚把末轴 `D` 拆成 `(H, d)` 后的自然顺序 |
+| `BNSD` | `[B, H, S, d]` | 批、注意力头、序列位置、单头特征 | 将头轴 `H` 提前，便于按最后两轴 `[S, d]` 做每个头独立的批量矩阵乘法 |
+| `TND` | `[T, H, d]` | 打包有效 token 总数、注意力头、单头特征 | 连续批处理下 FlashAttention / FIA 算子最常用的变长输入布局（需配序列边界 metadata） |
+| Paged KV（`NHD` / `HND`） | `[2, num_blocks, block_size, N_kv, d]`（或 `N_kv` 与 `block_size` 互换） | K/V、物理块数、每块 token 容量、KV 头数、单头特征 | vLLM / vLLM-Ascend 分页 KV 缓存池的典型物理存储形状（MLA 下则压缩为单头 `[num_blocks, block_size, 1, d_latent]`） |
 
-| 运算 | 形状规律 | 易错提醒 |
-|---|---|---|
-| 索引与切片 | 整数索引移除该轴（`X[:, 1, :] → [B, D]`）；切片保留该轴（`X[:, 1:2, :] → [B, 1, D]`） | 优先用 `squeeze(dim)` 显式指定轴，避免无参 `squeeze()` 在 `B=1` 时误删批轴 |
-| 广播（[官方规则](https://docs.pytorch.org/docs/2.14/notes/broadcasting.html)） | 从最右侧对齐，缺失前置轴按 `1` 补齐；每对轴相等或一方为 `1` | 形状合法 ≠ 语义正确：若 `B == D`，直接把 `[B]` 加到 `[B, S, D]` 会错加到特征轴，应显式写成 `[B, 1, 1]` |
-| 归约（`sum`/`mean`） | 沿指定轴聚合，`keepdim=True` 保留长度为 `1` 的轴以便继续广播 | `dim=-1` 沿特征轴聚合，`dim=1` 沿序列轴聚合，语义完全不同 |
-| 批量矩阵乘法（[matmul](https://docs.pytorch.org/docs/2.14/generated/torch.matmul.html)） | 最后两轴做矩阵乘法 `[M, K] @ [K, N] → [M, N]`，前面所有批轴按广播对齐 | 内侧相乘轴 `K` 必须严格相等，不通过广播补齐 |
+#### （3）MoE（混合专家）模块相关布局：Token-TopK 路由、展开激活与 3D 专家权重
 
-把批量矩阵乘法和归约连起来，就能一次追完多头注意力的核心形状链（设 query 长 `Sq`、key/value 长 `Sk`）：
+进入 MoE 层（如 DeepSeek / Qwen-MoE 的 `FusedMoE`）时，不再出现序列轴 `S`，而是围绕**有效 token 数（`T`）、每个 token 选中的专家数（`K`，即 Top-K）以及当前卡持有的专家数（`E`）**来组织：
 
-```text
-Q:                      [B, H, Sq, d]
-K.transpose(-2, -1):    [B, H, d,  Sk]
-scores = Q @ Kᵀ:        [B, H, Sq, Sk]   ← 沿末轴 d 点积
-weights = softmax(-1):  [B, H, Sq, Sk]   ← 沿 key 轴 Sk 归一化
-out = weights @ V:      [B, H, Sq, d]    ← 对 [B, H, Sk, d] 加权求和
+| 布局形态 | 形状记法 | 轴语义 | 典型推理使用场景 |
+|---|---|---|---|
+| Token-TopK 路由与展开布局 | 专家 ID `topk_ids [T, K]`、路由权重 `topk_weights [T, K]`；展开激活 `[T, K, D]` 或 `[T * K, D]` | 有效 token 数、Top-K 专家槽位、隐藏特征 | Router 选出 Top-K 专家后输出 `topk_ids`（直接是选中的专家编号）与 `topk_weights`（加权系数）；每个 token 按 `topk_ids` 分发给 `K` 个专家计算，再按 `topk_weights` 加权合并回 `[T, D]` |
+| 3D 专家权重布局 | `w13: [E, 2 * I, D]`、`w2: [E, D, I]` | 本地专家数、专家 FFN 中间维 `I`、隐藏维 `D` | 把当前卡上的 `E` 个专家权重打包成三维张量，供 Grouped GEMM 一次性消费 |
+| 专家分组紧凑布局（Grouped Ragged） | `[sum(tokens_per_expert), D]` + `expert_tokens_meta` | 按专家聚类重排后的总 token 行数、隐藏特征 | 将命中同一专家的 token 搬到连续行，配合每个专家的 token 计数列表送入 Grouped GEMM |
+
+### 1.2 为什么 `TD / TND` 是紧凑优化布局：带 PAD 的 `BSD` vs 无 PAD 的 `TD`
+
+普通多维张量（`BSD`）必须是一个**规则的矩形盒子**，每条请求的序列轴长度 `S` 只能迁就批次里最长的那一条。实际推理中，不同请求的长度往往相差悬殊（尤其是 Prefill 混着单 token 的 Decode）。例如一个批次包含 3 条请求，有效长度分别为 `5`、`2`、`1`（真实 token 总数只有 `8` 个）：
+
+- **带 PAD 的 `BSD`（`[3, 5, D]`）**：必须补齐成 `3 × 5 = 15` 个槽位，其中 `7` 个全是无效 `PAD` 填充空洞（近一半显存与算力都在算空气；长短悬殊时有效率甚至不足 5%）；
+- **无 PAD 的 `TD`（`[8, D]`，拆头后即 `TND [8, H, d]`）**：取消 `B` 和 `S` 的矩形约束，把所有有效 token 首尾相接排成一维连续序列，`0` 个 `PAD`、有效率 **100%**。
+
+```learn-diagram
+tensor-bsd-vs-td
 ```
+
+去掉 `B` 和 `S` 边界后，两类算子各得其所：
+- **Linear / RMSNorm / FFN / MoE** 本来就是逐 token 独立计算的，直接消费紧凑的 `[T, D]`，一丁点多余计算都没有；
+- **Attention** 是唯一需要区分“谁属于哪条请求”的环节——它在 **metadata 准备阶段** 额外构造前缀边界数组 `cu_seqlens`（vLLM 中称 `query_start_loc`，如上图 `[0, 5, 7, 8]`）、位置索引 `positions` 与 `slot_mapping` 等辅助张量，告诉算子 `[0, 5)`、`[5, 7)`、`[7, 8)` 分别属于不同请求，互不干扰。
+
+> **注意**：从 `BSD` 到 `TD / TND` 不是简单的 `reshape(-1, D)`——它剔除了所有无效 `PAD`，且下游 Attention 算子必须依赖配套的序列边界 metadata 来隔离不同请求。
+
+需要特别强调的是：**`BSD`、`BSND`、`BNSD`、`TND` 描述的首先都是逻辑轴顺序（view 视角）**。同一个逻辑形状背后，底层的物理内存排列可能完全不同。接下来我们先建立张量的底层物理模型，再用这把统一的尺子逐个拆解常见 PyTorch 张量操作。
+
+## 2. 底层物理模型：逻辑视图（View）与一维存储（Storage）
+
+### 2.1 一维线性 Storage 与地址映射公式
+
+物理内存（CPU DRAM 或 GPU/NPU HBM）本质上是一段**一维线性字节数组**，硬件里并没有天然的“三维或四维格子”。深度学习框架用一个极简的抽象把一维内存解释成多维张量（见 [PyTorch Tensor Attributes](https://docs.pytorch.org/docs/2.14/tensor_attributes.html)）：
+
+> **普通稠密 strided 张量 = 一块底层一维存储（storage） + 一份解释它的视图元数据（shape / stride / storage_offset / dtype / device）**
+
+| 视角 | 核心属性 | 回答的问题 |
+|---|---|---|
+| **逻辑视图（view 视角）** | `shape`、`stride`、`storage_offset` | 对外暴露的逻辑形状是什么？访问 `X[i₀, i₁, …]` 时该去哪个槽位取值？ |
+| **底层存储（storage 视角）** | `storage`、物理排列、`dtype`、`device` | 数据真实存放在哪块一维缓冲里？哪些元素在物理内存中彼此紧挨着？占多少真实字节？ |
+
+从逻辑视角看，**视图本质上是一个地址映射函数**。任意合法逻辑下标 `(i₀, i₁, …, iₙ₋₁)` 映射到底层一维 `storage` 的物理槽位与字节偏移为：
+
+```math
+\begin{aligned}
+\text{物理元素位置} &= \text{offset} + \sum_{k} \bigl(i_k \times \text{stride}_k\bigr) \\[4pt]
+\text{物理字节偏移} &= \text{物理元素位置} \times \text{element\_size}
+\end{aligned}
+```
+
+其中 `iₖ` 是第 `k` 轴的逻辑下标，`element_size` 是单个元素占用的字节数（由 `dtype` 决定）。
+
+- **`strideₖ`（步长）**：第 `k` 轴下标加 `1`（其余轴下标不动）时，在底层一维 `storage` 中需要跨过多少个**元素**；
+- **`offset`（`storage_offset`）**：逻辑起点 `X[0, 0, …]` 相对底层 `storage` 起始位置跳过多少个元素。
+
+### 2.2 标准连续（Contiguous）与零拷贝视图的统一判据
+
+后续分析每一个张量操作，只需要用以下两条判据：
+
+1. **标准行主序连续（Contiguous）**：
+   对所有轴长度大于 1 的稠密张量，PyTorch 默认行主序连续要求：**最后一轴 `stride = 1`，前面每一轴的步长等于其后所有轴长度的乘积**，即 `strideₖ = ∏ₘ>ₖ shapeₘ`（例如 `[2, 3, 4]` 的标准连续步长为 `(12, 4, 1)`）。物理直觉很直接：**按行主序（最后一轴变化最快）遍历逻辑张量时，地址公式算出的物理槽位恰好逐个 `+1`，逻辑顺序与物理排列完全重合。**（注：长度为 0 或 1 的退化轴不套用该简化公式，以 `is_contiguous()` 为准；`offset != 0` 的整行切片依然连续。）
+2. **零拷贝视图（Zero-Copy View） vs 物理拷贝（Copy）**：
+   只要一次张量操作**仅靠改写 `(shape, stride, offset)` 元数据就能表达新的索引映射**，框架就不搬动底层数据，返回共享同一块 `storage` 的零拷贝视图（`data_ptr()` 相同或仅偏移 `offset`）；一旦单组 `(shape, stride, offset)` 表达不了目标映射（或类型/排列强制改变），就必须**新分配 `storage` 并执行物理拷贝**。
+
+## 3. 常见张量操作逐个拆解
+
+### 3.1 索引、切片与增删轴：`slice`、`split`、`squeeze / unsqueeze`
+
+**核心结论**：只改写 `(shape, stride, offset)` 元数据，**零拷贝共享原 `storage`**。  
+**参考签名**：[`torch.split`](https://docs.pytorch.org/docs/2.14/generated/torch.split.html)、[`torch.squeeze`](https://docs.pytorch.org/docs/2.14/generated/torch.squeeze.html)、[`torch.unsqueeze`](https://docs.pytorch.org/docs/2.14/generated/torch.unsqueeze.html)、[`Tensor.untyped_storage`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.untyped_storage.html)。
 
 ```python
 import torch
 
-x = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4)
-assert tuple(x[:, 1, :].shape) == (2, 4)          # 整数降轴
-assert tuple(x[:, 1:2, :].shape) == (2, 1, 4)     # 切片保轴
+x = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4)   # stride=(12, 4, 1)
 
-# B == D 时的广播陷阱：必须显式补轴到 [B, 1, 1]
-z = torch.zeros(2, 3, 2)
-w = torch.tensor([10.0, 20.0])
-assert (z + w)[0, 0].tolist() == [10.0, 20.0]                  # 误加到特征轴
-assert (z + w[:, None, None])[1, 0].tolist() == [20.0, 20.0]   # 正确按批广播
+# 1. 整数索引降轴 vs 切片保轴（均为零拷贝视图）
+a = x[:, 1, :]         # shape=(2, 4),    stride=(12, 1),    offset=4（跳过第 0 行 4 个元素）
+b = x[:, 1:2, :]       # shape=(2, 1, 4), stride=(12, 4, 1), offset=4
+assert a.untyped_storage().data_ptr() == x.untyped_storage().data_ptr()
 
-# 批量矩阵乘法：注意力的打分与汇总形状
-B, H, Sq, Sk, d = 2, 2, 3, 4, 2
-q = torch.randn(B, H, Sq, d)
-k = torch.randn(B, H, Sk, d)
-v = torch.randn(B, H, Sk, d)
-scores = (q @ k.transpose(-2, -1)) / (d ** 0.5)
-out = torch.softmax(scores, dim=-1) @ v
-assert tuple(scores.shape) == (B, H, Sq, Sk) and tuple(out.shape) == (B, H, Sq, d)
+# 2. squeeze / unsqueeze：删增长度为 1 的退化轴（零拷贝）
+c = b.squeeze(1)       # shape=(2, 4)
+d = c.unsqueeze(1)     # shape=(2, 1, 4)
+
+# 3. 融合 QKV 按列 split：三个视图共享同一块 storage
+qkv = torch.arange(16).reshape(2, 8)
+q, k, v = qkv.split([4, 2, 2], dim=-1)
+assert q.storage_offset() == 0 and k.storage_offset() == 4 and v.storage_offset() == 6
+assert q.stride() == (8, 1) and not q.is_contiguous()        # 行间夹着 k 和 v，整体非连续
 ```
-
-## 2. 改形状与换轴：为什么 shape 对了元素还可能错
-
-### 2.1 `reshape` 重分组 vs `transpose / permute` 换轴
-
-同样把 `[2, 3]` 变成 `[3, 2]`：
-
-- **`reshape(3, 2)`** 保持原有逻辑遍历顺序 `[0, 1, 2, 3, 4, 5]`，只是把每行切分点从 3 个改成 2 个，得到 `[[0, 1], [2, 3], [4, 5]]`；
-- **`transpose(0, 1)`** 交换两条轴的索引语义，要求 `T[j, i] = A[i, j]`，得到 `[[0, 3], [1, 4], [2, 5]]`。
-
-两者目标 `shape` 完全相同，中间一行却一个是 `[2, 3]`、一个是 `[1, 4]`。因此 **shape 匹配只能说明张量合法，不能证明元素对应正确**。
-
-### 2.2 多头拆分与 `BSND` / `BNSD` / `TND`
-
-把 `[B, S, D]` 拆成 `H` 个头、每头 `d` 维并按头分组，需要**先拆轴、再换轴**：
-
-1. `split = x.reshape(B, S, H, d)`（`BSND`）：只把末轴 `D` 切成 `(H, d)`，不改变元素顺序；
-2. `heads = split.permute(0, 2, 1, 3)`（`BNSD`）：交换序列轴 `S` 与头轴 `H`，满足 `heads[b, h, s, j] = x[b, s, h × d + j]`。
-
-如果图省事直接写 `x.reshape(B, H, S, d)`，输出 `shape` 一样，却把不同 token、不同头的特征硬生生混在一起。点击下方步骤，重点对比 **③ 换轴 BNSD**、**④ 连续化** 与 **✕ 直接 reshape** 的色块与底层存储：
 
 ```learn-diagram
-tensor-reshape-heads
+tensor-slice-split
 ```
 
-工程接口常把逻辑轴顺序缩写成布局名（设接口约定 `B=batch`、`S=sequence`、`N=head 数`、`D=每头维数`）：
+**工程注意**：
+- 预处理和 metadata 准备阶段优先写 `squeeze(dim)` 显式指定轴，避免无参 `squeeze()` 在 `B = 1` 时误删批轴；
+- 从大张量切出的小视图仍持有整块大 `storage` 引用，长期缓存前需调用 `.clone()` 断开绑定。
 
-| 布局名 | 轴语义 | 本篇形状记法 | 说明 |
-|---|---|---|---|
-| `BSND` | batch、sequence、head、head dim | `[B, S, H, d]` | 线性投影刚拆头后的常见顺序 |
-| `BNSD` | batch、head、sequence、head dim | `[B, H, S, d]` | 便于按最后两轴 `[S, d]` 做批量矩阵乘 |
-| `TND` | 打包有效 token、head、head dim | `[T, H, d]` | 去 padding 后的打包布局，需另配序列边界 |
+### 3.2 广播与扩展：隐式广播规则与 `expand`
 
-这些缩写描述的都是**逻辑轴顺序（view 视角）**，并不自动保证底层内存连续；同样是 `BNSD`，上面步骤 ③ 和步骤 ④ 的物理存储截然不同。下面进入本篇核心：逻辑视图与底层存储究竟如何工作。
+**核心结论**：通过把扩展轴的步长设为 **`stride = 0`**，实现**零拷贝逻辑扩展**。  
+**参考签名**：[`Tensor.expand`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.expand.html)、[Broadcasting semantics](https://docs.pytorch.org/docs/2.14/notes/broadcasting.html)。
 
-## 3. 逻辑视图与底层存储：为什么「转置 + 连续化」会改变存储方式
+广播对齐遵循两条规则：① **从最右侧轴向左对齐**，维数较少的张量在左侧自动补 `1`；② 对应轴必须**长度相等**或**其中一方为 `1`**，长度为 `1` 的轴按 `stride = 0` 逻辑扩展。
 
-### 3.1 把张量拆成两个视角：view（视图）与 storage（存储）
+```python
+import torch
 
-物理内存（CPU 内存或 GPU/NPU 显存）本质上是一段**一维线性字节数组**，硬件里并没有天然的“三维格子”。深度学习框架用一个极简的抽象把一维内存变成多维张量（见 [PyTorch Tensor Attributes](https://docs.pytorch.org/docs/2.14/tensor_attributes.html)）：
+# 1. 推理最常见用法：给 [B=2, S=3, D=4] 的每个 token 加特征偏置 bias [4]
+x = torch.zeros(2, 3, 4)                     # shape=(2, 3, 4)
+bias = torch.tensor([1., 2., 3., 4.])        # shape=(4,) → 左侧补 1 对齐为 (1, 1, 4)
+y = x + bias                                 # shape=(2, 3, 4)，每个 token 都加上 [1, 2, 3, 4]
+assert y[1, 2].tolist() == [1., 2., 3., 4.]
 
-> **稠密 strided 张量 = 一块底层一维存储（storage） + 一份解释它的视图元数据（shape / stride / storage_offset / dtype / device）**
+# 2. 广播的底层真相：expand 把扩展轴的 stride 设为 0（零拷贝共享同一块 storage）
+b_view = bias.view(1, 1, 4).expand(2, 3, 4)  # 逻辑 shape=(2, 3, 4)，物理内存中仍只有 4 个数
+assert b_view.stride() == (0, 0, 1) and b_view.data_ptr() == bias.data_ptr()
 
-把这两个视角分开看，很多困惑会瞬间消失：
-
-| 视角 | 关键信息 | 回答的问题 |
-|---|---|---|
-| **逻辑视图（view 视角）** | `shape`、`stride`、`storage_offset` | 对外暴露的逻辑形状（view shape）是什么？索引 `X[i₀, i₁, …]` 该去哪里取值？ |
-| **底层存储（storage 视角）** | `storage`、物理排列、`dtype`、`device` | 数据真实存放在哪块一维缓冲里？哪些元素在物理内存中彼此紧挨着？占多少真实字节？ |
-
-从逻辑视角看，**视图本质上是一个地址映射函数**。设底层一维存储的元素序列为 `S`，任意合法逻辑下标 `(i₀, i₁, …, iₙ₋₁)` 映射到的物理元素位置为：
-
-```text
-物理位置 = offset + Σₖ (iₖ × strideₖ)
-字节偏移 = 物理位置 × element_size
+# 3. 常见避坑：想给 Batch 0 加 10、Batch 1 加 20，但恰好 B == D == 2
+z = torch.zeros(2, 3, 2)                     # [B=2, S=3, D=2]
+scale = torch.tensor([10.0, 20.0])           # shape=(2,)
+wrong = z + scale                            # 右对齐成 [1, 1, 2] → 错加到特征轴 D！
+right = z + scale.view(2, 1, 1)              # 显式指明 [B, 1, 1] → 正确按批轴 B 广播
+assert wrong[0, 0].tolist() == [10.0, 20.0] and wrong[1, 0].tolist() == [10.0, 20.0]
+assert right[0, 0].tolist() == [10.0, 10.0] and right[1, 0].tolist() == [20.0, 20.0]
 ```
 
-- `strideₖ`（步长）：第 `k` 轴下标加 1 时，在底层一维 `storage` 中需要前进多少个**元素**；
-- `offset`（`storage_offset`）：逻辑起点 `X[0, 0, …]` 相对底层 `storage` 开头跳过多少个元素。
+```learn-diagram
+tensor-expand-broadcast
+```
 
-只要一次张量变换**仅通过改写 `(shape, stride, offset)` 这组地址参数就能表达**，框架就不需要搬动底层数据，直接返回一个共享同一块 `storage` 的**零拷贝视图**。对照 [PyTorch v2.14.1 `TensorShape.cpp`](https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/TensorShape.cpp#L1745-L1786)，`permute` 的核心逻辑只有两步（源码中不连续，此处摘出关键行）：
+**工程注意**：
+- 含 `stride = 0` 的 `expand` 视图存在物理地址重叠，**禁止原地写入（in-place write）**；
+- 形状能广播通过 ≠ 语义正确，当多条轴长度碰巧相等（如 `B == D`）时，必须用 `.view(B, 1, 1)` 或 `.unsqueeze()` 显式锁定目标轴。
+
+### 3.3 换轴与连续化：`transpose / permute` vs `contiguous()`
+
+**核心结论**：`transpose / permute` 仅交换 `shape` 与 `stride`（**零拷贝**，常导致非连续）；对非连续张量调用 `contiguous()` 会**新分配 `storage` 并按新逻辑序重排物理内存**。  
+**参考签名**：[`torch.transpose`](https://docs.pytorch.org/docs/2.14/generated/torch.transpose.html)、[`torch.permute`](https://docs.pytorch.org/docs/2.14/generated/torch.permute.html)、[`Tensor.contiguous`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.contiguous.html)、[`Tensor.clone`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.clone.html)。
+
+```python
+import torch
+
+a = torch.arange(6).reshape(2, 3)    # storage #1 = [0,1,2,3,4,5], stride=(3, 1)
+t = a.transpose(0, 1)                # shape=(3, 2), stride=(1, 3), 非连续，共享 storage #1
+assert t.stride() == (1, 3) and not t.is_contiguous()
+
+t[0, 1] = 30
+assert a[1, 0].item() == 30          # 改 t 会同步改掉 a（同一物理槽 3）
+
+c = t.contiguous()                   # 新分配 storage #2 = [0,30,1,4,2,5], stride=(2, 1)
+assert torch.equal(c, t) and c.stride() == (2, 1) and c.is_contiguous()
+c[0, 1] = -1
+assert a[1, 0].item() == 30          # c 已有独立拷贝，不再影响 a
+```
+
+```learn-diagram
+tensor-storage-view
+```
+
+**底层源码与机制**：对照 [PyTorch v2.14.1 `TensorShape.cpp`](https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/TensorShape.cpp#L1745-L1786)，`permute` 核心只做一步步长重排并构造视图（零字节拷贝）：
 
 ```cpp
 new_strides[i] = old_strides[d];
 return self.as_strided(new_sizes, new_strides);
 ```
 
-它把原第 `d` 轴的长度与步长搬到新第 `i` 轴，再基于原 `storage` 构造视图，全程零字节拷贝。
+因此转置后逻辑序访问物理槽变为 `0 → 3 → 1 → 4 → 2 → 5`（非连续）；再调 `contiguous()` 时，为了同时满足“逻辑值与 `T` 一致”和“标准连续步长 `(2, 1)`”，框架只能**新分配 `storage #2`** 并按逻辑顺序重写物理内存为 `[0, 3, 1, 4, 2, 5]`。
 
-### 3.2 为什么转置不拷贝，而「转置 + `contiguous()`」会改变存储方式
+**工程注意**：
+- 若张量本身已连续，`x.contiguous()` 会直接返回 `x` 自身（不拷贝）；需要独立可写副本时必须显式调用 `clone()`。
 
-现在把目光聚焦到最关键的实验：从 `A = arange(6).reshape(2, 3)` 出发，依次观察 **原矩阵 A** → **切片 `A[1:, :]`** → **转置 `T = A.transpose(0, 1)`** → **转置后连续化 `C = T.contiguous()`**。在下方交互图中切换状态，并点击逻辑矩阵的格子（或点“按逻辑序步进”），观察底层 1D storage 的真实变化：
+### 3.4 重塑与多头拆分：`view` vs `reshape`
 
-```learn-diagram
-tensor-storage-view
-```
-
-把这四步拆成三条因果链，就能彻底看懂为什么“转置 + 连续化”会改变物理存储方式：
-
-1. **什么是“标准连续（contiguous）”？**
-   对所有轴长度大于 1 的稠密张量，标准行主序连续要求：最后一轴 `stride = 1`，前面每一轴的步长等于其后所有轴长度之积，即 `strideₖ = ∏ₘ>ₖ shapeₘ`（例如 `[2, 3, 4] → stride = (12, 4, 1)`）。它的物理含义极其直观：**当你按行主序（最后一轴变化最快）遍历逻辑张量时，地址映射函数算出来的物理槽位恰好逐个 `+1`，与底层 storage 的物理排列顺序完全一致。**（注：长度为 0 或 1 的退化轴不套用该简化公式，代码里以 `is_contiguous()` 为准；`offset != 0` 的整行切片如 `A[1:, :]` 依然连续。）
-
-2. **单独做“转置”发生了什么？——逻辑序与物理序分家**
-   原矩阵 `A [2, 3]` 对应的底层 `storage #1` 物理排列是 `[0, 1, 2, 3, 4, 5]`，`stride = (3, 1)`。
-   执行 `T = A.transpose(0, 1)` 后：
-
-    - **底层 `storage #1` 一动不动**，里面依然是 `[0, 1, 2, 3, 4, 5]`；
-    - 视图元数据被改写成 `shape = (3, 2)`、`stride = (1, 3)`；
-    - 检验元素 `T[0, 1]`：`0 + 0×1 + 1×3 = 3`，正好等于 `A[1, 0]`；
-    - 但若按 `T` 的逻辑行主序依次读取 `T[0,0], T[0,1], T[1,0], T[1,1], T[2,0], T[2,1]`，访问到的物理槽位是 **`0 → 3 → 1 → 4 → 2 → 5`**——每次走列都要跳 3 格！因此 `T` 的逻辑顺序与 `storage #1` 的物理排列不再重合，`T.is_contiguous()` 变为 `False`。
-
-3. **再做 `C = T.contiguous()` 发生了什么？——新分配存储并按逻辑序重写物理排列**
-   `contiguous()` 必须同时满足两个硬约束：
-
-    - **约束一（逻辑不变）**：`C` 的逻辑形状 `[3, 2]` 和每个坐标的值必须与 `T` 逐项相等（`C[0,1]` 必须还是 `3`）；
-    - **约束二（物理连续）**：`C` 必须满足 `[3, 2]` 的标准连续步长 `stride = (2, 1)`，即 `C[0, 1]` 必须位于物理槽 `0×2 + 1×1 = 1`！
-
-   在原有 `storage #1 = [0, 1, 2, 3, 4, 5]` 上，槽 `1` 里放的是数字 `1` 而不是 `3`，所以**绝无可能只改元数据就满足这两个约束**。框架只能**新分配一块独立的 `storage #2`**，沿着 `T` 当前的逻辑遍历顺序逐个搬运元素，把物理内存重写为 **`[0, 3, 1, 4, 2, 5]`**！
-
-   这一步带来的两个直接后果：
-
-    - **存储排列变了**：原来在内存中相邻的是原矩阵的同一行（`0, 1, 2`）；现在紧挨着存放的是转置后的同一行，也就是原矩阵的同一列（`0, 3`、`1, 4`、`2, 5`）；
-    - **共享关系断了**：`T` 与 `A` 共享 `storage #1`，改 `T[0, 1] = 30` 会同步改掉 `A[1, 0]`；而 `C` 拥有全新的 `storage #2`，改 `C` 不会影响 `A` 或 `T`。
-
-> **关键防坑**：如果一个张量**本来就连续**，`x.contiguous()` 会直接返回 `x` 自身（**不拷贝、不新建 storage**）。因此永远不要用 `contiguous()` 代替 `clone()` 来保证“独立可写副本”。
-
-## 4. 视图兼容条件与隐式拷贝：`view`、`reshape`、`expand` 与 `gather`
-
-理解了“视图 = 地址函数，拷贝 = 新建 storage”，就能回答工程中四个最常踩坑的问题。
-
-### 4.1 合轴为什么受 `stride` 约束？为什么 `reshape` 会悄悄拷贝？
-
-很多人误以为“只要非连续就不能 `view`，只要 `reshape` 跑通了就是零拷贝”——这两句都是错的。
-
-对普通非退化轴（长度 > 1），要把相邻的两条逻辑轴 `k` 和 `k+1` **在不搬动数据的前提下**合并为一条长度为 `shapeₖ × shapeₖ₊₁` 的新轴，底层物理访问必须能被**单一新步长**覆盖，即必须满足**步长衔接条件**：
-
-```text
-strideₖ == strideₖ₊₁ × shapeₖ₊₁
-```
-
-用一组数字立刻验证：
-
-- **可以零拷贝合并**：连续张量 `[2, 3, 4]` 的 `stride = (12, 4, 1)`。检查后两轴：`stride₁(4) == stride₂(1) × shape₂(4)`，说明读完一行的 4 个槽后，下一个物理槽正好是下一行的起点，因此 `view(2, 12)` 成立，新步长为 `(12, 1)`。
-- **无法零拷贝合并**：换轴得到 `[2, 4, 3]`，其 `stride = (12, 1, 4)`。检查后两轴：读完第 2 轴的 3 个元素跨度是 `3 × 4 = 12`，但第 1 轴的步长只有 `1`（`1 ≠ 4 × 3`）。物理下标序列 `0, 4, 8, 1, 5, 9, …` 根本不是等差数列，找不到任何单一 `stride` 能描述它，因此 `view(2, 12)` 或 `view(-1)` 必然报 `RuntimeError`。
-- **非连续照样可以 `view`**：只要**被拆分或合并的那几条局部轴自身满足衔接**，即便张量整体 `is_contiguous() == False`，`view` 依然可以零拷贝成功！下一节的融合 QKV 拆分就是典型例子（`Q [T, 4]` 的 `stride = (8, 1)`，整体非连续，但末轴步长为 `1`，可以零拷贝 `view(T, 2, 2)` 拆头）。
-
-再对照 [PyTorch v2.14.1 `TensorShape.cpp` 的 `reshape`](https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/TensorShape.cpp#L2047-L2083)（摘出关键分支）：
-
-```cpp
-auto stride = at::detail::computeStride(self.sizes(), self.strides(), shape);
-// 步长兼容时直接返回共享存储视图；不兼容时退回到下面这行：
-return at::_unsafe_view(self.clone(at::MemoryFormat::Contiguous), shape);
-```
-
-看清这两行源码，就知道为什么**代码里没写 `contiguous()` 或 `clone()`，`reshape()` 依然可能触发整块张量的隐式拷贝**。排查性能或显存问题时，四层证据不可互相替代：
-
-> **判语义看元素映射 → 判布局看 `stride / offset` → 判共享看 `storage` 关系 → 判快慢看实际 profile。**
-
-### 4.2 广播视图 `expand`（`stride = 0`）的重叠陷阱
-
-广播之所以不先复制数据，核心机制是把扩展轴的步长设为 **`stride = 0`**。例如形状 `[1, 2]`（`stride = (2, 1)`）经过 `expand(3, 2)` 后，逻辑视图变成 `[3, 2]`，`stride = (0, 1)`：
-
-- `X[0, j]`、`X[1, j]`、`X[2, j]` 算出的物理地址全是 `0 + i×0 + j×1 = j`；
-- 多个逻辑位置指向同一个物理槽位，**零拷贝省显存，但绝不是独立可写单元**。
-
-对含 `stride = 0` 的重叠视图做原地写入（in-place write）会破坏语义，框架通常会直接拒绝；手写 `as_strided` 更必须严格校验越界与重叠。
-
-### 4.3 相同输出 `shape`，截然不同的存储成本：连续切片 vs `gather`
-
-同样产出形状为 `[T, D]` 的张量，底层成本可能天差地别：
-
-- **连续范围切片**（如 `X[start:end, :]`）：只调整 `offset` 与 `shape`，零拷贝；但视图仍持有原来的大块 `storage`；
-- **列表索引 / 布尔索引 / `gather` / `index_select`**（如去 padding 打包、MoE token dispatch、embedding 查表）：要按不规则索引表去收集元素，单一 `(offset, stride)` 无法表达，**必须新分配目标 `storage` 并执行拷贝**；读写是否连续、是否存在重复索引，都会直接影响算子实现与带宽利用率。
-
-下面一段实验集中验证：共享存储与原地修改、`T.contiguous()` 物理重排、`view` 报错 vs `reshape` 隐式拷贝、非连续局部 `view` 成功、`expand` 零步长与 `gather` 地址差异：
+**核心结论**：`view` 强制零拷贝，要求合并/拆分后的新轴在底层内存中呈**等差数列**（即相邻轴满足步长衔接 `strideₖ == strideₖ₊₁ × shapeₖ₊₁`，如转置后的物理槽序 `0, 3, 1, 4, 2, 5` 差值在 `+3/-2` 间跳变，单一步长无法表达就会报错）；`reshape` 在步长兼容时返回视图，不兼容时**隐式触发整块拷贝**。  
+**参考签名**：[`Tensor.view`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.view.html)、[`torch.reshape`](https://docs.pytorch.org/docs/2.14/generated/torch.reshape.html)。
 
 ```python
 import torch
 
-# 1. 原矩阵、切片、转置与转置+连续化
 a = torch.arange(6).reshape(2, 3)
-s = a[1:, :]                         # offset=3，仍连续，共享 storage #1
-t = a.transpose(0, 1)                # stride=(1,3)，非连续，共享 storage #1
-assert s.storage_offset() == 3 and s.is_contiguous()
-assert a.stride() == (3, 1) and t.stride() == (1, 3) and not t.is_contiguous()
+# 同为 [3, 2]，reshape 按原遍历顺序重切行，transpose 交换行列语义：
+assert a.reshape(3, 2).tolist() == [[0, 1], [2, 3], [4, 5]]
+assert a.transpose(0, 1).tolist() == [[0, 3], [1, 4], [2, 5]]
 
-t[0, 1] = 30
-assert a[1, 0].item() == 30          # t 与 a 共享同一物理槽位
-
-c = t.contiguous()                   # 新分配 storage #2，物理排列重排
-assert torch.equal(c, t) and c.stride() == (2, 1) and c.is_contiguous()
-c[0, 1] = -1
-assert a[1, 0].item() == 30          # c 已有独立拷贝，不再影响 a
-
-# 2. view 受 stride 约束；reshape 在不兼容时隐式拷贝
+# 1. view 受步长衔接约束；reshape 在不兼容时隐式拷贝
+t = a.transpose(0, 1)                       # shape=(3, 2), stride=(1, 3)，不满足 1 == 3 * 2
 try:
     t.view(-1)
 except RuntimeError:
-    pass
-else:
-    raise AssertionError("转置后的 stride=(1,3) 不兼容直接 view(-1)")
+    pass                                    # view 强制零拷贝，步长不兼容直接报错
 
-flat = t.reshape(-1)                 # 触发隐式拷贝后展平
-assert flat.tolist() == [0, 30, 1, 4, 2, 5]
+flat = t.reshape(-1)                        # reshape 悄悄触发 clone().contiguous() 后再 view
+assert flat.tolist() == [0, 3, 1, 4, 2, 5] and flat.data_ptr() != t.data_ptr()
 
-# 3. 非连续张量也能局部零拷贝 view（例如融合 QKV 切出的 Q）
-qkv = torch.arange(16).reshape(2, 8)
-q = qkv[:, :4]                       # shape=(2,4), stride=(8,1)，整体非连续
-assert not q.is_contiguous()
-q_heads = q.view(2, 2, 2)            # 末轴连续，拆头 view 零拷贝成功
-assert q_heads.stride() == (8, 2, 1)
-
-# 4. expand 的零步长视图：不分配新存储
-row = torch.tensor([[10, 20]])
-rep = row.expand(3, 2)
-assert rep.stride() == (0, 1) and rep.data_ptr() == row.data_ptr()
+# 2. 整体非连续也能局部零拷贝 view（例如融合 QKV 切出的 Q）
+q = torch.arange(16).reshape(2, 8)[:, :4]   # shape=(2, 4), stride=(8, 1)，整体非连续
+q_heads = q.view(2, 2, 2)                   # 末轴步长为 1，拆头 view 零拷贝成功
+assert q_heads.stride() == (8, 2, 1) and q_heads.data_ptr() == q.data_ptr()
 ```
 
-下面再用 8 行纯 Python 直接校验切片、`gather` 与 `stride = 0` 广播的地址映射规则（不依赖框架分配器）：
+```learn-diagram
+tensor-reshape-heads
+```
+
+**底层源码与机制**：对照 [PyTorch v2.14.1 `TensorShape.cpp`](https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/TensorShape.cpp#L2047-L2083) 中 `reshape` 的实现：
+
+```cpp
+auto stride = at::detail::computeStride(self.sizes(), self.strides(), shape);
+// 步长兼容时直接返回视图；不兼容时退回下面这行触发隐式拷贝：
+return at::_unsafe_view(self.clone(at::MemoryFormat::Contiguous), shape);
+```
+
+**工程注意**：
+- 多头注意力从 `BSD [B, S, D]` 拆到 `BNSD [B, H, S, d]` 必须**先拆末轴（`BSND`）、再 `permute` 换轴（`BNSD`）**；直接 `x.reshape(B, H, S, d)` 虽然 `shape` 合法，却会把不同 token 与不同头的特征错位混在一起。
+
+### 3.5 不规则收集与拼接：`gather` / `index_select` / `cat`
+
+**核心结论**：单一 `(offset, stride)` 无法表达不规则索引或多块拼接，**必然新分配目标 `storage` 并执行物理拷贝**。  
+**参考签名**：[`torch.gather`](https://docs.pytorch.org/docs/2.14/generated/torch.gather.html)、[`torch.index_select`](https://docs.pytorch.org/docs/2.14/generated/torch.index_select.html)、[`torch.cat`](https://docs.pytorch.org/docs/2.14/generated/torch.cat.html)、[`torch.stack`](https://docs.pytorch.org/docs/2.14/generated/torch.stack.html)。
 
 ```python
-storage = list(range(12))
-slice_row1 = [storage[4 + j * 1] for j in range(4)]                    # offset=4, stride=1
-gather_rows = [[storage[t * 4 + j] for j in range(4)] for t in [2, 0]] # 按索引表收集
-expand_addrs = [4 + i * 0 for i in range(3)]                           # stride=0 重叠地址
-assert slice_row1 == [4, 5, 6, 7]
-assert gather_rows == [[8, 9, 10, 11], [0, 1, 2, 3]]
-assert expand_addrs == [4, 4, 4]
+import torch
+
+x = torch.arange(12).reshape(3, 4)
+
+# 1. 对比：连续切片只改 offset，零拷贝
+s = x[1:2, :]
+assert s.untyped_storage().data_ptr() == x.untyped_storage().data_ptr()
+
+# 2. index_select / gather：按索引表收集，必须新建 storage 并拷贝
+idx = torch.tensor([2, 0])
+g = x.index_select(0, idx)           # 取出第 2 行和第 0 行 → [[8, 9, 10, 11], [0, 1, 2, 3]]
+assert g.untyped_storage().data_ptr() != x.untyped_storage().data_ptr()
+
+# 3. cat / stack：拼接多块独立张量，必然新建 storage 并拷贝
+c = torch.cat([x[:1], x[2:]], dim=0)
+assert c.untyped_storage().data_ptr() != x.untyped_storage().data_ptr()
 ```
 
-## 5. 常见推理张量操作与真实存储映射
+**工程注意**：
+- Packing 去 padding、Embedding 查表、MoE 按 `topk_ids` 分发 token 本质都属于不规则收集拷贝，访存局部性直接影响带宽利用率；
+- 切忌在循环中反复 `torch.cat` 增长张量（会引发 `O(N²)` 拷贝），应预分配缓冲区或最后一次性拼接。
 
-把前面建立的「逻辑视图 vs 底层存储」框架带进真实推理代码，常见的张量操作立刻就能看透底层发生了什么。切换下方四个标签，对照推理中最常出现的四类存储模式：
+### 3.6 归约与批量矩阵乘法：`sum / softmax` 与 `matmul`
+
+**核心结论**：实质性数值计算算子，**产出全新的结果 `storage`**；其中输入转置视图（如 `k.transpose(-2, -1)`）可由底层 GEMM 直接按转置标记消费而无需提前拷贝。  
+**参考签名**：[`torch.sum`](https://docs.pytorch.org/docs/2.14/generated/torch.sum.html)、[`torch.mean`](https://docs.pytorch.org/docs/2.14/generated/torch.mean.html)、[`torch.softmax`](https://docs.pytorch.org/docs/2.14/generated/torch.softmax.html)、[`torch.matmul`](https://docs.pytorch.org/docs/2.14/generated/torch.matmul.html)。
+
+```python
+import torch
+
+# 1. 归约（sum / mean / max）：keepdim=True 保留长度为 1 的轴，便于直接广播
+h = torch.randn(2, 3, 4)                                # [B, S, D]
+rms = h.pow(2).mean(dim=-1, keepdim=True).sqrt()        # [B, S, 1]（沿特征轴归约）
+h_norm = h / rms                                        # [B, S, 4] / [B, S, 1] 自动广播
+
+# 2. 批量矩阵乘法（matmul）：最后两轴做 [M, K] @ [K, N] → [M, N]，前置批轴/头轴广播对齐
+B, H, Sq, Sk, d = 2, 2, 3, 4, 2
+q = torch.randn(B, H, Sq, d)                            # [B, H, Sq, d]
+k = torch.randn(B, H, Sk, d)                            # [B, H, Sk, d]
+v = torch.randn(B, H, Sk, d)                            # [B, H, Sk, d]
+scores = (q @ k.transpose(-2, -1)) / (d ** 0.5)         # [B, H, Sq, Sk] ← 沿末轴 d 点积
+weights = torch.softmax(scores, dim=-1)                 # [B, H, Sq, Sk] ← 沿 key 轴 Sk 归一化
+out = weights @ v                                       # [B, H, Sq, d]  ← 对 V 加权求和
+assert tuple(scores.shape) == (B, H, Sq, Sk) and tuple(out.shape) == (B, H, Sq, d)
+```
+
+**工程注意**：
+- 归约时 `dim=-1`（沿特征轴）与 `dim=1`（沿序列轴）语义完全不同；
+- `matmul` 的内侧收缩轴 `K` 必须严格相等，不能靠广播补齐。
+
+### 3.7 精度转换：`cast`（`.to(dtype)`）
+
+**核心结论**：当目标 `dtype` 与当前不同时，保持 `shape` 不变，但**新分配大小为 `numel × new_element_size` 的 `storage`** 并逐元素重编码数值；目标类型相同时直接返回自身（零拷贝）。  
+**参考签名**：[`Tensor.to`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.to.html)、[`Tensor.element_size`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.element_size.html)。
+
+```python
+import torch
+
+x_bf16 = torch.randn(2, 4, dtype=torch.bfloat16)        # element_size = 2 B
+x_fp32 = x_bf16.to(torch.float32)                       # cast：新建 storage，每元素 4 B，数值重新编码
+assert x_fp32.data_ptr() != x_bf16.data_ptr()
+assert x_bf16.element_size() == 2 and x_fp32.element_size() == 4
+
+# 目标 dtype 与当前相同时，直接返回自身（零拷贝）
+assert x_bf16.to(torch.bfloat16).data_ptr() == x_bf16.data_ptr()
+```
+
+| `dtype` | 每元素字节数（`element_size`） | 典型推理用途 |
+|---|---|---|
+| `torch.bool` | 1 | 有效位置与布尔掩码（按 **1 字节**存储，不是 1 bit） |
+| `torch.int8` / `uint8` / `float8_*` | 1 | 8-bit 量化权重、激活或 KV Cache 存储 |
+| `torch.float16` / `bfloat16` | 2 / 2 | 主流推理权重与激活存储格式（同占 2B，动态范围与尾数精度不同） |
+| `torch.int32` / `int64` | 4 / 8 | `cu_seqlens`、`slot_mapping`、`block_table`、`topk_ids` 等 metadata |
+| `torch.float32` | 4 | 归一化、Softmax、采样 logits 及累加器数值稳定计算 |
+
+**推理中常见的 `cast` 场景**：
+- **`BF16 / FP16 ↔ FP32`**：输入升到 `FP32` 并非提高输入本身精度，而是为 RMSNorm、Softmax、RoPE 及采样 logits 的**中间平方、指数与长向量累加**留出足够位宽与动态范围以保证输出精度，算完再降回 `BF16 / FP16`；
+- **`int64 → int32`**：metadata 准备阶段把 PyTorch 默认 `int64` 的 `cu_seqlens`、`slot_mapping`、`block_table`、`topk_ids` 转为底层算子常用的 `int32`；
+- **权重加载期精度对齐**：将磁盘权重统一转成目标运行精度（如 `BF16` 或 `FP16`）。
+
+**工程注意**：
+- **并非任意精度都能直接 `.to()` 强转**：`BF16/FP32 → FP16` 需警惕 `FP16` 上限 `65504` 溢出变 `inf/NaN`；而浮点转 `INT8 / FP8`（上限仅 `448`）或 4-bit 量化**不能**直接 `.to()`（否则小数截断或大面积溢出），必须走带 `scale` 缩放的量化算子；
+- `.to(dtype)` 做数值重编码，切勿与按新类型重解释原始字节的 `view(dtype)` 混淆；存储 `dtype`（如 `BF16`）也不等于算子内部累加精度（GEMM / FlashAttention 硬件内部通常仍用 `FP32` 累加），细节留给《数值格式》。
+
+### 3.8 推理常见张量操作速查表
+
+基于 PyTorch 普通稠密 strided 张量（更多边界见 [Tensor Views 官方文档](https://docs.pytorch.org/docs/2.14/tensor_view.html)）：
+
+| 操作 | 典型推理阶段与用途 | 底层存储行为 | 读代码 / 排障重点检查 |
+|---|---|---|---|
+| `slice` / [`split`](https://docs.pytorch.org/docs/2.14/generated/torch.split.html) / [`chunk`](https://docs.pytorch.org/docs/2.14/generated/torch.chunk.html) | 融合 QKV 拆分、截取末位 token | 零拷贝视图（改 `offset / shape`） | 切出后的 `stride` 是否连续；小切片是否拖住大块 `storage` |
+| [`squeeze`](https://docs.pytorch.org/docs/2.14/generated/torch.squeeze.html) / [`unsqueeze`](https://docs.pytorch.org/docs/2.14/generated/torch.unsqueeze.html) | Metadata 与预处理增删长度为 1 的轴 | 零拷贝视图 | 避免无参 `squeeze()` 在 `B=1` 时误删批轴 |
+| [`expand`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.expand.html) / 广播 | 对齐偏置、位置或掩码 | 零拷贝视图（扩展轴 `stride=0`） | 重叠物理地址禁止原地写入；`B==D` 时显式补轴 |
+| [`transpose`](https://docs.pytorch.org/docs/2.14/generated/torch.transpose.html) / [`permute`](https://docs.pytorch.org/docs/2.14/generated/torch.permute.html) | `BSND ↔ BNSD` 换轴、转置 `Kᵀ` | 零拷贝视图（交换 `shape` 与 `stride`） | 结果常变为非连续；下游算子是否接受该 `stride` |
+| [`contiguous()`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.contiguous.html) | 适配要求连续内存的算子 | 已连续返回自身；否则**新分配并重排物理顺序** | 物理内存顺序已改变；不可代替 `clone()` 保证独立可写副本 |
+| [`view(shape)`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.view.html) | 拆头、合并 feature 轴 | 强制零拷贝（步长不兼容直接报错） | 元素对应关系是否正确；被合并轴是否满足 `stride` 衔接 |
+| [`reshape(shape)`](https://docs.pytorch.org/docs/2.14/generated/torch.reshape.html) | 同上，容忍非连续输入 | 兼容则视图，否则**隐式分配并拷贝** | 跑通 ≠ 零拷贝；检查 `is_contiguous()` 与 `data_ptr()` |
+| [`clone()`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.clone.html) | 保留独立可写副本、断开大存储引用 | **必然新分配并拷贝** | 瞬时双倍显存；可解除小切片对原大块 `storage` 的绑定 |
+| [`gather`](https://docs.pytorch.org/docs/2.14/generated/torch.gather.html) / [`index_select`](https://docs.pytorch.org/docs/2.14/generated/torch.index_select.html) | Packing 去 padding、Embedding 查表、MoE 分发 | **新分配并按索引表收集拷贝** | 访存随机性、拷贝带宽开销、配套序列边界 metadata |
+| [`cat`](https://docs.pytorch.org/docs/2.14/generated/torch.cat.html) / [`stack`](https://docs.pytorch.org/docs/2.14/generated/torch.stack.html) | 拼接多段激活或分片结果 | **必然新分配并拷贝** | 循环内反复 `cat` 会导致 `O(N²)` 拷贝开销 |
+| [`.to(dtype)`](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.to.html)（`cast`） | `BF16 ↔ FP32` 精度转换、`int64 → int32` | 类型不同时**新分配并重新编码数值** | 元素字节数变化；转换执行瞬间新旧两块缓冲同时存活 |
+
+## 4. 走进真实推理引擎：典型场景与显存峰值账本
+
+把前面建立的「逻辑视图 vs 底层存储」框架放进真实推理引擎（vLLM / vLLM-Ascend），就能直接看透核心链路的数据流与显存账本。切换下方四个标签，对照推理中最典型的四类存储映射：
 
 ```learn-diagram
 tensor-ops-storage
 ```
 
-### 5.1 融合投影后的 QKV 拆分（对照 vLLM）
+### 4.1 融合 QKV 投影拆分、`TND / BNSD` 契约与分页 KV 块表
 
-现代推理框架常把 Q、K、V 三个线性投影合并成一次大矩阵乘，产出沿末轴拼接的融合张量 `[T, q_size + 2 × kv_size]`，随后再 `split` 拆成 `q`、`k`、`v`。
+1. **融合 QKV 投影后的 `split + view`（对照 [vLLM `LlamaAttention.forward`](https://github.com/vllm-project/vllm/blob/128eb0f9ca383353a867009126683e97dd0312e8/vllm/model_executor/models/llama.py)）**：
+   框架将 Q、K、V 合并为一次矩阵乘产出 `[T, q_size + 2 × kv_size]`，随后沿末轴 `split` 拆出 `q`、`k`、`v`：
+   - **三个变量共享同一块 `storage`**：`split` 只是赋予 `q`、`k`、`v` 不同的 `storage_offset`，零拷贝；
+   - **整体非连续但局部可拆头**：`q` 的相邻两行之间隔着同行的 `k` 和 `v`，所以 `q.is_contiguous() == False`；但 `q` 的最后一轴 `stride = 1`，满足局部步长衔接，因此 `q.view(T, Nq, d)` 拆成 `TND` 依然是零拷贝视图。
 
-沿 [vLLM `LlamaAttention.forward`](https://github.com/vllm-project/vllm/blob/128eb0f9ca383353a867009126683e97dd0312e8/vllm/model_executor/models/llama.py) 阅读链路（融合投影 → 末轴 `split` → RoPE → Attention → 输出投影），用第 3–4 节的存储机制能直接看出三件事：
+2. **`TND` 与 `BNSD` 的转换及算子契约（对照 [vLLM-Ascend `attention_v1.py`](https://github.com/vllm-project/vllm-ascend/blob/7d9e52da97606050f61f33275b9d9a0def86881a/vllm_ascend/attention/attention_v1.py)）**：
+   打包布局 `TND` 必须配合序列边界、历史 KV 长度与块表 metadata 才能完成注意力计算。在 `attention_v1.py` 中，`full_graph_fia` 路径直接消费 `TND`，而在特定分支会通过换轴转为 `BNSD`，并在无块表分支对 `K/V` 显式调用 `contiguous()`。因此，**是否需要换轴或 `contiguous()` 取决于目标算子的输入契约**，不能脱离算子下“某硬件只能用某种布局”的绝对结论。
 
-- **三个变量、一块存储**：`split` 只是按宽度切出三个带不同 `offset` 的视图，并没有新分配三块内存；
-- **为什么 `q` 整体非连续却能拆头**：`q` 的两行之间夹着 `k` 与 `v`，因此 `q.stride() == (8, 1)`、`q.is_contiguous() == False`；但每行内部 `stride = 1`，满足局部步长衔接，因此 `q.view(T, Nq, d)` 依然零拷贝成立；
-- **切忌写死全模型头数**：在张量并行下，`q_size` 与 `kv_size` 是当前 rank 切分后的局部宽度，且 GQA 中 Q 头数与 KV 头数不必相等。
+3. **分页 KV Cache：超出 `stride` 的二级块表寻址**：
+   PagedAttention 把逻辑序列按固定块大小 `P` 切分，通过 `block_table` 将逻辑 token `t` 映射到离散物理块 `block_table[t // P]` 的槽位 `t % P`（对应交互图标签 ④）。由于离散物理块之间没有固定步长，单组 `(shape, stride, offset)` 无法表达，必须由算子结合 `slot_mapping` 与 `block_table` 直接做二级寻址。
 
-### 5.2 `TND` 与 `BNSD`：布局缩写、算子契约与是否需要 `contiguous()`
+### 4.2 从逻辑字节数到真实执行显存峰值
 
-在打包推理中，`[T, N, D]`（`TND`）的 `T` 是多个请求打包后的 query token 总数，仅靠这组 `shape` 还不足以算注意力，必须同时配合序列边界、各请求历史 KV 长度、块表与 `dtype`（Decode 阶段每条请求只有 1 个 query token，但它要访问的 KV 历史远不止 1）。
+单个普通稠密张量的逻辑字节数为：
 
-对照 [vLLM-Ascend `attention_v1.py`](https://github.com/vllm-project/vllm-ascend/blob/7d9e52da97606050f61f33275b9d9a0def86881a/vllm_ascend/attention/attention_v1.py)：其 `full_graph_fia` 路径使用 `TND`，在特定分支转为 `BNSD`，并在无块表分支对 `K/V` 调用 `contiguous()`；同一文件还存在其他算子路径。因此**不要下“某硬件必须全用 TND”或“非连续一定更慢”的绝对结论**——是否需要 `contiguous()`，由当前张量的 `stride` 与目标算子的输入契约共同决定，性能影响必须在目标硬件上实测。
-
-### 5.3 分页 KV 存储：超出 `stride` 的二级块表寻址
-
-PagedAttention 为了消除长短请求混合时的显存碎片，把一条逻辑序列切分成固定大小的块（每块 `P` 个 token），用**块表（`block_table`）**做二级地址映射：
-
-```text
-逻辑块号 b = t // P
-块内槽位 s = t % P
-物理块号   = block_table[b]
+```math
+\text{逻辑字节数} = \text{numel} \times \text{element\_size}
 ```
 
-每个物理槽内部再存放 `[Nkv, d]`（K 与 V 各有一份）。对照交互图标签 ④：
+其中 `numel` 为各轴长度乘积（逻辑元素总数），`element_size` 为单元素字节数。
 
-- **它不是普通的 `view / stride`**：离散物理块之间的跳跃没有固定步长，单组 `(shape, stride, offset)` 根本表达不了，必须由算子查块表寻址；
-- **有效数据量 ≠ 分配容量**：普通稠密缓存的有效数据量约 `2 × 有效 token 数 × Nkv × d × element_size`，而物理块池按整块预分配，还包含最后一个块里的未使用空槽；
-- 具体后端的缓存轴序因实现而异（例如上述 Ascend 文件的 `get_kv_cache_shape` 会按布局配置选择不同轴序），此处不模拟专用 NZ 分块或量化尺度。
-
-### 5.4 常见张量操作：视图、拷贝与存储检查清单
-
-把最常遇到的操作汇总成一张排查速查表（基于 PyTorch 普通稠密 strided 张量常见行为，具体边界见 [Tensor Views 官方文档](https://docs.pytorch.org/docs/2.14/tensor_view.html)）：
-
-| 操作 | 典型推理用途 | 常见存储行为 | 读代码 / 排障重点检查 |
-|---|---|---|---|
-| `slice / split / chunk` | 融合 QKV 拆分、截取部分 token | 通常零拷贝视图 | 新 `offset`、原 `stride`、小切片是否仍拖住大 `storage` |
-| `view(shape)` | 拆头、合并 feature 轴 | 强制零拷贝（不兼容即报错） | 轴元素对应是否正确；被合并轴是否满足 `stride` 衔接 |
-| `reshape(shape)` | 同上，容忍非连续输入 | 兼容则视图，否则**隐式拷贝** | 跑通 ≠ 零拷贝；检查 `is_contiguous()` 与 storage 共享 |
-| `transpose / permute` | `BSND ↔ BNSD` 换轴、转置 `Kᵀ` | 零拷贝视图（改元数据） | 结果常变为非连续；下游算子是否接受该 `stride` |
-| `contiguous()` | 适配要求连续输入的算子 | 已连续返回自身；否则**新分配并重排存储** | 物理顺序会改变；不要拿它代替 `clone()` 保证独立副本 |
-| `clone()` | 需要可独立修改的副本、断开大存储引用 | 必然新分配并拷贝 | 瞬时双倍显存；断开对原大块 storage 的生命周期绑定 |
-| `unsqueeze / expand` | 加轴、对齐偏置或掩码 | 零拷贝视图（`expand` 设 `stride=0`） | 重叠视图不可原地写入；逻辑 `numel` 远大于真实存储 |
-| `gather / index_select` / 布尔索引 | Packing 去 padding、MoE dispatch、查表 | **新分配并收集拷贝** | 拷贝开销、访存局部性、序列边界元数据是否同步更新 |
-| `cat / stack` | 拼接多段 KV、合并分片输出 | **必然新分配并拷贝** | 不要误当零成本视图；循环中反复 `cat` 会引发 `O(N²)` 拷贝 |
-| `.to(dtype)` | `BF16 ↔ FP32` 类型转换 | 类型不同时**新分配并转换拷贝** | 精度变化；转换瞬间旧新两块缓冲同时存活 |
-
-*(注：本节 vLLM / vLLM-Ascend 源码链接于 2026-11-04 按固定 commit 核对，用于追踪张量语义与存储契约，未在 GPU/NPU 上实测算子性能。)*
-
-## 6. 数据类型、逻辑字节数与真实执行峰值
-
-### 6.1 常见 `dtype` 与类型转换边界
-
-`shape` 管组织，`stride` 管寻址，`dtype` 管每个物理槽位如何编码数值（见 [PyTorch Tensor Attributes](https://docs.pytorch.org/docs/2.14/tensor_attributes.html) 与 [element_size](https://docs.pytorch.org/docs/2.14/generated/torch.Tensor.element_size.html)）：
-
-| `dtype` | 每元素字节数 | 常见用途 |
-|---|---|---|
-| `torch.bool` | 1 | 有效位置与布尔掩码（按 1 字节存储，**不是** 1 bit） |
-| `torch.int8` / `uint8` | 1 | 小整数或量化存储（简单强转不等于完整量化方案） |
-| `torch.int32` / `int64` | 4 / 8 | 长度计数、块表、token ID 与索引张量 |
-| `torch.float16` / `bfloat16` | 2 / 2 | 权重与激活主流存储格式（同占 2B 但范围与精度不同） |
-| `torch.float32` / `float64` | 4 / 8 | 累加器、归一化/softmax 数值稳定计算与对照实验 |
-
-- **`.to(dtype=...)`** 保持逻辑形状不变，但在目标类型不同时会**新分配存储并重新编码数值**（可能截断小数或引入舍入），不要和只改形状解释的 `view(shape)` 混淆；
-- 混合类型运算的提升规则并非简单“谁字节大用谁”，且算子内部的累加精度可以高于输入输出的存储 `dtype`（例如 BF16 输入在 FP32 中累加）。位编码、溢出与舍入细节留给《数值格式》。
-
-### 6.2 从 `numel × element_size` 到一轮执行的真实显存峰值
-
-对普通稠密张量，逻辑数据字节数是建立显存账本的第一步：
-
-```text
-逻辑字节数 = numel × element_size
-```
-
-例如 `[2, 3, 4]` 有 24 个元素，FP32 占 96 字节，BF16 占 48 字节。但**千万不要把所有变量的逻辑字节数简单相加当作显存占用**——真实执行中的显存账本至少有四类关键偏差（下面以一个 **48 MiB** 的张量 `A` 为例）：
+但在分析推理显存或排查 OOM 时，**绝不能把所有张量变量的逻辑字节数简单相加**。结合前文的 `storage` 与操作机制，真实显存账本有四处关键差异（以一个 **48 MiB** 的张量 `A` 为例）：
 
 1. **视图共享导致重复计数**：
-   同时持有 48 MiB 的 `A`、它的零拷贝转置视图 `V`、以及拷贝后的 48 MiB 张量 `C`：
+   同时持有 48 MiB 的 `A`、`A` 的零拷贝转置视图 `V`（或 QKV `split` 出的切片）、以及独立拷贝 `C`：按变量逻辑字节数相加是 `144 MiB`，但 `A` 与 `V` 共享同一块 `storage`，真实物理占用只有 **`96 MiB`**。
+2. **小切片拖住大块 `storage`（隐式显存驻留）**：
+   从 48 MiB 的临时大张量 `A` 中切出 1 KiB 的小视图 `tiny = A[:1, :512]` 并长期保存，即使 `del A`，只要 `tiny` 存活，**整块 48 MiB 的底层 `storage` 就无法释放**。此时必须用 `tiny = A[:1, :512].clone()` 断开与原存储的绑定。
+3. **`contiguous()` 与 `cast`（`.to(dtype)`）的瞬时双缓冲峰值**：
+   算子执行瞬间，输入缓冲与新分配的输出缓冲必须同时存活：
+   - 对 48 MiB 非连续张量执行 `C = T.contiguous()`：搬运完成前新旧两块并存，瞬时峰值达 **`96 MiB`**；
+   - 对 48 MiB 的 `BF16` 张量执行 `X_fp32 = X_bf16.to(torch.float32)`：读取 48 MiB 旧缓冲并写入 96 MiB 新缓冲期间两份并存，瞬时峰值达 **`144 MiB`**（这也是长序列 Prefill 中若对大张量做整块 `FP32` cast 极易触发 OOM 的原因）。
+4. **区分三层显存统计口径**：
+   实际 GPU/NPU 监控中，要把张量**逻辑字节数**、分配器当前**活跃已分配量（allocated）**以及分配器向设备预留的**缓存池总量（reserved，含未释放碎片与复用池）**分开报告，后续《代价模型》与《显存与 KV 管理》会深入展开。
 
-    - 按变量逻辑字节数累加：`48 + 48 + 48 = 144 MiB`（错误）；
-    - 按底层独立 `storage` 计算：`A` 与 `V` 共享同一块，`C` 独占另一块，真实数据存储只有 **`96 MiB`**。
-2. **小切片拖住大块 `storage`（隐蔽的内存泄漏）**：
-   从 48 MiB 的 `A` 中只切出一个 1 KiB 的小视图 `tiny = A[:1, :512]` 并长期缓存，即使后面执行 `del A`，只要 `tiny` 还活着，**整块 48 MiB 的底层 `storage` 就无法释放**！逻辑 `numel` 很小，真实占用却纹丝不动。此时需要显式 `tiny = A[:1, :512].clone()` 断开与大 `storage` 的绑定。
+## 5. 延伸预告：稀疏、分布式与硬件计算加速专属格式（昇腾 `NZ` 与 NVIDIA 重排格式）
 
-3. **连续化与类型转换的瞬时双缓冲峰值**：
-   显存峰值不只看最终保留下来的张量，还要看算子执行瞬间**旧缓冲与新缓冲是否同时存活**：
+本篇前面讨论的张量均建立在**单卡普通稠密 strided 张量（PyTorch 标准行主序，昇腾中统称 `ND` 格式）**之上。随着后续章节深入模型架构、分布式并行与底层硬件算子，还会遇到三类突破普通 `stride` 的张量组织形式（此处仅介绍核心概念，具体实现将在后续《硬件基础》《显存与量化优化》和《稠密与量化 GEMM》中展开）：
 
-    - 执行 `C = T.contiguous()`（48 MiB 非连续张量）：拷贝完成前新旧两块并存，瞬时峰值达到 **`96 MiB`**；
-    - 执行 `X_fp32 = X_bf16.to(torch.float32)`（48 MiB → 96 MiB）：读取旧 BF16 并写入新 FP32 期间两份并存，瞬时峰值达到 **`144 MiB`**，外加部分算子的临时 workspace。
-4. **把三层显存口径分开报告**：
-   实际 GPU/NPU 监控中，除了张量的**逻辑字节数**和底层**活跃已分配量（allocated）**，分配器还会向设备预留缓存池（**reserved**，含碎片与复用池）。汇报显存或定位 OOM 时，必须把这三层口径区分清楚，后续《代价模型》与《显存与 KV 管理》会继续展开。
+1. **稀疏张量格式（Sparse Layouts）**：
+   当矩阵或注意力掩码中绝大多数元素为零（或仅保留动态 Top-K 块，如 DeepSeek DSA / NSA）时，不再保存全量稠密格子，而是只保存非零数据块（`values`）与对应的块坐标索引（`indices`）。
+2. **分布式分片张量（Distributed / Sharded Tensors）**：
+   在张量并行（TP）、序列并行（SP/CP）或专家并行（EP）下，一个逻辑上的完整大张量被沿特定维度切分到多张 GPU/NPU 的显存中，单卡只持有局部切片（local shard），跨卡还原依赖集合通信。
+3. **纯粹服务于矩阵计算加速的硬件私有重排格式（昇腾 `FRACTAL_NZ` vs NVIDIA 专属重排）**：
+   无论是昇腾 NPU 的 **达芬奇 Cube 单元** 还是 NVIDIA GPU 的 **Tensor Core**，硬件底层都不是“一行一行”算矩阵乘法的，而是每次指令直接吞吐一个固定大小的**二维小方砖（Tile / Fragment）**。如果权重或激活仍按普通行主序（`ND`）存放，同一个小方砖的不同行在物理内存中相隔很远，硬件搬运时既无法做 100% 连续突发读取，还会在片上缓存里产生跨步冲突。为此，两大硬件生态都引入了专属的物理重排格式：
 
-## 排查张量问题的四步顺序
+| 维度 | 昇腾 NPU（CANN / `vLLM-Ascend`） | NVIDIA GPU（CUDA / CUTLASS / `vLLM`） |
+|---|---|---|
+| **代表格式名称** | **`FRACTAL_NZ`（分形 Z 格式，简称 `NZ`）**（以及卷积/多模态中的 `FRACTAL_Z`、`NC1HWC0 / 5HD`） | **Marlin / CUTLASS 权重交错打包格式**、**TMA Shared Memory Swizzle（`SWIZZLE_128B`）**、**`cublasLt COL32_2R_4R4` / `NC/32HW32`** |
+| **物理组织规律** | 将普通二维矩阵 `[M, K]`（`ND`）切分为 **`16 × 16`**（FP16/BF16）或 **`16 × 32`**（INT8）的小方砖，**块与块之间按列优先（N 型）排列，每个小方砖内部按行优先（Z 型）连续存放**，物理形状变为 4D `[ceil(K/C0), ceil(M/16), 16, C0]` | 在模型加载期（如 `marlin_permute_weights`）将二维量化权重按 **`16 × 64` 宏块 + Warp 32 线程寄存器 `mma.sync` 交错顺序**预先重排；或在 H100/B200 片上搬运时按 XOR 地址交错（Swizzle）重排分块（Blackwell FP4 的缩放因子还需排成 `32 × 4` 交错瓦片） |
+| **暴露层级与加速本质** | 作为 CANN 框架级 `ACL Format` 显式存在（可通过 `torch_npu.npu_format_cast` 转换），让 MTE 搬运引擎从 HBM 到 L1/L0 缓存实现 **100% 连续整块读取**，直接喂给 `16 × 16` Cube 单元，免去运行期在线转置 | 标准 FP16/BF16 GEMM 由硬件 `ldmatrix` / TMA 指令在核内隐式完成；低比特量化（W4A16 / FP8 / FP4）则在权重加载期显式重排，保证 HBM 128-bit 向量化读取后在寄存器内原地解包直通 Tensor Core |
 
-读模型公式或定位张量 bug、隐式拷贝与显存异常时，可以固定按以下四步拆解：
+接下来的[《概率基础》](/learn/inference/probability)为条件分布、后处理采样与投机解码建立数学语言；[《数值格式》](/learn/inference/numeric-formats)则进一步拆解 `FP16`、`BF16`、`FP8`、`INT8` 与 `FP4` 的位级编码与量化映射。
 
-1. **先定轴语义与 `shape`**：给每条轴写明含义（`B/S/T/H/d`），按广播、归约和批量矩阵乘规则推导输出形状；
-2. **再核对元素对应关系**：检查 `reshape` 与 `transpose/permute` 有没有混用，验证关键坐标的元素映射（如 `heads[b,h,s,j] == x[b,s,h×d+j]`）；
-3. **再查 `stride`、`offset` 与 `storage` 共享**：判断当前操作是零拷贝视图（含 `stride=0` 重叠或小切片拖住大存储）还是新分配拷贝（`contiguous`、`reshape` 退回拷贝、`gather`、`cat`）；
-4. **最后核对 `dtype` 与生命周期峰值**：确认存储类型与累加精度，区分逻辑字节数、活跃分配和双缓冲瞬时峰值。
-
-接下来的《概率基础》为条件分布、后处理采样与投机解码建立语言；《数值格式》进一步解释 FP16/BF16 与低比特如何编码数值。进入模型结构与算子卷后，本篇的逻辑视图与物理存储视角会直接用于理解多头注意力、KV Cache、FlashAttention 与 PagedAttention 的数据搬运和显存账本。
-
-## 参考与修订
+## 参考资料
 
 本文概念以普通稠密多维数组为起点，API 与机制核对 PyTorch 2.14 官方文档及 v2.14.1 源码，推理案例核对固定 commit 的 vLLM / vLLM-Ascend 源码。文中纯 Python 地址验证已在 Python 3.12 实测通过；PyTorch 断言沿用并核对自先前在 Python 3.12.14 / PyTorch 2.14.1 CPU 环境的验证（未在 GPU/NPU 上实测性能，跨版本或跨框架时应以目标环境实测为准）。
 
@@ -431,11 +465,3 @@ PagedAttention 为了消除长短请求混合时的显存碎片，把一条逻�
 - [PyTorch v2.14.1 源码：permute 与 reshape](https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/TensorShape.cpp)
 - [vLLM（128eb0f9ca38）：LlamaAttention.forward](https://github.com/vllm-project/vllm/blob/128eb0f9ca383353a867009126683e97dd0312e8/vllm/model_executor/models/llama.py)
 - [vLLM-Ascend（7d9e52da9760）：attention_v1.py](https://github.com/vllm-project/vllm-ascend/blob/7d9e52da97606050f61f33275b9d9a0def86881a/vllm_ascend/attention/attention_v1.py)
-
-| 日期 | 版本 | 改动 |
-|---|---|---|
-| 2026-10-24 | v0.1 | 首稿：轴与形状、索引与广播、reshape 与换轴、stride 与视图、dtype 与逻辑字节数；附 CPU PyTorch 实验 |
-| 2026-10-26 | v0.2 | 从前篇 token/feature 轴承接 batch 与多头排布，补 Linear 二维对照、打包 token 与序列边界、BSND/BNSD/TND、注意力轴追踪及固定版本源码导读 |
-| 2026-11-04 | v0.3 | 新增六组张量/存储图及固定 commit 的推理源码导读 |
-| 2026-11-04 | v0.4 | 补充视图地址函数、合轴 stride 约束、切片与 gather 及执行峰值分析 |
-| 2026-11-20 | v0.5 | 精简前段基础并移除自测；以「逻辑视图 vs 底层存储」与「转置+连续化如何重排物理存储」为主线重写，将推理常见张量操作与存储/拷贝/峰值机制打通，并将静态 SVG 升级为三组明暗自适应原生交互图（`tensor-reshape-heads` / `tensor-storage-view` / `tensor-ops-storage`） |

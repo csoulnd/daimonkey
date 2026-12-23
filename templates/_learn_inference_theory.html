@@ -61,7 +61,7 @@
     <text x="579" y="58" text-anchor="middle" class="fam-mono">[B, D] × [D, D']</text>
     <rect x="514" y="72" width="130" height="42" rx="5" fill="var(--panel)" stroke="var(--line)"/>
     <text x="579" y="89" text-anchor="middle" class="fam-box-s">逐字 GEMV / 瘦 GEMM</text>
-    <text x="579" y="104" text-anchor="middle" class="fam-mono-dim">+ 每步重读全量 KV</text>
+    <text x="579" y="104" text-anchor="middle" class="fam-mono-dim">+ 全注意力读历史 KV</text>
     <rect x="514" y="124" width="130" height="40" rx="5" fill="var(--hue-orange)" fill-opacity="0.16" stroke="var(--hue-orange)"/>
     <text x="579" y="141" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">访存带宽密集型</text>
     <text x="579" y="156" text-anchor="middle" class="fam-box-s">卡在 HBM 带宽墙</text>
@@ -120,7 +120,7 @@
     <!-- y 向量 (极细条) -->
     <rect x="636" y="322" width="74" height="16" rx="4" fill="var(--hue-orange)" fill-opacity="0.45" stroke="var(--hue-orange)"/>
     <text x="673" y="314" text-anchor="middle" class="fam-mono">y [1, D']</text>
-    <text x="432" y="392" class="fam-box-s">每吐 1 个字就得搬完整份激活权重 + 全量历史 KV，算力利用率 &lt; 1%</text>
+    <text x="432" y="392" class="fam-box-s">小批量全注意力解码时，读取权重和历史 KV 常受带宽限制</text>
     <text x="432" y="408" class="fam-mono" fill="var(--hue-orange)">算术强度极低（BF16 仅 ~1 FLOPs/B）➔ HBM 带宽受限</text>
 
     <text x="14" y="437" class="fam-legend">核心结论：Prefill 拼峰值 TFLOPS，Decode 拼 HBM 带宽；查词表是 Gather 访存，Tokenize 是 CPU 标量，采样含 D2H 同步。</text>
@@ -280,9 +280,9 @@
     <text x="731" y="105" text-anchor="middle" class="fam-mono-dim">同步阻断前向计算</text>
 
     <text x="432" y="134" class="fam-box-t">资源账本（TP = N）：</text>
-    <text x="432" y="154" class="fam-box-s">• 权重与 KV 均分 1/N · 有效 HBM 带宽聚合 ~N×</text>
+    <text x="432" y="154" class="fam-box-s">• 图示按头均分 · 复制时另算 KV</text>
     <text x="432" y="172" class="fam-box-s">• 唯一能直接压低单请求 TTFT 与 TPOT 的核心切分！</text>
-    <text x="432" y="194" class="fam-mono" fill="var(--hue-blue)">互联要求：极高（必须限机内 NVLink / HCCS）</text>
+    <text x="432" y="194" class="fam-mono" fill="var(--hue-blue)">互联要求：优先高速互联（NVLink / HCCS）</text>
 
     <!-- 3. PP 流水线并行 (左下) -->
     <rect x="12" y="228" width="390" height="198" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-opacity="0.7"/>

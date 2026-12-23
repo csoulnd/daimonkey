@@ -164,13 +164,15 @@ def load_all() -> list[dict]:
             if not pid or not isinstance(chapters, list) or not chapters:
                 raise LearnError(f"{sid}: 分卷 {pid or '?'} 缺少 id 或 chapters")
             part_articles: list[dict] = []
-            for raw in chapters:
-                if isinstance(raw, str):
-                    slug, planned, cfg_title = raw.strip(), False, ""
-                elif isinstance(raw, dict):
-                    slug = str(raw.get("slug") or "").strip()
-                    planned = bool(raw.get("planned"))
-                    cfg_title = str(raw.get("title") or "").strip()
+            part_tree: list[dict] = []
+
+            def _ingest_chapter(raw_item, group_title: str = "") -> dict:
+                if isinstance(raw_item, str):
+                    slug, planned, cfg_title = raw_item.strip(), False, ""
+                elif isinstance(raw_item, dict):
+                    slug = str(raw_item.get("slug") or "").strip()
+                    planned = bool(raw_item.get("planned"))
+                    cfg_title = str(raw_item.get("title") or "").strip()
                 else:
                     raise LearnError(f"{sid}: chapters 项必须是 slug 或对象")
                 if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
@@ -185,24 +187,46 @@ def load_all() -> list[dict]:
                         raise LearnError(f"{sid}/{slug}: 已发布章节不要在 series.yaml 写 title")
                     art = _read_article(path, sid, slug)
                     art.update({"part_id": pid, "part_title": ptitle,
+                                "group_title": group_title,
                                 "part_index": len(parts), "index": len(articles),
                                 "planned": False})
                     part_articles.append(art)
                     articles.append(art)
+                    entry = art
                 else:
                     if not planned:
                         raise LearnError(
                             f"{sid}: {slug}.md 不存在；规划章节请标 planned: true")
                     if not cfg_title:
                         raise LearnError(f"{sid}/{slug}: planned 章节必须给 title")
-                    part_articles.append({
+                    entry = {
                         "slug": slug, "title": cfg_title, "planned": True,
                         "url": None, "part_id": pid, "part_title": ptitle,
+                        "group_title": group_title,
                         "part_index": len(parts),
-                    })
+                    }
+                    part_articles.append(entry)
                 seen.add(slug)
+                return entry
+
+            for raw in chapters:
+                if isinstance(raw, dict) and "group" in raw:
+                    gtitle = str(raw.get("group") or "").strip()
+                    gchs = raw.get("chapters") or []
+                    if not gtitle or not isinstance(gchs, list) or not gchs:
+                        raise LearnError(f"{sid}/{pid}: group 必须包含非空名称与 chapters")
+                    group_entries = [_ingest_chapter(sub, gtitle) for sub in gchs]
+                    part_tree.append({
+                        "is_group": True,
+                        "title": gtitle,
+                        "slugs": [c["slug"] for c in group_entries],
+                        "chapters": group_entries,
+                    })
+                else:
+                    part_tree.append(_ingest_chapter(raw))
             parts.append({"id": pid, "title": ptitle,
-                          "description": pdesc, "chapters": part_articles})
+                          "description": pdesc, "chapters": part_articles,
+                          "tree": part_tree})
 
         for path in series_dir.glob("*.md"):
             if path.name in SKIP_FILES:
@@ -337,9 +361,13 @@ def _render_diagrams(fragment: str, env) -> str:
         "linear-matmul": ("_learn_linear_algebra.html", {"kind": "matmul"}),
         "linear-attention": ("_learn_linear_algebra.html", {"kind": "attention"}),
         "linear-sharding": ("_learn_linear_algebra.html", {"kind": "sharding"}),
+        "tensor-bsd-vs-td": ("_learn_tensor_layout.html", {"kind": "packing"}),
+        "tensor-slice-split": ("_learn_tensor_layout.html", {"kind": "slice_split"}),
+        "tensor-expand-broadcast": ("_learn_tensor_layout.html", {"kind": "expand_bcast"}),
         "tensor-reshape-heads": ("_learn_tensor_layout.html", {"kind": "heads"}),
         "tensor-storage-view": ("_learn_tensor_layout.html", {"kind": "storage"}),
         "tensor-ops-storage": ("_learn_tensor_layout.html", {"kind": "ops"}),
+        "prob-sampling-pipeline": ("_learn_probability.html", {"kind": "pipeline"}),
         "prob-sampling-lab": ("_learn_probability.html", {"kind": "sampling"}),
         "prob-speculative-reject": ("_learn_probability.html", {"kind": "speculative"}),
         "num-bit-layout": ("_learn_numeric_formats.html", {"kind": "bits"}),
@@ -370,9 +398,12 @@ def _render_diagrams(fragment: str, env) -> str:
         "fam-glm-5": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm5", "label": "GLM-5 (744B / 40B)", "title": "GLM-5 交互计算流架构图：78 层旗舰基座与 MLA(DSA) 前向流"}),
         "fam-glm-53": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm53", "label": "GLM-5.3 (753B / 40B)", "title": "GLM-5.3 交互计算流架构图：DSA + IndexShare 1M 旗舰前向流"}),
         "fam-glm-53-flash": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm53f", "label": "GLM-5.3-Flash (320B / 18B)", "title": "GLM-5.3-Flash 交互计算流架构图：Linear+Sparse、IndexPool 与 mHC 前向流"}),
+        "fam-glm-54": ("_learn_families.html", {"kind": "model", "fam": "glm", "model": "glm54", "label": "GLM-5.4 (~750B / 40B · 28L×2 Loop)", "title": "GLM-5.4 交互计算流架构图：28 层双次循环 Loop Transformer、逐 Token 门控与跨循环 KV/索引复用"}),
         "fam-ds-v4-pro": ("_learn_families.html", {"kind": "model", "fam": "deepseek", "model": "v4pro", "label": "DeepSeek-V4-Pro (1.6T / 49B)", "title": "DeepSeek-V4-Pro 交互计算流架构图：CSA + HCA 混合稀疏与 mHC 前向流"}),
         "fam-ds-v4-flash": ("_learn_families.html", {"kind": "model", "fam": "deepseek", "model": "v4flash", "label": "DeepSeek-V4-Flash (284B / 13B)", "title": "DeepSeek-V4-Flash 交互计算流架构图：单机 8 卡高并发 CSA+HCA 前向流"}),
-        "fam-ds-v41-flash": ("_learn_families.html", {"kind": "model", "fam": "deepseek", "model": "v41flash", "label": "DeepSeek-V4.1-Flash (CED 8B/16B)", "title": "DeepSeek-V4.1-Flash 交互计算流架构图：CED 非对称激活、CSA2、FP4 KV 与 196B Engram"}),
+        "fam-ds-v41-macro": ("_learn_families.html", {"kind": "ds_v41_macro", "title": "DeepSeek-V4.1-Flash 整网宏观架构总览：40 层非对称切分、跨层运算差异与核心维度"}),
+        "fam-ds-v41-flash": ("_learn_families.html", {"kind": "ds_v41_topo", "label": "DeepSeek-V4.1-Flash (CED 8B/16B)", "title": "DeepSeek-V4.1-Flash 典型完整层交互运算图：点击子模块查看微结构与张量流"}),
+        "fam-ds-v41-budget": ("_learn_families.html", {"kind": "ds_v41_budget", "title": "DeepSeek-V4.1-Flash 上下文长度与显存/算力模拟器（32K–1M）"}),
         "fam-qwen-35": ("_learn_families.html", {"kind": "model", "fam": "qwen", "model": "qwen35", "label": "Qwen3.5 (397B / 17B)", "title": "Qwen3.5 交互计算流架构图：3×Gated DeltaNet + Full Attention 混合基线"}),
         "fam-qwen-38-next": ("_learn_families.html", {"kind": "model", "fam": "qwen", "model": "qwen38", "label": "Qwen3.8-Flash-Next (125B+51B / 6B)", "title": "Qwen3.8-Flash-Next 交互计算流架构图：GDN+QSA、4 路 GR 残差与 51B 外置 N-gram"}),
         "fam-hy4-preview": ("_learn_families.html", {"kind": "model", "fam": "hunyuan", "model": "hy4p", "label": "HY4-Preview (770B / 49B)", "title": "HY4-Preview 交互计算流架构图：78 层 Gated DSA + IndexCache 与原生 MTP"}),

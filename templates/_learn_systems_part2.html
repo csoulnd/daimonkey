@@ -99,6 +99,24 @@
     <text x="14" y="446" class="fam-legend">工程核心：大 MoE 集群性能取决于「DP+EP 降显存 + EPLB 削尾延迟 + TBO 藏通信」三板斧的协同。</text>
   </svg>
 </figure>
+<section class="mechanism-routes" id="tp-case" aria-label="切换并行度观察 KV 复制">
+  <strong>从 8 卡到 16 卡，每卡还能少存一半吗？</strong>
+  <p>固定 M2.5 的 8192 个输入和 62 层 BF16 KV。头维 128，每个 KV 头占 2 × 8192 × 62 × 128 × 2 B = 248 MiB。展开一个方案，观察同一个头由谁保管。</p>
+  {% for tp in [4,8,16] %}
+  {% set kv = [1,8//tp]|max %}
+  <details data-tp="{{tp}}" name="kv-split">
+    <summary>TP={{tp}} · 每 rank {{48//tp}} 个 Q 头</summary>
+    <p>每 rank {{kv}} 个 KV 头，<b>{{248*kv}} MiB</b>。所有 rank 合计 <b>{{248*kv*tp}} MiB</b>。</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(6em,1fr));gap:4px">
+      {% for r in range(tp) %}
+      <span style="padding:4px;border:1px solid var(--line);border-radius:4px;{% if r*8//tp==0 %}color:var(--acc);border-color:currentColor;font-weight:600{% endif %}">R{{r}} → K/V {{r*8//tp}}{{'、' ~ (r*8//tp+1) if kv==2 else ''}}</span>
+      {% endfor %}
+    </div>
+    <p>{% if tp==16 %}R0 和 R1 各保留第 0 头的副本，各自服务 3 个 Q 头。每个 KV 头都有两份。{% elif tp==8 %}每卡只剩一个完整的 KV 头。试试再加一倍卡。{% else %}R0 存第 0、1 头，各服务 6 个 Q 头。{% endif %}</p>
+  </details>
+  {% endfor %}
+  <p>按<a href="https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/model_executor/models/minimax_m2.py#L147-L164">vLLM v0.30.0 的整除条件</a>示意，编号从 0 开始。逻辑 KV 始终为 1984 MiB。此处只算已写入的数据，不含输出预留，也不能直接当作网络流量。</p>
+</section>
 {% elif kind == 'long_ctx' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="long_ctx" aria-label="超长上下文服务治理：Context Parallel 上下文并行与稀疏索引两段式调度图">
   <figcaption>128K–1M 长上下文服务治理：PCP / DCP 上下文并行分片归约与稀疏注意力两段式调度</figcaption>
@@ -127,7 +145,7 @@
 
     <rect x="38" y="172" width="372" height="40" rx="5" fill="var(--panel2)" stroke="var(--line)"/>
     <text x="224" y="190" text-anchor="middle" class="fam-mono">Ring 传递 K/V 块  或  Ulysses All-to-All 切头</text>
-    <text x="224" y="205" text-anchor="middle" class="fam-box-s">每张卡负载严格均等 · 压低 1M Prompt 的 TTFT</text>
+    <text x="224" y="205" text-anchor="middle" class="fam-box-s">平衡各卡工作量 · 观察 TTFT</text>
 
     <!-- DCP: Decode Context Parallel -->
     <rect x="26" y="236" width="396" height="156" rx="8" fill="var(--panel)" stroke="var(--hue-orange)" stroke-opacity="0.7"/>
@@ -347,14 +365,14 @@
     <rect x="26" y="306" width="244" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
     <text x="38" y="328" class="fam-box-t" fill="var(--hue-green)">低/中并发（Memory-bound）</text>
     <text x="38" y="348" class="fam-box-s">• Tensor Core 大量空闲</text>
-    <text x="38" y="366" class="fam-box-s">• 并行验 k+1 词几乎不增耗时</text>
-    <text x="38" y="386" class="fam-mono" fill="var(--hue-green)">实测 TPOT 提速 1.8×–3.0×！</text>
+    <text x="38" y="366" class="fam-box-s">• 比较验证与普通单步耗时</text>
+    <text x="38" y="386" class="fam-mono" fill="var(--hue-green)">按实际提交量计算耗时</text>
 
     <rect x="284" y="306" width="250" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.75"/>
     <text x="296" y="328" class="fam-box-t" fill="var(--hue-red)">超高并发（接近 Compute-bound）</text>
-    <text x="296" y="348" class="fam-box-s">• B×(k+1) 直接顶穿 Roofline 拐点</text>
+    <text x="296" y="348" class="fam-box-s">• B×(k+1) 可能越过 Roofline 拐点</text>
     <text x="296" y="366" class="fam-box-s">• 被拒绝的草稿白白浪费昂贵算力</text>
-    <text x="296" y="386" class="fam-mono" fill="var(--hue-red)">高并发下反而拉低总吞吐！</text>
+    <text x="296" y="386" class="fam-mono" fill="var(--hue-red)">过多验证可能拉低吞吐</text>
 
     <rect x="548" y="306" width="246" height="94" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
     <text x="560" y="328" class="fam-box-t" fill="var(--hue-violet)">混合架构与动态调度协同</text>
@@ -362,12 +380,12 @@
     <text x="560" y="366" class="fam-box-s">• 批超大时自动降级回普通 Decode</text>
     <text x="560" y="386" class="fam-box-s">• GDN/SSM 模型需保留验证前状态快照</text>
 
-    <text x="14" y="435" class="fam-legend">物理本质：投机解码是用 Decode 阶段富余的「空闲算力」去换稀缺的「HBM 访存次数」，数学上严格无损同分布。</text>
+    <text x="14" y="435" class="fam-legend">物理本质：投机解码是用 Decode 阶段富余的「空闲算力」去换稀缺的「HBM 访存次数」，精确拒绝采样在理论上保持目标分布。</text>
   </svg>
 </figure>
 {% elif kind == 'graph_compile' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="graph_compile" aria-label="Piecewise CUDA Graph 与昇腾 ACL Graph 分段捕图及向算子层交棒架构图">
-  <figcaption>编译与图执行：为什么动态批推理必须采用 Piecewise CUDA Graph / ACL Graph 分段捕图？</figcaption>
+  <figcaption>编译与图执行：动态批推理如何使用 Piecewise CUDA Graph / ACL Graph 分段捕图？</figcaption>
   <svg viewBox="0 0 820 445" role="img" aria-label="对比纯 Eager 高额 Launch 气泡与 Piecewise 分段图如何绕开动态 Attention 元数据实现非 Attention 段零开销重放，并交棒给卷 7 算子后端">
     <defs>
       <marker id="gc-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -409,8 +427,8 @@
     <!-- 底部解释条 -->
     <rect x="26" y="182" width="768" height="64" rx="7" fill="var(--panel)" stroke="var(--line-strong)"/>
     <text x="40" y="203" class="fam-box-t" fill="var(--hue-blue)">为什么 Piecewise 比传统“仅纯 Decode 捕获完整图”强得多？</text>
-    <text x="40" y="222" class="fam-box-s">• 传统 Full Graph 遇到 Chunked Prefill 混批就不得不回退慢速 Eager；Piecewise 让**混批也能 95% 以上算子跑在静态图里**！</text>
-    <text x="40" y="238" class="fam-box-s">• 仅针对有限档位（如 1, 2, 4, 8, 16, 32, 64, 128, 256...）预捕获，运行时把当前 token 数向上 Padding 到最近档位即可零开销重放。</text>
+    <text x="40" y="222" class="fam-box-s">• 混批若不满足整图捕获条件，可在动态操作处切分，重放兼容的静态片段。</text>
+    <text x="40" y="238" class="fam-box-s">• 仅针对有限档位（如 1, 2, 4, 8, 16, 32, 64, 128, 256...）预捕获，重放时需权衡补齐的额外计算。</text>
 
     <!-- 下半区：双生态编译路径对比 + 交棒卷 7 -->
     <rect x="12" y="274" width="388" height="142" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
