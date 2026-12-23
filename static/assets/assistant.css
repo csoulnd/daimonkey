@@ -1,14 +1,13 @@
 /* ==========================================================================
-   悬浮智能助手（assistant.css）
+   悬浮站内问答（assistant.css）
    --------------------------------------------------------------------------
    style.css 中的旧 .asst-* 规则保持不动（并行开发中，禁止改 style.css），
    本文件在其后加载，用 id 选择器 / 更高特异性覆盖必要的旧规则。
    布局原则：
    1) 面板是固定外框：宽高随视口用 clamp()/dvh 自适应，JS 可写 --asst-w/--asst-h；
-   2) 外框网格 = 标题(固定) + 模式条(固定) + 主体(1fr)，主体内部再滚动；
+   2) 外框网格 = 标题(固定) + 范围条(固定) + 主体(1fr)，主体内部再滚动；
    3) 消息区 flex:1 + min-height:0，小窗时自动占满剩余高度，绝不撑破面板；
-   4) 对话/运维共用同一套固定高度的工具栏与输入区，切换不改变外层尺寸；
-   5) ≤720px 改为全屏底部 sheet，会话列表变横向抽屉，专家 popover 绝对定位悬浮。
+   4) ≤720px 改为全屏底部 sheet，会话列表变横向抽屉。
    颜色一律使用 style.css 的 :root 设计令牌，不写裸色值。
    ========================================================================== */
 
@@ -18,6 +17,7 @@
   right: 22px;
   bottom: 22px;
   z-index: 60;
+  animation: none;
 }
 #asst-pet:focus-visible {
   outline: 2px solid var(--acc);
@@ -183,7 +183,7 @@ html.authed #asst-pet.hide { display: none; }
 #asst-panel.compact .asst-title-sub,
 #asst-panel.compact .asst-account-name { display: none; }
 
-/* ---- 第二行：模式分段控件（固定高度，切模式不跳动） ---- */
+/* ---- 第二行：问答范围与会话入口 ---- */
 #asst-panel .asst-modebar {
   display: flex;
   align-items: center;
@@ -192,35 +192,6 @@ html.authed #asst-pet.hide { display: none; }
   height: var(--asst-mode-h);
   padding: 0 var(--sp-3) 0 24px;
   border-bottom: 1px solid var(--line);
-}
-#asst-panel .asst-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  height: 28px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-full);
-  background: var(--panel2);
-}
-#asst-panel .asst-mode[hidden] { display: none; }
-#asst-panel .asst-mode button {
-  height: 22px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-full);
-  background: none;
-  color: var(--dim);
-  font-size: var(--fs-xs);
-  font-family: inherit;
-  line-height: 1;
-  cursor: pointer;
-}
-#asst-panel .asst-mode button:hover { color: var(--ink); }
-#asst-panel .asst-mode button.on {
-  background: var(--acc);
-  color: var(--acc-ink);
 }
 #asst-panel .asst-mode-hint {
   flex: 1;
@@ -231,7 +202,6 @@ html.authed #asst-pet.hide { display: none; }
   color: var(--dim);
   font-size: var(--fs-xs);
 }
-#asst-panel[data-mode="ops"] .asst-mode-hint { color: var(--heat); }
 #asst-panel .asst-mobile-sessions {
   display: none;
   align-items: center;
@@ -315,7 +285,7 @@ html.authed #asst-pet.hide { display: none; }
   white-space: nowrap;
 }
 
-/* ---- 右侧对话列：行内操作 / 消息 / 审批 / 输入 / 提示 ---- */
+/* ---- 右侧对话列：行内操作 / 消息 / 输入 / 提示 ---- */
 #asst-panel .asst-chat-col {
   display: flex;
   flex-direction: column;
@@ -347,9 +317,8 @@ html.authed #asst-pet.hide { display: none; }
   text-align: center;
 }
 #asst-panel .asst-bubble { max-width: 88%; }
-#asst-panel .asst-approval { flex: none; }
 
-/* ---- 输入区：固定高度，模式切换不改变外框尺寸 ---- */
+/* ---- 输入区：固定高度 ---- */
 #asst-panel .asst-composer {
   position: relative;
   flex: none;
@@ -379,95 +348,10 @@ html.authed #asst-pet.hide { display: none; }
   height: var(--asst-input-h);
   padding: 0 16px;
 }
-#asst-panel #asst-stop {
-  flex: none;
-  height: var(--asst-input-h);
-  padding: 0 12px;
-}
-
-/* ---- 内置专家 / Skill：popover 绝对定位，悬浮在输入区上方，不改变外框尺寸 ---- */
-#asst-panel .asst-experts {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-}
-#asst-panel .asst-experts-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 24px;
-  padding: 0 10px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-full);
-  background: none;
-  color: var(--dim);
-  font-size: var(--fs-xs);
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-}
-#asst-panel .asst-experts-toggle > span:not(.asst-experts-count) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#asst-panel .asst-experts-toggle:hover { color: var(--ink); border-color: var(--line-strong); }
-#asst-panel .asst-experts-toggle[aria-expanded="true"] { color: var(--acc); border-color: var(--acc); }
-#asst-panel .asst-ic {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* v2 图标：面板头部 16px，审批 14px，会话行/新建 12px（与设计稿一致） */
 #asst-panel .asst-panel-actions button.icon .ic { width: 16px; height: 16px; }
-#asst-panel .asst-approval-head .ic { width: 14px; height: 14px; margin-right: 4px; }
 #asst-panel .asst-s-acts .ic { width: 12px; height: 12px; }
 #asst-panel #asst-new .ic { width: 12px; height: 12px; }
 #asst-panel .asst-mobile-sessions .ic { width: 14px; height: 14px; }
-#asst-panel .asst-experts-count { color: var(--dim); }
-#asst-panel .asst-experts-count:not(:empty)::before { content: "· "; }
-#asst-panel .asst-experts-list {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 6px);
-  z-index: 8;
-  max-height: min(280px, calc(var(--asst-h) - 140px));
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-m);
-  box-shadow: var(--shadow);
-}
-#asst-panel .asst-experts-list[hidden] { display: none; }
-#asst-panel .asst-expert {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r-s);
-  background: none;
-  color: var(--ink);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-#asst-panel .asst-expert:hover { background: var(--panel2); border-color: var(--line); }
-#asst-panel .asst-expert-name { color: var(--acc); font-size: var(--fs-xs); font-weight: 600; }
-#asst-panel .asst-expert-desc { color: var(--dim); font-size: var(--fs-xs); line-height: 1.45; }
-#asst-panel .asst-experts-empty { padding: 8px; color: var(--dim); font-size: var(--fs-xs); line-height: 1.6; }
 
 /* ---- 底部一行：状态提示（固定高度，消息再长也不把它挤走） ---- */
 #asst-panel .asst-foot {
@@ -566,7 +450,7 @@ html.authed #asst-pet.hide { display: none; }
     box-shadow: var(--shadow);
   }
   #asst-panel.drawer-open .asst-side-col { transform: none; }
-  /* 抽屉遮罩：只盖住主体区，标题和模式条仍可点 */
+  /* 抽屉遮罩：只盖住主体区，标题和范围条仍可点 */
   #asst-panel.drawer-open::after {
     content: "";
     position: absolute;
@@ -579,8 +463,6 @@ html.authed #asst-pet.hide { display: none; }
   }
   #asst-panel .asst-mobile-sessions { display: inline-flex; }
   #asst-panel .asst-side-col .asst-s-acts { display: inline-flex; }
-  #asst-panel .asst-mode-hint { display: none; }
-  #asst-panel .asst-experts-list { max-height: min(240px, 36dvh); }
 }
 @keyframes asst-sheet-in {
   from { opacity: 0; transform: translateY(24px); }
@@ -655,3 +537,16 @@ html.authed #asst-pet.hide { display: none; }
   #asst-pet .pet-icon.avatar-pop,
   #asst-panel-title .pet-icon.avatar-pop { animation: none; }
 }
+
+#asst-panel .asst-bubble-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+#asst-panel .asst-bubble-body a { color: var(--acc); text-decoration: underline; text-underline-offset: 3px; }
+#asst-panel .asst-welcome { display:grid; gap:10px; color:var(--dim); line-height:1.6; }
+#asst-panel .asst-welcome strong { color:var(--ink); font-size:1.1em; }
+#asst-panel .asst-welcome button {
+  color:var(--acc); background:var(--panel); border:1px solid var(--line);
+  text-align:left; padding:8px 12px; min-height:44px; height:auto; white-space:normal;
+}
+#asst-panel .asst-welcome button:hover { background:var(--panel2); }
+#asst-panel .asst-session-list li:focus-within .asst-s-acts { display:inline-flex; }
+#asst-panel .asst-mode-hint { flex:1; min-width:0; }
+#asst-panel :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }

@@ -1,15 +1,15 @@
-{# 悬浮智能助手（全站入口）：
-   结构层次 —— 顶部=标题+模式，左侧=会话，右侧=对话，底部=输入；
+{# 悬浮站内问答（全站入口）：
+   结构层次 —— 顶部=标题+范围，左侧=会话，右侧=对话，底部=输入；
    移动端（≤720px）纵向堆叠，会话列表收纳为抽屉。
    样式：/assets/assistant.css；逻辑：/assets/assistant.js。
    说明：本文件由 base.html 通过 include 引入，不再在 base.html 内维护助手 DOM。 #}
-<div class="asst-pet" id="asst-pet" role="button" tabindex="0" aria-label="打开智能助手" aria-controls="asst-panel" aria-expanded="false" title="智能助手 daimonkey"><svg class="pet-icon" aria-hidden="true"><use href="#i-monkey"/></svg></div>
+<div class="asst-pet" id="asst-pet" role="button" tabindex="0" aria-label="打开站内问答" aria-controls="asst-panel" aria-expanded="false" title="站内问答 daimonkey"><svg class="pet-icon" aria-hidden="true"><use href="#i-monkey"/></svg></div>
 
-<section class="asst-panel" id="asst-panel" hidden aria-label="智能助手">
+<section class="asst-panel" id="asst-panel" hidden aria-label="站内问答">
   <header class="asst-panel-head">
     <div class="asst-panel-title" id="asst-panel-title">
       <svg class="pet-icon sm" aria-hidden="true"><use href="#i-monkey"/></svg>
-      <span class="asst-title-text">智能助手</span>
+      <span class="asst-title-text">站内问答</span>
       <span class="asst-title-sub" id="asst-avatar-face">平静</span>
     </div>
     <div class="asst-panel-actions">
@@ -24,12 +24,7 @@
   </header>
 
   <div class="asst-modebar">
-    <!-- 功能区 2/3：对话 / 运维模式切换（分段控件；整条固定 40px，切换不跳动） -->
-    <div class="asst-mode" id="asst-mode" role="group" aria-label="会话模式" hidden>
-      <button type="button" data-mode="chat" aria-pressed="false">对话</button>
-      <button type="button" data-mode="ops" aria-pressed="false">运维</button>
-    </div>
-    <span class="asst-mode-hint" id="asst-mode-hint">对话模式</span>
+    <span class="asst-mode-hint" id="asst-mode-hint">仅查本站公开内容</span>
     <button id="asst-mobile-sessions" class="asst-mobile-sessions" type="button" aria-controls="asst-side-col" aria-expanded="false" title="展开会话列表" aria-label="展开会话列表"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg> 会话</button>
   </div>
 
@@ -58,30 +53,9 @@
 
       <div id="asst-messages" class="asst-messages" aria-live="polite"></div>
 
-      <div class="asst-approval" id="asst-approval" hidden role="alert">
-        <div class="asst-approval-head"><svg class="ic" aria-hidden="true"><use href="#i-warning"/></svg> 助手请求执行<span id="asst-approval-title"></span></div>
-        <code class="asst-approval-cmd" id="asst-approval-cmd"></code>
-        <div class="asst-approval-acts">
-          <button id="asst-approval-allow" type="button" class="allow">允许</button>
-          <button id="asst-approval-deny" type="button" class="deny">拒绝</button>
-        </div>
-      </div>
-
       <div class="asst-composer">
-        <!-- 功能区 3/3：内置专家 / Skill（popover 折叠，展示名称+说明） -->
-        <div class="asst-experts" id="asst-experts">
-          <button id="asst-experts-toggle" class="asst-experts-toggle" type="button" aria-expanded="false" aria-controls="asst-experts-list" title="内置专家与 Skill：点击运行">
-            <svg class="asst-ic" aria-hidden="true"><use href="#i-book"/></svg>
-            <span>专家 / Skill</span>
-            <span class="asst-experts-count" id="asst-experts-count"></span>
-          </button>
-          <div class="asst-experts-list" id="asst-experts-list" role="group" aria-label="内置专家与 Skill" hidden>
-            <div class="asst-experts-empty">登录后可见内置专家与 Skill</div>
-          </div>
-        </div>
         <form id="asst-form" class="asst-form">
-          <textarea id="asst-input" rows="2" maxlength="8000" placeholder="输入消息，Ctrl+Enter 发送"></textarea>
-          <button id="asst-stop" type="button" title="停止当前运维任务" hidden>■ 停止</button>
+          <textarea id="asst-input" rows="2" maxlength="8000" aria-label="站内提问" placeholder="输入问题，Ctrl+Enter 发送"></textarea>
           <button id="asst-send" type="submit">发送</button>
         </form>
       </div>

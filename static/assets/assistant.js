@@ -1,15 +1,4 @@
-/* 智能助手悬浮组件：全站宠物入口 + 会话 + 对话/运维 + 内置专家 + 用量（原生 JS）
- *
- * 本文件负责：
- *  - 顶栏账号头像（换表情：顶栏 use + 悬浮宠物 + 面板标题三处联动，持久化 dm-avatar）
- *  - 悬浮面板开合 / 拖拽改尺寸（localStorage 记忆）/ 恢复默认 / 大窗
- *  - 会话管理（新建 / 重命名 / 删除 / 列表）与移动端抽屉
- *  - 对话 / 运维模式切换（固定高度模式条，两种模式共用输入区）
- *  - 内置专家 / Skill 列表（popover，名称 + 说明，来自 /workflows）
- *
- * 安全/登录约束：助手内不再渲染登录表单；未登录时悬浮入口整体不可见、不可聚焦、
- * 不绑定点击（不存在「点宠物→提示登录」的路径），所有权限动作走 requireAuth() 防御。
- */
+/* 站内问答。会话元数据只在登录后打开面板时加载。 */
 (function () {
   "use strict";
 
@@ -19,14 +8,8 @@
   var FONT_KEY = "asst-font-scale";
 
   var state = {
-    authed: false, user: null, role: null, opsEnabled: false,
-    sessionId: null, modes: {}, running: false,
-    pollTimer: null, open: false, renameTarget: null, deleteTarget: null,
-    rollback: null,
-    /* 运维 run：run_id / 增量 seq / 并发令牌 / 流式与工具 DOM 引用 */
-    runId: null, runSeq: 0, runToken: 0, opsTimer: null,
-    streamEl: null, toolsEl: null, bubbleEl: null, toolList: [],
-    pendingApproval: null, approvalBusy: false, doneReply: "",
+    authed: false, user: null, sessionId: null, archived: new Set(),
+    running: false, open: false, renameTarget: null, deleteTarget: null,
     /* 头像（平静/开心/生气）与「大窗」前的尺寸 */
     avatar: "monkey", preMax: null, petBound: false
   };
@@ -49,10 +32,6 @@
       box.title = text || "";
       box.className = "asst-msg" + (isErr ? " err" : "");
     }
-  }
-  function fmtTokens(n) {
-    return n >= 1000000 ? (n / 1000000).toFixed(1) + "M"
-      : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
   }
   function scrollMessages() {
     var box = $("asst-messages");
@@ -146,7 +125,7 @@
   }
 
   function api(path, options) {
-    return fetch(API + path, Object.assign({ credentials: "same-origin" },
+    return fetch(API + path, Object.assign({ credentials: "same-origin", referrerPolicy: "no-referrer", cache: "no-store", redirect: "error" },
       options || {})).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (body) {
         return { ok: r.ok, status: r.status, body: body };
@@ -159,13 +138,17 @@
 
   /* 登出/登录失效后清掉面板里可能残留的上一账号数据（面板已隐藏，双保险） */
   function clearAssistantData() {
-    ["asst-session-list", "asst-messages", "asst-usage", "asst-experts-list"]
+    ["asst-session-list", "asst-messages", "asst-usage"]
       .forEach(function (id) {
         var n = $(id);
         if (n) n.textContent = "";
       });
-    var count = $("asst-experts-count");
-    if (count) count.textContent = "";
+    selectGeneration++;
+    listGeneration++;
+    $("asst-input").value = "";
+    $("asst-rename-input").value = "";
+    hideInlineRows();
+    msg("");
   }
 
   function showUser(name) {
@@ -283,21 +266,7 @@
       menu.hidden = !menu.hidden;
       avatar.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
     });
-    mi3.addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      menu.hidden = true;
-      api("/logout", { method: "POST" }).then(function () {
-        state.sessionId = null;
-        state.role = null;
-        state.opsEnabled = false;
-        state.modes = {};
-        updateModeUI();
-        showUser(null);          // 移除 html.authed → 宠物由 CSS 隐藏，面板同步关闭
-        var lo = $("asst-logout");
-        if (lo) lo.hidden = true;
-      });
-    });
-
+    mi3.addEventListener("click", logout);
     menu.appendChild(mi1);
     menu.appendChild(mi2);
     menu.appendChild(mi3);
@@ -306,80 +275,37 @@
     loginLink.parentNode.insertBefore(box, loginLink);
   }
 
-  /* ======================================================================
-     会话模式：对话 / 运维（仅 admin 且 registry 开启 ops 时可用）
-     ====================================================================== */
-  function opsAvailable() {
-    return state.role === "admin" && !!state.opsEnabled;
-  }
-  function currentMode() {
-    if (!opsAvailable()) return "chat";
-    var key = state.sessionId ? String(state.sessionId) : "new";
-    return state.modes[key] === "ops" ? "ops" : "chat";
-  }
 
-  /* 切换当前会话模式；尚无会话时先记在 "new" 槽，建会话时带上。 */
-  function setMode(mode) {
-    if (!opsAvailable() || state.running) return;
-    mode = mode === "ops" ? "ops" : "chat";
-    if (!state.sessionId) {
-      state.modes.new = mode;
-      updateModeUI();
-      return;
-    }
-    var sid = state.sessionId;
-    api("/sessions/" + sid + "/mode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: mode })
-    }).then(function (res) {
-      if (res.status === 401) { handleAuthExpired(); return; }
-      if (!res.ok) { msg(res.body.error || "切换模式失败", true); return; }
-      state.modes[String(sid)] = mode;
-      updateModeUI();
-      msg(mode === "ops" ? "已切到运维模式（工具操作会请求审批）" : "已切到对话模式");
-      refreshSessions();
+  function logout() {
+    api("/logout", { method: "POST" }).then(function (res) {
+      if (!res.ok && res.status !== 401) { msg("退出失败，请重试", true); return; }
+      handleAuthExpired();
     });
   }
 
-  /* 模式条高度固定；这里只换按钮态 / 文案 / 输入框 placeholder，不改变外层尺寸 */
-  function updateModeUI() {
-    var wrap = $("asst-mode");
-    var avail = opsAvailable();
-    var mode = currentMode();
-    if (wrap) {
-      wrap.hidden = !avail;
-      Array.prototype.forEach.call(
-        wrap.querySelectorAll("button[data-mode]"), function (b) {
-          var isOn = b.getAttribute("data-mode") === mode;
-          b.classList.toggle("on", isOn);
-          b.setAttribute("aria-pressed", isOn ? "true" : "false");
-        });
-    }
-    var hint = $("asst-mode-hint");
-    if (hint) {
-      hint.textContent = avail
-        ? (mode === "ops" ? "运维模式（工具操作会请求审批）" : "对话模式")
-        : "对话模式";
-    }
-    var panel = $("asst-panel");
-    if (panel) panel.setAttribute("data-mode", mode);
-    var input = $("asst-input");
-    if (input) {
-      input.placeholder = (avail && mode === "ops")
-        ? "输入运维指令，Ctrl+Enter 发送" : "输入消息，Ctrl+Enter 发送";
-    }
+  function updateComposer() {
+    var archived = state.archived.has(state.sessionId);
+    $("asst-input").disabled = archived || state.running;
+    $("asst-input").placeholder = archived ? "历史会话只读，请新建会话" : "输入问题，Ctrl+Enter 发送";
+    $("asst-send").disabled = archived || state.running;
+    $("asst-new").disabled = state.running;
+    $("asst-mode-hint").textContent = archived ? "只读历史" : "仅查本站公开内容";
   }
 
-  function loadSessionMeta() {
-    return api("/session").then(function (res) {
-      var b = (res && res.body) || {};
-      var ok = !!(res && res.ok && b.authed);
-      state.role = ok ? (b.role || "member") : null;
-      state.opsEnabled = ok ? !!b.ops_enabled : false;
-      updateModeUI();
-      return b;
-    });
+  // 不传查询参数、片段或私人页面。历史文本及链接均按不可信数据处理。
+  function contextPath(path) {
+    return /^\/(?:learn(?:\/inference\/[a-z0-9_-]+)?|dir\/(?:fm|nv|harness)(?:\/(?:news|digest(?:\/\d{4}-W\d{2}(?:\.html)?)?))?)\/?$/.test(path);
+  }
+  function answerLine(box, line) {
+    var path = line.split("#")[0];
+    if ((contextPath(path) || /^\/(?:product\/[a-z0-9_-]+|rankings\/[a-z0-9_-]+|sources|api)$/.test(path)) &&
+        (line === path || /^#[\w\u3400-\u9fff₀-ₙ-]+$/.test(line.slice(path.length)))) {
+      var link = el("a", "", line);
+      link.href = location.origin + line;
+      link.referrerPolicy = "no-referrer";
+      link.addEventListener("click", closePanel);
+      box.appendChild(link);
+    } else box.appendChild(document.createTextNode(line));
   }
 
   /* ======================================================================
@@ -595,7 +521,6 @@
         panel.setAttribute("aria-hidden", "true");
       }
       setDrawer(false);
-      setExperts(false);
     }
   }
 
@@ -636,99 +561,83 @@
       if (state.authed) pet.focus();   // 键盘用户关闭面板后回到入口
     }
     setDrawer(false);
-    setExperts(false);
-    abandonRun();  // 停止轮询并复位运行态；服务端任务继续，重开面板后可看历史
   }
 
   function refreshAll() {
+    if (state.running) return;
     refreshSessions();
     refreshUsage();
-    loadWorkflows();
+    if (state.sessionId) selectSession(state.sessionId);
+    else renderMessages([]);
   }
 
-  /* 关闭面板：只停止前端轮询/复位 UI，服务端任务继续（重开可看历史） */
-  function abandonRun() {
-    stopPolling();
-    stopOpsPoll();
-    state.runToken += 1;          // 让晚到的轮询响应失效
-    state.running = false;
-    state.runId = null;
-    state.bubbleEl = null;
-    state.streamEl = null;
-    state.toolsEl = null;
-    state.toolList = [];
-    state.rollback = null;
-    hideApproval();
-    setStopVisible(false);
-    var send = $("asst-send");
-    if (send) send.disabled = false;
-  }
-
-  /* ======================================================================
-     会话管理
-     ====================================================================== */
-  /* Cookie 过期 / 伪造态：关闭面板、摘除 html.authed、解绑宠物入口 */
+  var listGeneration = 0;
   function handleAuthExpired() {
     state.sessionId = null;
-    state.role = null;
-    state.opsEnabled = false;
-    state.modes = {};
-    updateModeUI();
+    state.archived.clear();
+    state.running = false;
+    updateComposer();
     showUser(null);   // state.authed=false + 移除 html.authed + setEntryEnabled(false)
     var lo = $("asst-logout");
     if (lo) lo.hidden = true;
   }
 
   function refreshSessions() {
+    var request = ++listGeneration;
     api("/sessions").then(function (res) {
+      if (!state.authed || request !== listGeneration) return;
       if (res.status === 401) { handleAuthExpired(); return; }
-      if (!res.ok) return;
+      if (!res.ok) { msg("会话列表加载失败，请重新打开面板", true); return; }
       var list = $("asst-session-list");
       if (!list) return;
       list.textContent = "";
       var sessions = res.body.sessions || [];
-      var modes = {};
+      state.archived.clear();
       sessions.forEach(function (s) {
-        modes[String(s.id)] = s.mode === "ops" ? "ops" : "chat";
+        if (s.mode === "ops" || s.read_only) state.archived.add(s.id);
         var li = el("li", s.id === state.sessionId ? "on" : "");
         li.dataset.sid = String(s.id);  // selectSession 高亮同步依赖此标记
         var title = el("span", "asst-s-title", (s.title || ("会话 " + s.id)));
         title.title = s.title || "";
         li.appendChild(title);
-        if (s.mode === "ops") {  // 运维会话标记
-          var modeTag = el("span", "asst-s-mode", "运");
-          modeTag.title = "运维会话";
-          li.appendChild(modeTag);
+        title.tabIndex = 0;
+        title.setAttribute("role", "button");
+        title.onkeydown = function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectSession(s.id); }
+        };
+        if (state.archived.has(s.id)) {
+          li.appendChild(el("span", "asst-s-mode", "只读"));
+        } else {
+          var acts = el("span", "asst-s-acts");
+          var btnRename = el("button");
+          btnRename.type = "button";
+          btnRename.title = "重命名";
+          btnRename.setAttribute("aria-label", "重命名");
+          btnRename.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>';
+          btnRename.onclick = function (ev) { ev.stopPropagation(); openRename(s); };
+          var btnDel = el("button");
+          btnDel.type = "button";
+          btnDel.title = "删除";
+          btnDel.setAttribute("aria-label", "删除");
+          btnDel.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>';
+          btnDel.onclick = function (ev) { ev.stopPropagation(); openDelete(s); };
+          acts.appendChild(btnRename);
+          acts.appendChild(btnDel);
+          li.appendChild(acts);
         }
-        var acts = el("span", "asst-s-acts");
-        var btnRename = el("button");
-        btnRename.type = "button";
-        btnRename.title = "重命名";
-        btnRename.setAttribute("aria-label", "重命名");
-        btnRename.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>';
-        btnRename.onclick = function (ev) { ev.stopPropagation(); openRename(s); };
-        var btnDel = el("button");
-        btnDel.type = "button";
-        btnDel.title = "删除";
-        btnDel.setAttribute("aria-label", "删除");
-        btnDel.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>';
-        btnDel.onclick = function (ev) { ev.stopPropagation(); openDelete(s); };
-        acts.appendChild(btnRename);
-        acts.appendChild(btnDel);
-        li.appendChild(acts);
         li.onclick = function () { selectSession(s.id); };
         list.appendChild(li);
       });
-      state.modes = modes;
-      updateModeUI();
+      if (state.sessionId && !sessions.some(function (s) { return s.id === state.sessionId; })) {
+        state.sessionId = null;
+        selectGeneration++;
+        renderMessages([]);
+      }
+      updateComposer();
       if (!sessions.length) {
         list.appendChild(el("li", "asst-s-empty",
           "（暂无活跃会话，点上方「＋ 新会话」）"));
         return;
-      }
-      // 当前会话被删除后自动切换到最近的一个
-      if (!state.sessionId || !sessions.some(function (s) { return s.id === state.sessionId; })) {
-        selectSession(sessions[0].id);
       }
     });
   }
@@ -742,35 +651,31 @@
   }
 
   function selectSession(id) {
+    if (state.running || !state.authed) return;
+    $("asst-messages").textContent = "";
+    msg("");
     state.sessionId = id;
     highlightSession();
-    updateModeUI();
+    updateComposer();
     setDrawer(false);
     var generation = ++selectGeneration;
     api("/sessions/" + id + "/messages").then(function (res) {
-      if (generation !== selectGeneration) return;  // 已切走，丢弃过期响应
+      if (!state.authed || generation !== selectGeneration) return;
+      if (res.status === 401) return handleAuthExpired();
       if (res.ok) renderMessages(res.body.messages || []);
+      else msg("会话加载失败，请重新选择", true);
     });
   }
   function newSession() {
-    return requireAuth(function () {
-      var mode = currentMode();
-      return api("/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "", mode: mode })
-      }).then(function (res) {
-        if (res.status === 401) { handleAuthExpired(); return; }
-        if (res.ok) {
-          state.sessionId = res.body.session_id;
-          state.modes[String(state.sessionId)] = res.body.mode === "ops" ? "ops" : "chat";
-          renderMessages([]);
-          updateModeUI();
-          refreshSessions();
-          msg("已新建会话");
-        } else { msg(res.body.error || "创建失败", true); }
-      });
-    });
+    if (state.running || !state.authed) return;
+    setDrawer(false);
+    selectGeneration++;
+    state.sessionId = null;
+    highlightSession();
+    updateComposer();
+    renderMessages([]);
+    msg("");
+    $("asst-input").focus();
   }
   /* ---- 面板内闭环：行内重命名 / 行内删除确认（不用浏览器原生弹窗，避免焦点抢占导致页面滚动） ---- */
   function anyInlineRowOpen() {
@@ -802,7 +707,7 @@
     var sid = state.renameTarget;
     if (row) row.hidden = true;
     state.renameTarget = null;
-    if (!sid || !input) return;
+    if (!sid || !input || state.running) return;
     var title = input.value.trim();
     if (!title) return;
     requireAuth(function () {
@@ -831,12 +736,13 @@
     var sid = state.deleteTarget;
     if (row) row.hidden = true;
     state.deleteTarget = null;
-    if (!sid) return;
+    if (!sid || state.running) return;
     requireAuth(function () {
       return api("/sessions/" + sid, { method: "DELETE" }).then(function (res) {
         if (res.ok) {
           if (state.sessionId === sid) {
             state.sessionId = null;
+            selectGeneration++;
             renderMessages([]);
           }
           refreshSessions();
@@ -850,457 +756,97 @@
     var box = $("asst-messages");
     if (!box) return;
     box.textContent = "";
+
     if (!items.length) {
-      box.appendChild(el("div", "asst-empty", "暂无消息，输入内容开始对话。"));
+      if (state.archived.has(state.sessionId)) {
+        box.appendChild(el("div", "asst-empty", "历史会话只读，请新建会话提问。"));
+        return;
+      }
+      var welcome = el("div", "asst-welcome");
+      welcome.appendChild(el("strong", "", "想了解什么？"));
+      welcome.appendChild(el("span", "", "可以查找本站公开的学习文章、新闻和榜单。选择示例后可编辑再发送。"));
+      ["KV Cache 是什么？", "GLM-5.3 为什么能共享索引？", "有哪些硬件新闻？"].forEach(function (question) {
+        var button = el("button", "", question);
+        button.type = "button";
+        button.onclick = function () {
+          if (state.running) return;
+          $("asst-input").value = question;
+          $("asst-input").focus();
+        };
+        welcome.appendChild(button);
+      });
+      box.appendChild(welcome);
       return;
     }
     items.forEach(function (m) {
-      var div = el("div", "asst-bubble " + (m.role === "user" ? "u" : "a"));
-      if (m.workflow) {
-        var wfTag = el("div", "asst-wf-tag");
-        wfTag.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-method"/></svg> ';
-        wfTag.appendChild(document.createTextNode(m.workflow));
-        div.appendChild(wfTag);
-      }
-      div.appendChild(el("div", "asst-bubble-body", m.content == null ? "" : m.content));
-      box.appendChild(div);
+      if (m.role !== "user" && m.role !== "assistant") return;
+      var bubble = el("div", "asst-bubble " + (m.role === "user" ? "u" : "a"));
+      var body = el("div", "asst-bubble-body");
+      var content = String(m.content || "");
+      if (m.role === "user" || state.archived.has(state.sessionId)) body.textContent = content;
+      else content.split(/\r?\n/).forEach(function (line, i) {
+        if (i) body.appendChild(document.createTextNode("\n"));
+        answerLine(body, line.trim());
+      });
+      bubble.appendChild(body);
+      box.appendChild(bubble);
     });
     box.scrollTop = box.scrollHeight;
   }
 
-  /* ======================================================================
-     对话 + 轮询
-     ====================================================================== */
-  function sendMessage() {
-    if (state.running) return;
+  async function sendMessage() {
     var input = $("asst-input");
-    if (!input) return;
     var text = input.value.trim();
-    if (!text) return;
-    requireAuth(function () {
-      return ensureSession().then(function (sid) {
-        if (!sid) return;
-        var box = $("asst-messages");
-        var bubble = el("div", "asst-bubble u");
-        bubble.appendChild(el("div", "asst-bubble-body", text));
-        box.appendChild(bubble);
-        box.scrollTop = box.scrollHeight;
-        input.value = "";
-        msg("");
-        // 发送失败(401/409/配额/网络):撤回气泡并还原输入,长文不丢
-        var rollback = function () {
-          if (bubble.parentNode) bubble.parentNode.removeChild(bubble);
-          input.value = text;
-        };
-        state.rollback = rollback;
-        if (currentMode() === "ops") startOpsRun(sid, text);
-        else startRun("/chat", { session_id: sid, message: text });
-      });
-    });
-  }
-
-  function ensureSession() {
-    if (state.sessionId) return Promise.resolve(state.sessionId);
-    var mode = currentMode();
-    return api("/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "", mode: mode })
-    }).then(function (res) {
-      if (res.status === 401) { handleAuthExpired(); return null; }
-      if (!res.ok) { msg(res.body.error || "创建会话失败", true); return null; }
-      state.sessionId = res.body.session_id;
-      state.modes[String(state.sessionId)] = res.body.mode === "ops" ? "ops" : "chat";
-      updateModeUI();
-      refreshSessions();
-      return state.sessionId;
-    });
-  }
-
-  function runWorkflow(name, description) {
-    if (state.running) { msg("已有任务执行中，完成后再试", true); return; }
-    requireAuth(function () {
-      var payload = {};
-      if (name === "content_polish") {
-        var text = window.prompt(description + "\n请输入要润色的文案：", "");
-        if (!text) return null;
-        payload = { text: text };
-      }
-      if (!window.confirm("运行工作流「" + name + "」？")) return null;
-      return startRun("/workflows/" + encodeURIComponent(name), payload);
-    });
-  }
-
-  function startRun(path, body) {
+    if (!text || state.running || !state.authed || state.archived.has(state.sessionId)) return;
+    var generation = ++selectGeneration;
     state.running = true;
-    var send = $("asst-send");
-    if (send) send.disabled = true;
+    updateComposer();
+    msg("查找站内资料…");
     petFace("thinking");
-    msg("执行中…");
-    api(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    }).then(function (res) {
-      if (res.status === 401) { failedRun("登录已过期，请重试"); handleAuthExpired(); return; }
-      if (res.status === 409) { failedRun("已有一个任务进行中"); return; }
-      if (!res.ok) { failedRun(res.body.error || ("HTTP " + res.status)); return; }
-      pollStatus();
-    }).catch(function () {
-      failedRun("网络错误");
-    });
-  }
-
-  /* 启动即失败:收尾 + 撤回乐观气泡并还原输入(仅聊天路径设置了 rollback) */
-  function failedRun(text) {
-    finishRun();
-    stopOpsPoll();
-    setStopVisible(false);
-    if (state.bubbleEl && state.bubbleEl.parentNode) {
-      state.bubbleEl.parentNode.removeChild(state.bubbleEl);
-    }
-    state.bubbleEl = null;
-    petFaceThen("angry", 2000);
-    if (state.rollback) {
-      try { state.rollback(); } catch (e) { /* 忽略 */ }
-      state.rollback = null;
-    }
-    msg(text, true);
-  }
-
-  function pollStatus() {
-    stopPolling();
-    var failures = 0;
-    state.pollTimer = setInterval(function () {
-      api("/status").then(function (res) {
-        if (res.status === 0) {
-          // 网络错误:连续 10 次(约 20 秒)后放弃,避免按钮永久卡死
-          if (++failures >= 10) {
-            finishRun();
-            petFaceThen("angry", 2000);
-            msg("网络中断，任务状态未知；网络恢复后可重新打开面板查看", true);
-          }
-          return;
-        }
-        failures = 0;
-        if (!res.ok || res.body.state === "running") return;
-        finishRun();
-        if (res.body.state === "success") {
-          petFaceThen("happy", 1600);
-          msg("完成");
-          if (res.body.workflow && res.body.reply) {
-            var box = $("asst-messages");
-            var bubble = el("div", "asst-bubble a");
-            var wfTag = el("div", "asst-wf-tag");
-            wfTag.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-method"/></svg> ';
-            wfTag.appendChild(document.createTextNode(res.body.workflow));
-            bubble.appendChild(wfTag);
-            bubble.appendChild(el("div", "asst-bubble-body", res.body.reply));
-            box.appendChild(bubble);
-            box.scrollTop = box.scrollHeight;
-          } else if (state.sessionId) {
-            selectSession(state.sessionId);
-          }
-        } else {
-          petFaceThen("angry", 2000);
-          msg(res.body.error || "执行失败", true);
-        }
-        refreshUsage();
-      });
-    }, 2000);
-  }
-  function stopPolling() {
-    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
-  }
-  function finishRun() {
-    stopPolling();
-    state.running = false;
-    state.rollback = null;  // 任务已进入执行,乐观消息由服务端落库,不再回滚
-    var send = $("asst-send");
-    if (send) send.disabled = false;
-  }
-
-  /* ======================================================================
-     运维轮（ops）：流式文本 + 工具卡片 + 审批 + 停止
-     与 /chat 的区别：后端后台线程执行，前端按 run_id 增量轮询 events；
-     每轮一个 pi 子进程，工具与审批事件由服务端缓冲（见 collector/assistant.py）。
-     ====================================================================== */
-  function setStopVisible(on) {
-    var btn = $("asst-stop");
-    if (btn) { btn.hidden = !on; btn.disabled = false; }
-  }
-
-  function startOpsRun(sid, text) {
-    var token = ++state.runToken;
-    state.running = true;
-    state.runId = null;
-    state.runSeq = 0;
-    state.doneReply = "";
-    state.pendingApproval = null;
-    hideApproval();
-    var send = $("asst-send");
-    if (send) send.disabled = true;
-    setStopVisible(true);
-    petFace("thinking");
-    msg("运维任务执行中…");
-
-    var box = $("asst-messages");
-    var bubble = el("div", "asst-bubble a asst-ops");
-    var tools = el("div", "asst-tools");
-    var stream = el("div", "asst-bubble-body asst-stream", "");
-    bubble.appendChild(tools);
-    bubble.appendChild(stream);
-    box.appendChild(bubble);
-    scrollMessages();
-    state.bubbleEl = bubble;
-    state.toolsEl = tools;
-    state.streamEl = stream;
-    state.toolList = [];
-
-    api("/ops/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sid, message: text })
-    }).then(function (res) {
-      if (token !== state.runToken) return;
-      if (res.status === 401) { failedRun("登录已过期，请重试"); handleAuthExpired(); return; }
-      if (!res.ok) { failedRun(res.body.error || ("HTTP " + res.status)); return; }
-      state.runId = res.body.run_id;
-      pollOps(token);
-    }).catch(function () {
-      if (token === state.runToken) failedRun("网络错误");
-    });
-  }
-
-  function stopOpsPoll() {
-    if (state.opsTimer) { clearInterval(state.opsTimer); state.opsTimer = null; }
-  }
-
-  function pollOps(token) {
-    stopOpsPoll();
-    var failures = 0;
-    state.opsTimer = setInterval(function () {
-      if (token !== state.runToken || !state.runId) { stopOpsPoll(); return; }
-      api("/ops/runs/" + state.runId + "?after=" + state.runSeq).then(function (res) {
-        if (token !== state.runToken) return;
-        if (res.status === 0) {
-          if (++failures >= 10) {
-            stopOpsPoll();
-            finishOps({ state: "failed", error: "网络中断，任务状态未知" }, token);
-          }
-          return;
-        }
-        failures = 0;
-        if (!res.ok) { finishOps({ state: "failed", error: res.body.error || ("HTTP " + res.status) }, token); return; }
-        var body = res.body || {};
-        (body.events || []).forEach(function (ev) {
-          if (ev.seq && ev.seq > state.runSeq) state.runSeq = ev.seq;
-          handleOpsEvent(ev);
+    try {
+      if (!state.sessionId) {
+        var created = await api("/sessions", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: text.slice(0, 36) })
         });
-        if (typeof body.text === "string" && state.streamEl) {
-          state.streamEl.textContent = body.text;
-          scrollMessages();
+        if (generation !== selectGeneration) return;
+        if (created.status === 401) return handleAuthExpired();
+        if (!created.ok || !Number.isInteger(created.body.session_id)) {
+          msg("新建会话失败，问题已保留", true); return;
         }
-        if (body.pending) showApproval(body.pending);
-        else hideApproval();
-        if (body.state !== "running") finishOps(body, token);
+        state.sessionId = created.body.session_id;
+        refreshSessions();
+      }
+      var body = {session_id: state.sessionId, message: text};
+      if (contextPath(location.pathname)) body.page = location.pathname;
+      var res = await api("/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
       });
-    }, 600);
-  }
-
-  function handleOpsEvent(ev) {
-    if (ev.type === "tool_start") addToolCard(ev.tool || "?", ev.args, null);
-    else if (ev.type === "tool_end") finishToolCard(ev.tool || "?", ev.status, ev.output, ev.duration_s);
-    else if (ev.type === "approval") showApproval(ev);
-    else if (ev.type === "approval_resolved") hideApproval();
-    else if (ev.type === "done" && ev.reply && state.streamEl) {
-      state.doneReply = ev.reply;
-      state.streamEl.textContent = ev.reply;
-      scrollMessages();
-    }
-  }
-
-  function addToolCard(tool, args, output) {
-    var wrap = el("details", "asst-tool");
-    wrap.open = false;
-    var sum = el("summary");
-    sum.appendChild(el("span", "asst-tool-name", tool));
-    var brief = String(args == null ? "" : args).replace(/\s+/g, " ").slice(0, 140);
-    if (brief) sum.appendChild(el("code", "asst-tool-args", brief));
-    wrap.appendChild(sum);
-    var out = el("pre", "asst-tool-out", output || "执行中…");
-    wrap.appendChild(out);
-    if (state.toolsEl) state.toolsEl.appendChild(wrap);
-    state.toolList.push({ tool: tool, node: wrap, out: out, done: false });
-    scrollMessages();
-  }
-
-  function finishToolCard(tool, status, output, duration) {
-    var item = null;
-    for (var i = state.toolList.length - 1; i >= 0; i -= 1) {
-      if (!state.toolList[i].done && state.toolList[i].tool === tool) { item = state.toolList[i]; break; }
-    }
-    if (!item) { addToolCard(tool, "", output); item = state.toolList[state.toolList.length - 1]; }
-    item.done = true;
-    item.node.classList.add(status === "error" ? "err" : "ok");
-    var suffix = status === "error" ? "失败" : "完成";
-    if (duration != null) suffix += " · " + duration + "s";
-    var sum = item.node.querySelector("summary");
-    if (sum) sum.appendChild(el("span", "asst-tool-state", suffix));
-    item.out.textContent = output || "（无输出）";
-    scrollMessages();
-  }
-
-  function showApproval(pending) {
-    var box = $("asst-approval");
-    if (!box || !pending) return;
-    state.pendingApproval = pending;
-    var title = $("asst-approval-title");
-    var cmd = $("asst-approval-cmd");
-    if (title) title.textContent = " " + (pending.tool || "");
-    if (cmd) cmd.textContent = pending.command || pending.title || "";
-    box.hidden = false;
-    state.approvalBusy = false;
-    var allow = $("asst-approval-allow");
-    var deny = $("asst-approval-deny");
-    if (allow) allow.disabled = false;
-    if (deny) deny.disabled = false;
-    scrollMessages();
-  }
-
-  function hideApproval() {
-    var box = $("asst-approval");
-    if (box) box.hidden = true;
-    state.pendingApproval = null;
-  }
-
-  function resolveApproval(allow) {
-    if (!state.runId || !state.pendingApproval || state.approvalBusy) return;
-    var aid = state.pendingApproval.id;
-    state.approvalBusy = true;
-    var allowBtn = $("asst-approval-allow");
-    var denyBtn = $("asst-approval-deny");
-    if (allowBtn) allowBtn.disabled = true;
-    if (denyBtn) denyBtn.disabled = true;
-    api("/ops/runs/" + state.runId + "/approvals/" + aid, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ allow: !!allow })
-    }).then(function (res) {
-      state.approvalBusy = false;
-      if (!res.ok) {
-        if (allowBtn) allowBtn.disabled = false;
-        if (denyBtn) denyBtn.disabled = false;
-        msg(res.body.error || "审批失败", true);
+      if (generation !== selectGeneration) return;
+      if (res.status === 401) return handleAuthExpired();
+      if (!res.ok || res.status !== 200) {
+        msg(res.body.error || "暂时无法确认结果，问题已保留", true);
         return;
       }
-      hideApproval();
-      msg(allow ? "已允许" : "已拒绝");
-    });
-  }
-
-  function stopOpsRun() {
-    if (!state.runId || !state.running) return;
-    setStopVisible(true);
-    var btn = $("asst-stop");
-    if (btn) btn.disabled = true;
-    msg("正在停止…");
-    api("/ops/runs/" + state.runId + "/abort", { method: "POST" }).then(function (res) {
-      if (!res.ok) msg(res.body.error || "停止失败", true);
-    });
-  }
-
-  function finishOps(body, token) {
-    if (token !== state.runToken) return;
-    stopOpsPoll();
-    state.running = false;
-    state.runId = null;
-    state.rollback = null;
-    var send = $("asst-send");
-    if (send) send.disabled = false;
-    setStopVisible(false);
-    hideApproval();
-    var err = body && body.error;
-    if (err) {
-      petFaceThen("angry", 2000);
-      msg(err, true);
-    } else if (body && body.aborted) {
+      input.value = "";
+      state.running = false;
+      selectSession(state.sessionId);
+      refreshUsage();
+    } finally {
+      state.running = false;
+      updateComposer();
       petFace(null);
-      msg("已停止");
-    } else {
-      petFaceThen("happy", 1600);
-      var count = (body && body.tool_count) || (state.toolList || []).length;
-      msg(count ? ("完成 · 工具 " + count + " 次") : "完成");
+      if (state.open) input.focus();
     }
-    refreshUsage();
-    refreshSessions();
   }
 
-  /* ======================================================================
-     用量（低调显示在会话栏底部）
-     ====================================================================== */
   function refreshUsage() {
     api("/usage").then(function (res) {
-      if (!res.ok) return;
-      var box = $("asst-usage");
-      if (!box) return;
-      box.textContent = "";
-      var u = res.body.usage || {};
-      [["interactive", "助手"], ["internal", "内部"], ["ops", "运维"]].forEach(function (pair) {
-        var ch = pair[0], v = u[ch];
-        if (!v) return;
-        var line = el("span", "asst-usage-line" +
-          (v.limit && v.requests / v.limit >= 0.8 ? " warn" : ""));
-        line.textContent = "今日" + pair[1]
-          + " " + v.requests + "/" + v.limit
-          + " · " + fmtTokens(v.tokens) + "tok";
-        box.appendChild(line);
-      });
+      if (!state.authed || !res.ok) return;
+      var v = (res.body.usage || {}).interactive;
+      $("asst-usage").textContent = v && v.limit ? "今日问答 " + v.requests + "/" + v.limit : "";
     });
-  }
-
-  /* ======================================================================
-     内置专家 / Skill（popover，名称 + 说明；点击运行工作流）
-     ====================================================================== */
-  function renderExperts(workflows) {
-    var list = $("asst-experts-list");
-    var count = $("asst-experts-count");
-    if (!list) return;
-    list.textContent = "";
-    if (count) count.textContent = "";
-    if (!state.authed) return;
-    if (!workflows.length) {
-      list.appendChild(el("div", "asst-experts-empty", "暂无可用专家"));
-      return;
-    }
-    if (count) count.textContent = String(workflows.length);
-    workflows.forEach(function (w) {
-      var btn = el("button", "asst-expert");
-      btn.type = "button";
-      btn.title = (w.description || w.name) + "\n点击运行";
-      btn.appendChild(el("strong", "asst-expert-name", w.name));
-      btn.appendChild(el("span", "asst-expert-desc", w.description || ""));
-      btn.addEventListener("click", function () {
-        setExperts(false);
-        runWorkflow(w.name, w.description);
-      });
-      list.appendChild(btn);
-    });
-  }
-  function loadWorkflows() {
-    if (!state.authed) return;
-    api("/workflows").then(function (res) {
-      if (res.status === 401) { handleAuthExpired(); return; }
-      renderExperts(res.ok ? (res.body.workflows || []) : []);
-    });
-  }
-  function setExperts(open) {
-    var list = $("asst-experts-list");
-    var btn = $("asst-experts-toggle");
-    if (!list || !btn) return;
-    list.hidden = !open;
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open && !list.querySelector(".asst-expert")) loadWorkflows();
   }
 
   /* ======================================================================
@@ -1320,6 +866,17 @@
      初始化
      ====================================================================== */
   function init() {
+    // 兼容旧静态页面，不留失效的控件。
+    ["asst-mode", "asst-experts", "asst-approval", "asst-stop"].forEach(function (id) {
+      var node = $(id);
+      if (node) node.remove();
+    });
+    $("asst-pet").title = "站内问答";
+    $("asst-pet").setAttribute("aria-label", "打开站内问答");
+    $("asst-panel").setAttribute("aria-label", "站内问答");
+    $("asst-panel").querySelector(".asst-title-text").textContent = "站内问答";
+    $("asst-input").setAttribute("aria-label", "站内提问");
+    on("asst-logout", "click", logout);
     /* 宠物点击/键盘只在登录后由 setEntryEnabled() 绑定，未登录没有任何入口交互 */
     on("asst-min", "click", closePanel);
 
@@ -1349,16 +906,6 @@
     on("asst-max", "click", toggleMax);
     on("asst-reset", "click", resetSize);
 
-    /* 会话模式切换（对话 / 运维；仅 admin 且 registry 开启 ops 时显示） */
-    on("asst-mode", "click", function (ev) {
-      var btn = ev.target.closest ? ev.target.closest("button[data-mode]") : null;
-      if (btn) setMode(btn.getAttribute("data-mode"));
-    });
-
-    on("asst-stop", "click", stopOpsRun);
-    on("asst-approval-allow", "click", function () { resolveApproval(true); });
-    on("asst-approval-deny", "click", function () { resolveApproval(false); });
-
     /* 行内重命名 / 删除确认（会话栏每项的重命名/删除按钮触发 openRename/openDelete） */
     on("asst-rename-ok", "click", submitRename);
     on("asst-rename-cancel", "click", function () {
@@ -1382,11 +929,6 @@
       var panel = $("asst-panel");
       setDrawer(!(panel && panel.classList.contains("drawer-open")));
     });
-    on("asst-experts-toggle", "click", function (ev) {
-      ev.stopPropagation();
-      var list = $("asst-experts-list");
-      setExperts(!!(list && list.hidden));
-    });
 
     on("asst-form", "submit", function (ev) {
       ev.preventDefault();
@@ -1399,18 +941,14 @@
       }
     });
 
-    /* Esc 逐层退出：专家 popover → 移动端抽屉 → 行内操作行 → 面板 */
     document.addEventListener("keydown", function (ev) {
       if (ev.key !== "Escape" || !state.open) return;
-      var list = $("asst-experts-list");
-      if (list && !list.hidden) { setExperts(false); return; }
       var panel = $("asst-panel");
       if (panel && panel.classList.contains("drawer-open")) { setDrawer(false); return; }
       if (anyInlineRowOpen()) { hideInlineRows(); return; }
       closePanel();
     });
 
-    /* document 级「点外面关闭」只装一次；菜单/专家/抽屉的开关由各自按钮决定 */
     document.addEventListener("click", function (ev) {
       var box = $("account-box");
       if (box) {
@@ -1421,9 +959,6 @@
           if (avatar) avatar.setAttribute("aria-expanded", "false");
         }
       }
-      var experts = $("asst-experts");
-      var list = $("asst-experts-list");
-      if (experts && list && !list.hidden && !experts.contains(ev.target)) setExperts(false);
       var panelEl = $("asst-panel");
       if (panelEl && panelEl.classList.contains("drawer-open")) {
         var side = $("asst-side-col");
@@ -1436,33 +971,15 @@
 
     initResize();
 
-    /* 首帧：本地缓存有登录态才接管顶栏并绑定宠物；否则立即进入「无入口」态。
-       base.html 的内联脚本只画裸头像，这里同步补全，避免探针返回前点了没反应。 */
-    var cachedUser = null;
-    var cachedAuthed = false;
-    try {
-      cachedUser = localStorage.getItem("authuser");
-      cachedAuthed = localStorage.getItem("authed") === "1";
-    } catch (e) { /* 隐私模式 */ }
-    if (cachedAuthed && cachedUser) {
-      showUser(cachedUser);   // 乐观信任本地缓存，探针返回后再校正
-      var cachedLogout = $("asst-logout");
-      if (cachedLogout) cachedLogout.hidden = false;
-    } else {
-      showUser(null);         // 未登录：不绑定宠物、不请求会话，面板 hidden + inert
-    }
-    applyAvatar(getAvatar());
-    updateModeUI();
-
-    /* 启动时静默探一次登录态（Cookie 7 天有效，多数时候直接就绪）；
-       走 loadSessionMeta 才能一并拿到 role/ops_enabled，决定是否显示运维模式。 */
-    loadSessionMeta().then(function (body) {
-      var authed = !!(body && body.authed);
+    setEntryEnabled(false);
+    updateComposer();
+    api("/session").then(function (res) {
+      var body = res.body;
+      var authed = !!(res.ok && body && body.authed);
       var lo = $("asst-logout");
       if (authed) {
         showUser(body.user || null);
         if (lo) lo.hidden = false;
-        refreshAll();          // 已有 Cookie 时直接拉会话/用量/专家
       } else {
         showUser(null);        // 清除可能过期的缓存并关闭/隐藏入口
         if (lo) lo.hidden = true;
@@ -1480,17 +997,6 @@
       }, 120);
     });
   }
-
-  /* 纯函数暴露给测试（不影响运行时） */
-  try {
-    window.__dmAssistant = {
-      selectAvatar: selectAvatar,
-      avatars: AVATARS.slice(),
-      labels: AVATAR_LABELS,
-      getAvatar: getAvatar,
-      showUser: showUser
-    };
-  } catch (e) { /* 忽略 */ }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
