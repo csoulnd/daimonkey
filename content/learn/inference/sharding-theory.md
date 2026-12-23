@@ -93,6 +93,25 @@ theory-sharding-svg
 2. **再算时延红线（第二篇）**：装得下但单卡 Decode TPOT / Prefill TTFT 超标吗？超标就在机内高带宽域开 **`TP`** 聚合 HBM 带宽与算力；
 3. **最后扩总吞吐**：满足单请求时延红线后，剩下的卡全开 **`DP`**（对超大 MoE 常在 Attention 侧走 `DP` 省 KV 同步、在 MoE 侧走大 `EP` 摊平专家显存），实现吞吐线性扩展。
 
+## 4. 为什么 Column 切权重的行，Row 却要把结果相加？ {#va-tp}
+
+先看一个 token。设 TP=2，输入 X = [1, 2]，串联两层无偏置 Linear，中间省略激活。**Column 和 Row 按数学式 X·W 的 W 命名**，而 PyTorch 的 Linear 计算 X·Aᵀ。普通未量化 checkpoint 里的 A 按 [out, in] 存放，两个轴正好反过来。
+
+**加载时切哪一维？** [core 的参数定义](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/layers/linear.py#L192-L207) 标记 output_dim=0、input_dim=1。从完整权重加载时，第 r 个 rank 在相应轴从 r × 分片宽度开始取一段。[Column](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/layers/linear.py#L600-L642) 切输出轴，[Row](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/layers/linear.py#L1841-L1890) 切输入轴。若方法选中 weight_loader_v2，切片由参数对象的 [load_column_parallel_weight](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/parameter.py#L137-L146) 或 [load_row_parallel_weight](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/parameter.py#L208-L220) 完成。
+
+| 本地计算 | rank 0 | rank 1 |
+|---|---|---|
+| Column 从 [4,2] 取两行 | [1,0]、[0,1] | [1,1]、[2,0] |
+| 同一 X 乘本地权重的转置 | [1,2] | [3,2] |
+| Row 从 [2,4] 取两列 | 两行分别为 [1,0]、[0,1] | 两行分别为 [2,0]、[0,3] |
+| 用各自的中间结果做点积 | [1,2] | [6,6] |
+
+Column 两卡分别持有前两个和后两个特征。设置 `gather_output=False`，下一层 `input_is_parallel=True` 就能直接接住。Row 两卡算的却是**同一对输出坐标的部分和**，所以 `reduce_results=True` 时 AllReduce 得到 [7,8]。只验第一项也能看出区别，1×1 + 2×0 + 3×2 + 2×0 = 7。
+
+**昇腾实现还会在哪里通信？** 普通张量没有命中 custom_op 时，[AscendColumn](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/linear.py#L585-L595) 和 [AscendRow](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/linear.py#L428-L439) 回到上游前向，本地未量化乘法走 [unquantized_gemm](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/linear.py#L154-L167)。另看[非 MoE 的 MLP TP 分派](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/linear_op.py#L479-L492)，命中专用 gate_up_proj / down_proj 时，[前者先 AllGather，后者做 ReduceScatter](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/linear_op.py#L338-L375)。对二维激活 [token, hidden]，这里聚散的是第 0 维 token，与拼接输出特征的 gather_output 不同。上表只演示普通分片，不能从量化打包后的物理形状反推切轴。
+
+[源码配套版本 · VA cf80a9ee 与 core f990bbe3](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/.github/vllm-main-verified.commit)
+
 到这里，第五卷《推理理论分析》全部收官——我们用纯粹的物理与数学模型算清了**阶段资源、Roofline 算力带宽、显存状态与多卡切分**四笔硬账。下一卷[推理系统与优化：系统加速地图与 vLLM V1 全景](/learn/inference/system-intro)将正式进入真实推理引擎，看调度器、PagedAttention、EPLB/TBO、量化、投机解码与 Piecewise 图执行如何把这些理论上限榨成真实线上吞吐！
 
 ## 参考资料
