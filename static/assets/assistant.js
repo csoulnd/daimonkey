@@ -294,11 +294,11 @@
 
   // 不传查询参数、片段或私人页面。历史文本及链接均按不可信数据处理。
   function contextPath(path) {
-    return /^\/(?:learn(?:\/inference\/[a-z0-9_-]+)?|dir\/(?:fm|nv|harness)(?:\/(?:news|digest(?:\/\d{4}-W\d{2}(?:\.html)?)?))?)\/?$/.test(path);
+    return /^\/(?:rankings\/harness_(?:core|eco)|learn(?:\/inference\/[a-z0-9_-]+)?|dir\/(?:fm|nv|harness)(?:\/(?:news|digest(?:\/\d{4}-W\d{2}(?:\.html)?)?))?)\/?$/.test(path);
   }
   function answerLine(box, line) {
     var path = line.split("#")[0];
-    if ((contextPath(path) || /^\/(?:product\/[a-z0-9_-]+|rankings\/[a-z0-9_-]+|sources|api)$/.test(path)) &&
+    if ((contextPath(path) || /^\/api\/v1\/rankings\/harness_(core|eco)\.json$/.test(path) || /^\/(?:product\/[a-z0-9_-]+|rankings\/[a-z0-9_-]+|sources|api)$/.test(path)) &&
         (line === path || /^#[\w\u3400-\u9fff₀-ₙ-]+$/.test(line.slice(path.length)))) {
       var link = el("a", "", line);
       link.href = location.origin + line;

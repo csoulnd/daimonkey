@@ -44,6 +44,71 @@ def lessons(index, version):
     return result
 
 
+def _harness_metric(group, kind):
+    from .public_views import board as read_board
+    name = "生态项目" if group == "eco" else "核心产品"
+    board = "harness_" + group
+    page = "/rankings/" + board
+    api = "/api/v1/rankings/" + board + ".json"
+    label = name + " · " + {"stars": "GitHub Stars", "score": "综合评分",
+                          "original": "历史网页原榜"}[kind]
+    try:
+        if kind == "stars":
+            data = json.loads((PUBLIC / "api/v1/github-stars.json").read_text())
+            snapshot = data["snapshot"]
+            rows = [x for x in snapshot["rows"] if x["group"] == group]
+            if (len(rows) != (21 if group == "eco" else 14)
+                    or len({x["repo"].lower() for x in rows}) != len(rows)
+                    or not snapshot["end"]
+                    or any(type(x["stars"]) is not int or x["stars"] < 0 for x in rows)
+                    or any(a["stars"] < b["stars"] for a, b in zip(rows, rows[1:]))):
+                raise ValueError
+            extra = " · 最近检查未完成，沿用上次快照" if data["check"].get("reason") else ""
+            heading = f"{snapshot['end']} · {len(rows)} 个公开仓库{extra}"
+            items = [f"#{i} {clean(x['repo'])} · {x['stars']:,}" for i, x in enumerate(rows[:3], 1)]
+            link = page + "#github-stars"
+        elif kind == "score":
+            data = json.loads((PUBLIC / api[1:]).read_text())
+            meta = data["meta"]
+            rows = data["items"][:3]
+            if (meta["board"] != board or not meta["snapshot_date"] or not rows
+                    or rows[0]["rank"] != 1 or not rows[0]["name"]
+                    or any(type(x["heat_score"]) not in (float, int) for x in rows)):
+                raise ValueError
+            method = "生态指标加权" if group == "eco" else "按分类热度分位归一"
+            heading = f"{meta['snapshot_date']} · {method}（heat_score）"
+            items = [f"#{x['rank']} {clean(x['name'])} · {x['heat_score']:.2f}" for x in rows]
+            link = api
+        else:
+            date, count, rows = read_board((PUBLIC / "rankings" / (board + ".html")).read_text())
+            if not rows or rows[0]["rank"] != "1":
+                raise ValueError
+            heading = f"{date} · {count} 项，Stars 优先，另含分发指标"
+            items = [f"#{x['rank']} {x['name']}" for x in rows]
+            link = page
+        return f"智能体{label} · {heading}\n" + "\n".join(items) + "\n" + link
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return f"智能体{label} · 暂无可核对的完整数据。\n{page}"
+
+
+_STAR = re.compile(r"(?<![a-z])(?:github\s*)?stars?(?![a-z])|星标|星数", re.I)
+_SCORE = re.compile("综合评[分价]|综合[榜分]|热度分|heat_score", re.I)
+
+
+def _harness_answer(query):
+    groups = ["eco"] if "生态" in query else ["core"]
+    if "生态" in query and "核心" in query:
+        groups = ["core", "eco"]
+    kinds = []
+    if _STAR.search(query):
+        kinds.append("stars")
+    if _SCORE.search(query):
+        kinds.append("score")
+    if re.search("原榜|旧榜|历史榜", query) or ("历史" in query and not kinds):
+        kinds.append("original")
+    return "\n\n".join(_harness_metric(g, k) for g in groups for k in (kinds or ["stars"]))
+
+
 def channel_answer(key, query):
     label, board, metric = CHANNELS[key]
     if re.search("周报|每周", query):
@@ -53,7 +118,8 @@ def channel_answer(key, query):
         if not (stamp and phase):
             return f"{label}周报 · 暂无可核对的最新状态\n/dir/{key}/digest"
         week, span = stamp.groups()
-        return (f"{label}周报 · {week} · {span}（北京时间）· {phase[1]}，仅覆盖已收录事件"
+        completeness = "本周尚未结束" if phase[1] == "进行中" else "周期已结束，不保证收录齐全"
+        return (f"{label}周报 · {week} · {span}（北京时间）· {phase[1]}，{completeness}，仅覆盖已收录事件"
                 f"\n/dir/{key}/digest/{week}.html")
     if re.search("新闻|资讯|动态|消息", query):
         src = (PUBLIC / "dir" / key / "news.html").read_text()
@@ -64,21 +130,8 @@ def channel_answer(key, query):
             if title and meta:
                 items.append(f"· {clean(meta[1])} · {clean(meta[2])} · {clean(title[1])[:100]}")
         return f"{label}新闻 · 本页摘录\n" + "\n".join(items[:3] or ["暂无可核对条目。"]) + f"\n/dir/{key}/news"
-    if key == "harness" and "历史" not in query:
-        edition = PUBLIC / "api/v1/github-stars.json"
-        if edition.is_file():
-            data = json.loads(edition.read_text())
-            snapshot = data.get("snapshot")
-            if snapshot:
-                eco = "生态" in query
-                group = "eco" if eco else "core"
-                rows = [x for x in snapshot["rows"] if x["group"] == group]
-                if len(rows) == (21 if eco else 14):
-                    title = "生态项目" if eco else "核心产品"
-                    items = [f"#{i} {x['repo']} · {x['stars']:,}" for i,x in enumerate(rows[:3],1)]
-                    note = " · 最近检查未完成，沿用上次快照" if data["check"].get("reason") else ""
-                    return (f"智能体{title} · GitHub Stars · {snapshot['end']} · {len(rows)} 个公开仓库{note}\n"
-                            + "\n".join(items) + "\n/dir/harness#github-stars")
+    if key == "harness":
+        return _harness_answer(query)
     from .public_views import board as read_board
     stamp, _, top = read_board((PUBLIC / "dir" / (key + ".html")).read_text())
     items = [f"#{r['rank']} {clean(r['name'])}" for r in top]
@@ -87,7 +140,7 @@ def channel_answer(key, query):
 
 def answer(question, page=""):
     if DENY.search(question) or (page and not re.fullmatch(
-            r"/(?:learn(?:/inference/[a-z0-9-]+)?|dir/(?:nv|harness|fm)(?:/news|/digest(?:/\d{4}-W\d\d(?:\.html)?)?)?)?/?", page)):
+            r"/(?:rankings/harness_(?:core|eco)|learn(?:/inference/[a-z0-9-]+)?|dir/(?:nv|harness|fm)(?:/news|/digest(?:/\d{4}-W\d\d(?:\.html)?)?)?)?/?", page)):
         return REFUSAL
     if len(question) > 8000:
         return UNKNOWN
@@ -95,7 +148,12 @@ def answer(question, page=""):
         # Short explanations are reviewed against these pages. Numbers never
         # come from the user or a generated answer.
         focus = question.lower().replace(" ", "").strip(" ？?")
-        if "glm-5.3" in focus and "flash" not in focus and re.search("共享|复用|索引|indexshare", focus):
+        if re.search("实测|实机|跑分", focus) and re.search("我的|用户|本机|这台|实际机器|机器上", focus):
+            if "roofline" in focus or page == "/learn/inference/cost-model":
+                return ("Roofline 章给出理论时延下界和教学假设，无法据此确认你的机器有实测结果。"
+                        "本站问答不能读取设备或运行记录。\n/learn/inference/cost-model")
+            return "仅凭站内公开资料无法确认你的设备实测结果。我不能访问设备或运行记录。"
+        if "glm-5.3" in focus and "flash" not in focus and re.search("共享|复用|索引|indexer|indexshare", focus):
             return ("GLM-5.3 的 78 层中，21 层重新选择历史位置，57 层复用位置编号。"
                     "例如 L3 沿用 L2 的选择，但用 L3 自己的查询和 KV 计算注意力。省掉的是重复检索，主 KV 没有按比例缩小。"
                     "\n/learn/inference/glm-53")
@@ -106,6 +164,18 @@ def answer(question, page=""):
         if "dcp" in terms(focus) and re.search("什么|理解|合并|怎么|原理", focus):
             return ("DCP 把历史 KV 分给多个 rank。各卡对同一 Query 计算局部输出和 LSE，再按各段归一化分母的占比合并。"
                     "只有分母相同时才可等权平均。\n/learn/inference/long-context-serving")
+        # Prefer explicit metrics and group names, then the current public board.
+        metric = _STAR.search(question) or _SCORE.search(question)
+        if not re.search("新闻|资讯|周报|每周|动态|消息|硬件|模型", question):
+            if page.startswith("/rankings/harness_") and (metric or re.search("榜|排名|排行|第一", question)):
+                if "核心" not in question and "生态" not in question and page.rstrip("/").endswith("_eco"):
+                    return _harness_answer("生态" + question)
+                return _harness_answer(question)
+            if metric or (re.search("智能体|核心产品|生态|原榜|旧榜|历史榜", question)
+                          and re.search("榜|排行|排名|第一", question)):
+                return _harness_answer(question)
+            if focus in ("排行", "排行榜", "谁第一", "榜首", "排名") and not page.startswith("/dir/"):
+                return _harness_answer(question)
         if re.search("新闻|资讯|周报|每周|动态|消息|榜单|排行|排名|榜首|天梯|谁第一", question):
             for key, (label, _, _) in CHANNELS.items():
                 if label in question or page.startswith("/dir/" + key) and not any(
