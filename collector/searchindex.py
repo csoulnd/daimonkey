@@ -1,6 +1,6 @@
 """站内搜索索引（轻量 JSON，供 /assets/search.js 懒加载）。
 
-索引只含公开内容：产品、榜单、方向页/静态页、新闻。私有区（报告厅/知识库/
+索引只含公开内容：产品、榜单、方向页/静态页、学习文章、新闻。私有区（报告厅/知识库/
 剪贴板/讲稿/原始数据）永不进入索引；不写生产库，只执行 SELECT。
 
 对外函数：
@@ -284,6 +284,42 @@ def _page_items(reg: dict) -> list[dict]:
     return items
 
 
+def _learning_items(root: Path) -> list[dict]:
+    """只投影当前公开课程清单中已生成页面的三个展示字段。"""
+    folder = root / "learn"
+    try:
+        data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+    def records(obj, key):
+        rows = obj.get(key) if isinstance(obj, dict) else None
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+    items, seen = [], set()
+    for series in records(data, "series"):
+        if series.get("id") != "inference":
+            continue
+        for part in records(series, "parts"):
+            for chapter in records(part, "chapters"):
+                if chapter.get("status") != "active" or chapter.get("planned"):
+                    continue
+                slug = chapter.get("slug")
+                if not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
+                    continue
+                url = f"/learn/inference/{slug}"
+                if chapter.get("url") != url or url in seen:
+                    continue
+                if not (folder / "inference" / (slug + ".html")).is_file():
+                    continue
+                title, intro = chapter.get("title"), chapter.get("one_liner")
+                if not all(isinstance(v, str) and v.strip() for v in (title, intro)):
+                    continue
+                items.append({"type": "learn", "title": title, "subtitle": intro, "url": url})
+                seen.add(url)
+    return items
+
+
 def build_index(conn, out_path, *, max_news: int = MAX_NEWS) -> dict:
     """从数据库生成站内搜索索引 JSON。
 
@@ -300,6 +336,7 @@ def build_index(conn, out_path, *, max_news: int = MAX_NEWS) -> dict:
     products = _product_items(conn, reg, public_boards)
     rankings = _ranking_items(conn, reg, public_boards)
     pages = _page_items(reg)
+    lessons = _learning_items(Path(out_path).parent.parent) if Path(out_path).parent.name == "assets" else []
     news = _news_items(conn, reg, max_news=max(0, int(max_news)))
 
     generated_at = _iso_now()
@@ -307,13 +344,14 @@ def build_index(conn, out_path, *, max_news: int = MAX_NEWS) -> dict:
         "product": len(products),
         "ranking": len(rankings),
         "page": len(pages),
+        "learn": len(lessons),
         "news": len(news),
     }
     payload = {
         "generated_at": generated_at,
         "version": INDEX_VERSION,
         "counts": counts,
-        "items": products + rankings + pages + news,
+        "items": products + rankings + pages + lessons + news,
     }
     raw = json.dumps(payload, ensure_ascii=False,
                      separators=(",", ":")).encode("utf-8")

@@ -1,6 +1,6 @@
 /* 站内搜索：Ctrl/Cmd+K 打开，Esc 关闭，↑↓ 选择，Enter 跳转。
    原生 IIFE、无第三方依赖；首次打开时才 fetch 搜索索引（JSON 由构建期生成）。
-   中文按字符 + 子串匹配，拉丁按词前缀/子串匹配；结果按产品/榜单/页面/新闻分组。 */
+   中文按字符 + 子串匹配，拉丁按词前缀/子串匹配；结果按产品/榜单/页面/学习/新闻分组。 */
 (function () {
   "use strict";
 
@@ -12,9 +12,9 @@
   }
 
   var INDEX_URL = root.getAttribute("data-index") || "/assets/search-index.json";
-  var TYPE_ORDER = ["product", "ranking", "page", "news"];
-  var TYPE_LABELS = { product: "产品", ranking: "榜单", page: "页面", news: "新闻" };
-  var TYPE_BOOST = { product: 12, ranking: 9, page: 6, news: 4 };
+  var TYPE_ORDER = ["product", "ranking", "page", "learn", "news"];
+  var TYPE_LABELS = { product: "产品", ranking: "榜单", page: "页面", learn: "学习章节", news: "新闻" };
+  var TYPE_BOOST = { product: 12, ranking: 9, page: 6, learn: 6, news: 4 };
   var PER_GROUP = 6;
   var MAX_RESULTS = 30;
   var SUGGESTS = ["智能体", "模型", "推理性能", "MCP", "Claude Code"];
@@ -144,6 +144,13 @@
       if (TYPE_ORDER.indexOf(key) >= 0 || !buckets[key].length) return;
       groups.push({ type: key, items: buckets[key].slice(0, PER_GROUP) });
     });
+    // 精确章节标题应能直接回车进入，即使产品也命中了部分关键词。
+    var exact = found.find(function (r) {
+      return r.item.type === "learn" && norm(r.item.title) === norm(input.value).trim();
+    });
+    if (exact) groups.sort(function (a, b) {
+      return Number(b.type === "learn") - Number(a.type === "learn");
+    });
     return groups;
   }
 
@@ -177,6 +184,7 @@
     if (item.type === "news") {
       return [item.direction, item.date, item.source].filter(Boolean).join(" · ");
     }
+    if (item.type === "learn") return "学习章节";
     return "页面";
   }
 
@@ -205,10 +213,10 @@
       hint.textContent = "请检查网络后重试，或刷新页面。";
     } else if (kind === "no-result") {
       strong.textContent = "没有找到匹配内容";
-      hint.textContent = "试试产品名、榜单名或新闻关键词，例如：" + (query || "智能体");
+      hint.textContent = "试试产品名、章节名或新闻关键词，例如：" + (query || "智能体");
     } else {
       strong.textContent = "搜索全站公开内容";
-      hint.textContent = "产品、榜单、方向频道与新闻；私有区（报告厅/知识库/剪贴板）不进入索引。";
+      hint.textContent = "产品、榜单、方向频道、学习章节与新闻；私有区（报告厅/知识库/剪贴板）不进入索引。";
     }
     box.appendChild(strong);
     box.appendChild(hint);
@@ -376,7 +384,7 @@
           '<span class="ss-icon" aria-hidden="true"><svg class="ic"><use href="#i-search"/></svg></span>' +
           '<input class="ss-input" type="search" id="ss-input" role="combobox" ' +
             'aria-expanded="false" aria-controls="ss-results" aria-autocomplete="list" ' +
-            'placeholder="搜索产品、榜单、方向频道与新闻…" autocomplete="off" ' +
+            'placeholder="搜索产品、榜单、频道、学习章节与新闻…" autocomplete="off" ' +
             'autocapitalize="off" spellcheck="false">' +
           '<span class="ss-kbd"><kbd>Esc</kbd></span>' +
           '<button class="ss-close" type="button" aria-label="关闭搜索"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg> 关闭</button>' +
