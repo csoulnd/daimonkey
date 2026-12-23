@@ -661,6 +661,38 @@
     draw();root.hidden=false;
   });
 
+  document.querySelectorAll("#expert-rows").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),set=(k,v)=>el(k).textContent=v;
+    const target=document.getElementById("expert-rows-topic");
+    if(target)target.after(root);
+    let skew=true;
+    const sets=root.querySelectorAll("[data-set]");
+    function draw(){
+      sets.forEach(btn=>btn.setAttribute("aria-pressed",(btn.dataset.set==="skew")===skew));
+      const pairs=skew?["01","01","01","01","02","02","03","12"]:["01","01","01","01","23","23","23","23"];
+      const groups=[[],[],[],[]],id=+el("eid").value,k=+el("align").value;
+      set("route",pairs.map((pair,i)=>{
+        const c="ABCDEFGH"[i];for(const e of pair)groups[+e].push(c);
+        return c+"→"+pair;
+      }).join(" · "));
+      let start=0,offset=0;
+      const ends=[],area=el("experts");area.replaceChildren();
+      groups.forEach((g,i)=>{
+        const n=g.length,m=Math.ceil(n/k)*k;
+        const row=document.createElement("div");row.className="unit"+(id===i?" memory":"");
+        row.innerHTML="E"+i+" · "+n+" → "+m+" 行<div class=slots>"+Array.from({length:m},(_,j)=>j<n?"<b>"+g[j]+"</b>":"<i>空</i>").join("")+"</div>";
+        area.appendChild(row);
+        if(i===id)set("segment","E"+i+" · 原区间 ["+start+", "+(start+n)+") → 对齐后有效 ["+offset+", "+(offset+n)+")"+(m===n?"，无占位":"，占位 ["+(offset+n)+", "+(offset+m)+")"));
+        start+=n;offset+=m;ends.push(start);
+      });
+      set("bound","Count ["+groups.map(g=>g.length).join(", ")+"] → End ["+ends.join(", ")+"]");
+      set("eff","有效 "+start+" / "+offset+" 行 · 占位 "+(offset-start)+" 行 · 有效占比 "+Number((100*start/offset).toFixed(2))+"%");
+    }
+    sets.forEach(btn=>btn.onclick=()=>{skew=btn.dataset.set==="skew";draw();});
+    el("eid").onchange=el("align").onchange=draw;
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#norm-dispatch").forEach(root=>{
     const node=k=>root.querySelector("[data-n"+k+"]");
     const inputs=root.querySelectorAll("select");

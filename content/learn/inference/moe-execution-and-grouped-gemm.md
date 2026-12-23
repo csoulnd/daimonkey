@@ -28,8 +28,8 @@ op-moe-pipeline-svg
 
 假设模型有 `E = 256` 个路由专家，本步批次有 `T = 128` 个 token（Top-8 路由，共产生 `1024` 次专家命中，平均每个专家仅分到 **4 个 token**）：
 
-- 如果按朴素写法写一个 Python/CUDA `for e in range(256)` 逐个挑出属于专家 `e` 的 token 做小矩阵乘，会瞬间发出 **512 次零碎 Kernel Launch**，每一次 Launch 都在算一个微小的 `[4, D]` 矩阵，GPU/NPU 算力利用率会直接跌穿 5%！
-- 生产框架的解法是**五段式批量流水线**，把 256 个专家打包成一次统一执行。
+- 若每个活跃专家单独做两次投影，主机可能提交大量小任务。平均 4 行并不能说明每个专家都有 4 行。
+- 将相同专家的任务排在一起，Grouped GEMM 便可以让不同长度的矩阵乘共享一个调用入口。
 
 ## 2. 逐段拆解生产级 MoE 五大核心算子
 
@@ -50,26 +50,29 @@ op-moe-pipeline-svg
 这是 MoE 性能最容易被忽略的关键一环：
 
 - 原本属于同一专家的 token 散落在输入批次的各行里。重排核按目标 `expert_id` 把所有命中的 token 拷贝聚合到连续内存段，并产出每个专家的起始偏移量（`group_list` / `expert_offsets`）；
-- **为什么还要做 Block Align（块对齐填充）？** GPU Tensor Core（如 Triton `fused_moe`）要求每个专家的 M 维按 Tile 块大小（如 `block_size_m = 16/64`）对齐，否则一块 Tile 会跨两个不同专家的权重！因此 vLLM 专门设计了 **`moe_align_block_size`**（及分布式版 `fused_globalize_align_block_size`）做极速计数排序与填充；昇腾侧则由 **`npu_moe_init_routing_v2`** 一步完成路由索引重排、Token 展开与分组偏移统计（并可顺带完成激活量化）。
+- **Block Align**：有些实现为每位专家独立补齐行索引，避免一个计算块混入两套权重。有些按变长分段传参，或用掩码处理尾块。索引中的占位符也不一定对应实际分配的激活行。
+### 同样 16 条任务，为什么一份排布需要 24 行？ {#expert-rows-topic}
+
+固定 8 个 token、4 个本地专家、Top-2，不丢任务。每个字母代表原 token，两位编号表示两个不同的专家。按专家重排后仍须保留回到原 token 的映射。
 
 ### 第 ③ 段：EP 跨卡分发核（All-to-All Dispatch）
 
 开启大规模专家并行（EP）时，目标专家权重分布在几十张不同的 GPU/NPU 上：
 
-- **低精度先量化再通信**：为了把跨卡 All-to-All 带宽直接砍半，现代实现普遍在发包前先将 token 激活量化为 **FP8 / INT8**，连同缩放因子一起发送！
+- **低精度通信**：将 BF16 激活转为 INT8 可使激活本体的字节数减半。实际传输还包括 scale、路由信息和填充，量化本身也有成本。
 - **双栈王牌内核**：
   - **NVIDIA / `vllm`**：集成 **`DeepEP`**——拆分为两个极端特化模式：**`high_throughput`（大批量 Prefill 吃满 NVLink + RDMA 带宽）** 与 **`low_latency`（小批量 Decode 纯 RDMA 异步零等待，微秒级延迟）**；
   - **昇腾 / `vllm-ascend`**：位于 `moe_comm_method.py` 与 `token_dispatcher.py`，调用 CANN **MC2 融合分发大算子 `npu_moe_distribute_dispatch`**（`MoeDistributeDispatchV2`），把路由重排、量化与 HCCS/RDMA 跨卡发送融合在一起。
 
 ### 第 ④ 段：Grouped GEMM + 融合激活 + 并行共享专家
 
-把属于本卡的所有活跃专家打包进**单次 Kernel Launch**：
+把属于本卡的任务按专家分组。下面是逻辑阶段，实际启动次数取决于实现与融合路径。
 
 - **Grouped GEMM 1（Gate + Up 合并投影）**：按 `group_list` 一次性并发算完本卡所有专家的上投影，每个专家的输入行数 `M_e` 可以各不相同；
 - **专家内融合激活**：立刻执行 `SwiGLU + Quant`（如 `silu_and_mul` / `AscendSwigluOAIAndMul`）；
 - **Grouped GEMM 2（Down 投影）**：将中间特征投回隐藏维 `D`；
-- **并行 Shared Expert 旁路**：因为共享专家完全不依赖路由和跨卡 Dispatch，框架（如 `vllm_ascend/ops/fused_moe/moe_mlp.py`）把共享专家的稠密 GEMM 放到独立计算流上，专门用来掩盖第 ③ 段 Dispatch 或第 ⑤ 段 Combine 的通信耗时！
-- **双栈计算核**：`vllm` 路由至 Triton `fused_moe`、**CUTLASS Grouped GEMM** 或 **DeepGEMM（Block-wise FP8 Grouped GEMM）**；`vllm-ascend` 调用 **`npu_grouped_matmul`**（原生支持 W8A8 / W4A8 量化与 NZ 布局）。
+- **共享专家**：不依赖路由选择时可与部分通信重叠。实际重叠还取决于流依赖、可用计算资源与调度方式。
+- **双栈计算核**：可见 Triton、CUTLASS 或 DeepGEMM 等实现，Ascend 的一条实际路径见下方。
 
 ### 第 ⑤ 段：EP 聚合与加权还原核（Combine & Unpermute）
 
@@ -80,14 +83,25 @@ op-moe-pipeline-svg
 
 早期框架把“量化 + 通信 + Grouped GEMM”硬编码在一个巨无霸函数里，每多一种通信库（NVLink / DeepEP / FlashInfer）或每多一种量化格式（FP8 / NVFP4 / Marlin）就要做笛卡尔积式代码复制。
 
-vLLM 最新重构出的 **`FusedMoEModularKernel`** 干净地将 MoE 执行切为两大正交插件接口：
+在 vLLM 的模块化设计中，可以把两个职责分开理解。
 
 - **`FusedMoEPrepareAndFinalizeModular`**：只管前后的量化准备、重排与跨卡 All-to-All 分发/聚合；
 - **`FusedMoEExpertsModular`**：只管本卡内的 Grouped GEMM + 激活计算。
 
-任意新通信后端与任意新量化矩阵乘核从此可以自由拼装组合！
+组合时仍需核对分组描述、数据布局、量化格式和通信后端契约。
 
-走完了整层模型最重的 MoE 五段流水线，还剩首尾两端决定扩展率与最后 1 毫秒延迟的压轴算子族——[通信融合原语与采样 / 投机验证算子](/learn/inference/comm-and-sampling-ops)。
+### group_list 里的 12 是行数还是结束位置？ {#gmm-source}
+
+VA cf80a9ee 的一条 AllGather 路径用 npu_moe_init_routing 获取重排后的激活、原行映射和各专家计数。这里 group_list_type=1 表示 Count。另看动态 INT8 的分步实现，两个投影都向 npu_grouped_matmul 传入分组数据及类型。以下是接口语义简写，不代表所有后端都执行同一串内核。
+
+```text
+Dispatch → sorted rows + group_list + type
+GMM1 → 门控激活与量化 → GMM2
+Combine → 按原行映射还原
+```
+
+偏斜例中 E1 的 Count 是 5，累计结束位置却是 12。起点来自前一项 7，有效范围为 [7,12)。两种描述都不能单独证明硬件执行了多少个补齐行。该版本的 MC2 单测还分别覆盖了 W4A8 按通道权重的计数分支和分组权重的累计分支，需配合具体配置解读。
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/fused_moe/token_dispatcher.py#L421-L440">VA · 重排与计数输出</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L540-L581">VA · 两次 GMM 的分组参数</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/tests/ut/ops/test_token_dispatcher.py#L291-L330">VA · MC2 两种分组描述的测试条件</a></li></ul></details>\n\n再看[通信与采样](/learn/inference/comm-and-sampling-ops)，区分本地计算与跨卡搬运。
 
 ## 参考资料
 - [vLLM FusedMoE Modular Kernel Architecture](https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers/fused_moe)

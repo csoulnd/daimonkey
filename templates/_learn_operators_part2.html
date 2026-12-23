@@ -104,9 +104,9 @@
     <text x="250" y="68" text-anchor="middle" class="fam-box-t" fill="var(--hue-cyan)">② 重排与块对齐</text>
     <text x="250" y="92" text-anchor="middle" class="fam-mono">Permute &amp; Align</text>
     <text x="250" y="110" text-anchor="middle" class="fam-box-s">按专家 ID 聚合 Token</text>
-    <text x="250" y="126" text-anchor="middle" class="fam-box-s">按 Block Size 补齐填充</text>
+    <text x="250" y="126" text-anchor="middle" class="fam-box-s">按后端要求处理尾块</text>
     <text x="250" y="148" text-anchor="middle" class="fam-mono-dim">同步产出量化 Scale</text>
-    <text x="250" y="164" text-anchor="middle" class="fam-mono-dim">与偏移数组 group_list</text>
+    <text x="250" y="164" text-anchor="middle" class="fam-mono-dim">与分组描述 group_list</text>
     <text x="250" y="186" text-anchor="middle" class="fam-box-s">消灭零散循环小 GEMM</text>
 
     <line x1="322" y1="126" x2="340" y2="126" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#mp-arr)"/>
@@ -132,7 +132,7 @@
     <text x="578" y="110" text-anchor="middle" class="fam-box-s">GMM1 (Gate+Up)</text>
     <text x="578" y="126" text-anchor="middle" class="fam-box-s">➔ 融合 SwiGLU+Quant</text>
     <text x="578" y="142" text-anchor="middle" class="fam-box-s">➔ GMM2 (Down)</text>
-    <text x="578" y="166" text-anchor="middle" class="fam-mono-dim">1 次 Launch 算完全部</text>
+    <text x="578" y="166" text-anchor="middle" class="fam-mono-dim">分组执行不同长度的投影</text>
     <text x="578" y="182" text-anchor="middle" class="fam-mono-dim">活跃专家（FP8/W8/W4）</text>
 
     <line x1="654" y1="126" x2="672" y2="126" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#mp-arr)"/>
@@ -151,7 +151,7 @@
     <!-- 并行 Shared Expert 流 -->
     <rect x="178" y="214" width="476" height="52" rx="7" fill="var(--hue-green)" fill-opacity="0.10" stroke="var(--hue-green)" stroke-dasharray="4,3"/>
     <text x="416" y="235" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">并行旁路 · Shared Expert 共享专家独立计算流（不依赖路由分发！）</text>
-    <text x="416" y="253" text-anchor="middle" class="fam-box-s">直接与阶段 ③ Dispatch / 阶段 ⑤ Combine 跨卡通信并发重叠，白嫖通信空窗时间</text>
+    <text x="416" y="253" text-anchor="middle" class="fam-box-s">共享专家计算有机会与 Dispatch 或 Combine 重叠，实际收益依赖流调度</text>
 
     <!-- 下半区：双栈真实算子名对照 -->
     <rect x="12" y="296" width="388" height="130" rx="9" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.7"/>
@@ -173,6 +173,39 @@
     <text x="14" y="446" class="fam-legend">核心认知：Grouped GEMM 只是 MoE 流水线中的第 ④ 步，决定线上真实速度的往往是重排开销、EP 通信与共享专家重叠。</text>
   </svg>
 </figure>
+<section class="expertrows" id="expert-rows" data-math-interactive hidden>
+<style>
+.expertrows{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.expertrows .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.expertrows .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.expertrows button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.expertrows button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.expertrows button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.expertrows .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.expertrows small{display:block;font-size:13px}
+@media(max-width:760px){.expertrows .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.expertrows .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.expertrows .memory{border-color:var(--hue-green)}
+.expertrows .choice{border-color:var(--hue-orange)}
+.expertrows .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.expertrows .controls label{min-width:0}
+.expertrows [hidden]{display:none}
+.expertrows small{color:var(--dim)}
+.expertrows{font-size:14px;scroll-margin-top:84px}
+.expertrows .controls :is(select,input){margin:0;box-sizing:border-box;font-size:14px}.expertrows .slots{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}.expertrows .slots>*{text-align:center;font-size:12px;background:var(--bg);border:1px solid var(--hue-blue)}.expertrows .slots i{font-style:normal;color:var(--dim);border:1px dashed var(--line-strong)}</style>
+<b>Group List · 哪些行真的带着 token？</b>
+<div class="both"><div class="controls">
+<button data-set="skew">分配 7 / 5 / 3 / 1</button><button data-set="flat">分配 4 / 4 / 4 / 4</button>
+<label>追踪 Expert<select data-eid><option>0</option><option selected>1</option><option>2</option><option>3</option></select></label>
+<label>假设每组对齐行数<select data-align><option>4</option><option>8</option><option value="1">不补齐</option></select></label>
+</div><div>
+<div class="unit"><b>Route → Permute</b><div data-route></div><div data-bound></div></div>
+<div data-experts></div>
+<div class="unit choice" data-segment></div>
+<div class="out" aria-live="polite" data-eff></div>
+<small>字母为有效任务，虚线格只占位，行号从 0 开始。教学假设每个专家都按选定粒度独立补齐。对同宽投影，有效乘加量为 16×K×N。行占比不能换算为实测利用率或时延。</small>
+</div></div>
+</section>
 {% elif kind == 'comm_sample_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="comm_sample" aria-label="集合通信通算融合原语与大词表采样及投机验证架构图">
   <figcaption>链路两端的关键算子：低延迟通信 / 昇腾 MC2 通算融合，以及大词表过滤、抽样和投机验证</figcaption>
