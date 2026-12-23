@@ -480,7 +480,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Vary", "Accept-Encoding")
-        self.send_header("X-Robots-Tag", "noindex")
+        if urlparse(self.path).path.startswith(("/api/v1/assistant/", "/api/v1/knowledge/", "/api/v1/clipboard/", "/api/v1/update/status")):
+            self.send_header("X-Robots-Tag", "noindex")
         self.send_header("X-Content-Type-Options", "nosniff")
         for name, value in extra_headers or []:
             self.send_header(name, value)
