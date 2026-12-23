@@ -3040,7 +3040,9 @@
         side = sparse?"分组选择":"当前及前 511 位";
         rule = sparse?"稀疏位置预算 2048":"局部因果窗口 512";
         detail = (memory?"本层查二元、三元组合的嵌入表。":"本层没有 Engram 查表。")+"对照 L1 与 L11，两层都注入外部记忆，却分别走稀疏检索和滑窗。";
-        steps[3] = {t:memory?"④ Engram 记忆注入":"④ 跳过 Engram",s:memory?"按二元、三元组合查表":"此层未挂载记忆表",shape:memory?"每阶 8 × 96 维":"保留主干表示",hw:memory?"哈希查表":"无查表开销",spec:"L1 / 11 / 21 / 31",note:"注意力决定读哪些历史位置，Engram 另按 Token 组合查表。两条路径的选择条件不同。"};
+        if(memoryLab)traceMemory(n,memory,mode);
+        steps[1]={t:memory?"② Engram → iHC":"② iHC · 跳过 Engram",s:memory?"注意力前查表，按流加回":"本层不注入外部记忆",shape:"[T,4,3072] → [T,3072]",hw:"残差流聚合",spec:"按层独立",note:detail};
+        steps[3]={t:"④ Attention 残差写回",s:"回到四路表示，再聚合进入 FFN",shape:"[T,4,3072]",hw:"iHC",spec:"4 路残差",note:"Engram 若启用，已在注意力前注入。此处汇合注意力输出，准备前馈输入。"};
       } else if (curModel==="m1") {
         var full = n%8===7;
         mode = full?"Softmax":"Lightning";
@@ -3077,6 +3079,36 @@
           {t:latent?"⑤ LatentMoE":"⑤ MoE",s:latent?"512 选 16 + 1 共享":"256 选 8 + 1 共享",shape:latent?"路由分支 3072 → 1536 → 3072":"[T, D] → [T, D]",hw:"分组矩阵乘",spec:probe.name,note:latent?"路由分支先降到 1536 维计算，映回 3072 维后与共享分支汇合。":"路由器选择计算专家，和稀疏注意力选择历史位置是两个独立问题。"};
       }
       return {mode:mode,items:items,detail:detail,index:index,labels:labels};
+    }
+
+    const memoryLab=figure.querySelector("#hy4-memory");
+    function hField(key){return memoryLab.querySelector("[data-h-"+key+"]");}
+    function initMemory(){
+      options.hidden=true;options.style.display="none";
+      memoryLab.hidden=false;
+      hField("range").appendChild(range);
+      memoryLab.querySelectorAll("[data-h-layer]").forEach(b=>b.onclick=()=>{
+        pathLayer=+b.dataset.hLayer;curStep=1;render();
+      });
+      hField("ids").onchange=hField("score").onchange=()=>{curStep=1;render();};
+      hField("reset").onclick=()=>{pathLayer=11;hField("ids").value="5";hField("score").value="4";curStep=1;render();};
+    }
+    function traceMemory(n,on,kind){
+      const write=(key,value)=>{hField(key).textContent=value;};
+      memoryLab.querySelectorAll("[data-h-layer]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.hLayer===n));
+      hField("lookup").hidden=!on;
+      hField("moe").hidden=n===0;
+      hField("ids").disabled=hField("score").disabled=!on;
+      const oldest=+hField("ids").value, two=(2*3)^(3*5), three=two^(oldest*7);
+      const score=+hField("score").value;
+      const gate=1/(1+Math.exp(-Math.sign(score)*Math.sqrt(Math.abs(score))));
+      write("title","L"+n+" · "+kind);
+      write("bi","2-gram · (2×3 ⊕ 3×5) mod 11 = "+two%11);
+      write("tri","3-gram · ("+two+" ⊕ "+oldest+"×7) mod 13 = "+three%13);
+      write("gate","g = sigmoid(sign(s) × √|s|) ≈ "+gate.toFixed(4));
+      write("add","写回后 = 1 + g × 2 + 0.1 ≈ "+(1.1+2*gate).toFixed(4));
+      write("attn",(on?"↓ 更新后的四路状态":"本层无 Engram，输入四路状态")+" → iHC + Norm → "+(n===0||n%4===1?"Sparse Attention":"SWA")+" → 残差写回");
+      write("boundary",n===0?"L0 走 Dense FFN，不执行专家路由。":"路由专家的 1536 维输入来自 x 的降维投影，与查表向量分开。");
     }
 
     const stateLab=figure.querySelector("#q35-state");
@@ -3290,6 +3322,7 @@
       bridge.append(familyLink,overview,official);
       if (isV4 && cacheView) connectCache();
       if(stateLab)initQ();
+      if(memoryLab)initMemory();
     }
     function attentionView(base) {
       var steps = base.steps.map(function (s) {return Object.assign({},s);});
@@ -3303,7 +3336,7 @@
         mode=view.mode; detail=view.detail; index=view.index; items=view.items;
         stack[1]=[view.labels[0],"点击查看第一条路径","green"];
         stack[2]=[view.labels[1],"点击对照第二条路径","cyan"];
-        if (curModel==="hy4f") stack[0]=["多模态嵌入与 iHC","4 路残差 · 主干 3072 维","violet"];
+        if (curModel==="hy4f") stack[0]=["输入与分层 Engram","4 路残差 · 主干 3072 维","violet"];
         stack[3]=[steps[4].t.slice(1).trim(),curModel==="hy4f"?"注意力与记忆查表独立":"查看前馈计算","orange"];
       } else if (isV4) {
         // compress_ratios from the two released configs (backbone entries only).
@@ -3588,6 +3621,7 @@
     if (nextBtn) nextBtn.addEventListener("click", function () { if (curStep < fam.models[curModel].steps.length - 1) { curStep++; render(); } });
     if (resetBtn) resetBtn.addEventListener("click", function () {
       if (probe || isV4 || isQ) { pickedBlock=0; pathLayer = initial; length = 8192; }
+      if(memoryLab){hField("ids").value="5";hField("score").value="4";}
       if(stateLab){prefixSize=4;stepNo=1;missingState=false;length=5;}
       if(isV4){length=pro?128:2052;tracePos=126;lineNo=0;lowered=false;}
       if (flash) { flashLayer = 3; tokens = 8; poolPick = 0; }

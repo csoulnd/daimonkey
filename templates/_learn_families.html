@@ -185,7 +185,54 @@
 {% elif kind == 'model' %}
 <figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
   <figcaption>{{ title }}</figcaption>
-{% if model == 'qwen35' %}
+{% if model == 'hy4f' %}
+<section class="hymem" id="hy4-memory" hidden>
+<style>
+.hymem{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.hymem .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.hymem .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.hymem button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.hymem button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.hymem button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.hymem .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.hymem small{display:block;font-size:13px}
+@media(max-width:760px){.hymem .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.hymem .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.hymem .memory{border-color:var(--hue-green)}
+.hymem .choice{border-color:var(--hue-orange)}
+.hymem .controls :is(select,input){margin:0;box-sizing:border-box;width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.hymem .controls label{min-width:0}
+.hymem [hidden]{display:none}
+.hymem small{color:var(--dim)}
+.hymem{font-size:14px;scroll-margin-top:84px}
+</style>
+<strong>HY4-Flash · <span data-h-title></span></strong>
+<div class="both">
+<div class="controls">
+<label data-h-range>主干层 · 零基</label>
+<button type="button" data-h-layer="1">L1 · Sparse</button>
+<button type="button" data-h-layer="11">L11 · SWA</button>
+<button type="button" data-h-layer="2">L2 · 无记忆</button>
+<label>归一化 ID · 旧 → 新<select data-h-ids><option value="5">5 → 3 → 2</option><option value="7">7 → 3 → 2</option></select></label>
+<label>单流匹配分 s<select data-h-score><option value="4">+4</option><option value="0">0</option><option value="-4">−4</option></select></label>
+<button type="button" data-h-reset>恢复示例</button>
+</div>
+<div>
+<div data-h-lookup>
+<div class="unit choice"><b>Hash · 每阶只展开一个头</b><div data-h-bi></div><div data-h-tri></div><small>⊕ 表示按位异或。ID 从当前向过去排列，乘各自的奇数系数，再按头取模。</small></div>
+<div class="unit memory"><b>↓ Lookup → Per-head Norm → Concat</b><div>2 × 8 × 96 → 1536 维记忆向量</div><small>各流由独立的键投影与本流状态计算归一化点积 s，值投影产生共享主信号。</small></div>
+<div class="unit" aria-live="polite"><b>↓ Gate → 4 路残差分别写回</b><div data-h-gate></div><div data-h-add></div><small>单流单分量示例，固定原值 1、主信号 2、分支项 0.1，单独观察门控。</small></div>
+</div>
+<div class="unit" data-h-attn></div>
+<div class="unit memory" data-h-moe><b>↓ FFN iHC + Norm → x [3072]</b><div>Router(x) → 512 选 16，给出编号与权重</div>
+<div>① x → Down [1536] → 16 个专家 → 加权和 → Up [3072]</div>
+<div>② x → Shared Expert [3072]</div>
+<div class="out">① + ② → Norm → 写回残差流</div></div>
+<small data-h-boundary></small>
+</div></div>
+<small>哈希乘数、模数、ID 和门控数值均为教学假设，切层沿用同一组示例以便比较。实际各层乘数和头表长依实现而定，哈希可能碰撞。改变地址时不推测实际返回值或专家选择。</small>
+</section>
+{% endif %}{% if model == 'qwen35' %}
 <section class="q35state" id="q35-state" hidden>
 <style>
 .q35state{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
