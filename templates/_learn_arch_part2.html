@@ -134,63 +134,62 @@
   <div class="learn-math-caption">两者互补而非替代：MoE 扩大稀疏计算容量，Engram 卸载静态事实记忆，共同构成 U 型最优稀疏配比。</div>
 </figure>
 {% elif kind == 'lc_sparse' %}
-<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="lc_sparse" aria-label="Full Attention、Sliding Window、分块稀疏与 DeepSeek Lightning Indexer DSA 交互对照">
-  <figcaption>超长上下文稀疏注意力演进：对比不同方案如何从历史 12 个位置中挑选 KV</figcaption>
-  <div class="learn-math-control" hidden role="tablist" aria-label="切换稀疏注意力机制">
-    <button type="button" role="tab" aria-selected="false" data-lc-mode="full">① Full Attention</button>
-    <button type="button" role="tab" aria-selected="false" data-lc-mode="swa">② Sliding Window (W=4)</button>
-    <button type="button" role="tab" aria-selected="false" data-lc-mode="block">③ 分块稀疏 (NSA)</button>
-    <button type="button" role="tab" aria-selected="true" class="is-active" data-lc-mode="dsa">④ Lightning Indexer (DSA)</button>
-  </div>
-  <div class="learn-tensor-legend" aria-hidden="true">
-    <span><i class="learn-tensor-swatch is-part-a"></i>被选中参与主 Attention 的历史位置</span>
-    <span><i class="learn-tensor-swatch is-part-b"></i>轻量 Indexer 粗筛高分命中 / 粗粒度块</span>
-    <span><i class="learn-tensor-swatch is-unused-swatch"></i>被跳过（不读完整 KV）</span>
-  </div>
-  <div class="learn-tensor-storage-wrap">
-    <div class="learn-tensor-strip-label" data-lc-strip-label>当前 Query = t11 · 阶段 1：Lightning Indexer 快速粗扫全史打出相关性分 → 阶段 2：仅挑 Top-K = 4 槽送进主 MLA</div>
-    <div class="learn-tensor-strip" data-lc-strip role="group" aria-label="历史 12 个 token 位置的选中状态">
-      {% for i, cls, score in [(0,'is-unused','0.02'),(1,'is-part-b','0.94'),(2,'is-unused','0.05'),(3,'is-unused','0.03'),(4,'is-part-b','0.88'),(5,'is-unused','0.04'),(6,'is-unused','0.01'),(7,'is-unused','0.06'),(8,'is-unused','0.11'),(9,'is-unused','0.15'),(10,'is-part-a','0.91'),(11,'is-part-a','0.99')] %}
-      <span class="learn-tensor-slot {{ cls }}"><small>t{{ i }}</small><b>{{ score }}</b></span>
-      {% endfor %}
+<figure class="learn-math learn-tensor lc-lab" id="lc-evidence" data-math-interactive data-arch2-diagram="lc_sparse">
+  <figcaption>Query t11 · 哪些位置进入本层的主注意力？</figcaption>
+  <div class="lc-grid">
+    <div class="lc-controls" hidden>
+      <label>选择机制<select data-method><option value="dsa">Lightning Indexer</option><option value="full">Full Attention</option><option value="swa">Sliding Window</option><option value="block">Block + Window</option></select></label>
+      <label>Top-K<select data-budget>{% for j in [1,2,3,4,6,12] %}<option{% if j==4 %} selected{% endif %}>{{ j }}</option>{% endfor %}</select></label>
+      <label>证据 t4 的索引分<select data-score><option value="88">0.88 · 第 4</option><option value="8">0.08 · 第 6</option><option value="98">0.98 · 第 2</option></select></label>
+      <button type="button" data-reset>恢复示例</button>
+    </div>
+    <div>
+      <b data-stage>Indexer · 12 个位置打分</b>
+      <div class="lc-tiles" data-slots></div>
+      <div class="lc-path" data-select>Top-K → t11、t1、t10、t4</div>
+      <div class="lc-path" data-read>Main Attention → 读取本层 4 个位置</div>
+      <div class="lc-report" data-answer aria-live="polite">t4 排第 4，恰好入选。把 K 减到 3 就会漏掉定义。</div>
     </div>
   </div>
-  <div class="learn-tensor-meta" data-lc-meta>
-    <span class="learn-tensor-badge">复杂度: <code>O(L·K)（K 固定如 2048，摆脱 O(L²)）</code></span>
-    <span class="learn-tensor-badge">召回能力: <code>动态全局检索（能直接抓回远处的 t1 / t4！）</code></span>
-    <span class="learn-tensor-badge is-warn">系统协同: <code>不规则 Top-K 索引需定制 Kernel（如 FlashMLA）</code></span>
-  </div>
-  <div class="learn-math-calculation" data-lc-note aria-live="polite">DeepSeek Lightning Indexer（DSA）像“高速速览目录”：先以极低代价给全历史打相关性分，只把 Top-K 最相关位置交给昂贵的主 Attention/MLA！</div>
+  <div class="learn-math-caption">零基位置，含当前 t11。橙框标出证据，✓ 表示直接参与计算。分数是教学假设，仅用于排序，不代表真实模型输出或注意力权重。</div>
 </figure>
 {% elif kind == 'lc_cost' %}
-<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="lc_cost" aria-label="上下文长度从 4K 增至 1M 时 Full Attention 与稀疏注意力的计算增长对照">
-  <figcaption>定量看清 O(L²) 爆炸：切换上下文长度 L，对比 Full Attention 与 Top-K 稀疏注意力</figcaption>
-  <div class="learn-math-control" hidden role="tablist" aria-label="选择上下文长度">
-    <button type="button" role="tab" aria-selected="false" data-len-k="4">4K</button>
-    <button type="button" role="tab" aria-selected="false" data-len-k="32">32K</button>
-    <button type="button" role="tab" aria-selected="true" class="is-active" data-len-k="128">128K</button>
-    <button type="button" role="tab" aria-selected="false" data-len-k="1024">1M (1024K)</button>
+<style>
+.lc-lab{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.lc-lab .lc-grid{display:grid;grid-template-columns:minmax(145px,1fr) minmax(0,2.5fr);gap:18px;text-align:left;align-items:start;margin:16px 0}
+.lc-lab .lc-controls:not([hidden]){display:grid;gap:10px}
+.lc-lab :is(select,button){display:block;width:100%;min-width:0;min-height:44px;border:1px solid var(--line-strong);border-radius:8px;color:var(--ink);background:var(--bg);font:inherit;padding:5px;cursor:pointer}
+.lc-lab :is(select,button):focus-visible{outline:3px solid var(--hue-blue);outline-offset:2px}
+.lc-lab select:disabled{opacity:.55}
+.lc-lab .lc-controls label{display:grid;gap:4px;font-size:14px;min-width:0}
+.lc-lab .lc-tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:12px 0}
+.lc-lab .lc-tiles span{border:1px solid var(--line);border-radius:7px;padding:6px 0;text-align:center;font-size:13px;line-height:1.6;color:var(--dim)}
+.lc-lab .lc-tiles b{display:block}
+.lc-lab .lc-tiles .hit{background:var(--hue-green-line);color:var(--ink)}
+.lc-lab .lc-tiles .proof{outline:2px solid var(--hue-orange);color:var(--ink)}
+.lc-lab .lc-path,.lc-lab .lc-report{border-left:3px solid var(--hue-blue);padding:6px 10px;margin:8px 0}
+.lc-lab [data-read]{border-color:var(--hue-green)}
+.lc-lab .lc-report{border-color:var(--hue-orange);background:var(--bg)}
+@media(max-width:760px){.lc-lab .lc-grid{grid-template-columns:minmax(0,1fr);gap:12px}.lc-lab .lc-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+<figure class="learn-math learn-tensor lc-lab" id="lc-count" data-math-interactive data-arch2-diagram="lc_cost">
+  <figcaption>保留 Top-K，能少算多少主注意力配对？</figcaption>
+  <div class="lc-grid">
+    <div class="lc-controls" hidden>
+      <label>阶段<select data-phase><option value="prefill">Prefill · 整段</option><option value="decode">Decode · 单步</option></select></label>
+      <label>可见长度 L<select data-length>{% for n,label in [(3,'3'),(12,'12'),(4096,'4K'),(32768,'32K'),(131072,'128K'),(1048576,'1M')] %}<option value="{{ n }}"{% if n==131072 %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Top-K<select data-budget>{% for j in [1,4,512,2048,4096] %}<option{% if j==2048 %} selected{% endif %}>{{ j }}</option>{% endfor %}</select></label>
+      <button type="button" data-small>复算 12 位 · K=4</button>
+    </div>
+    <div>
+      <b data-input>Prefill · 131,072 行</b>
+      <div class="lc-path" data-index>Indexer → 8,590,000,128 个位置分数</div>
+      <div class="lc-path" data-read>Main Attention → 266,339,328 对</div>
+      <div data-formula>每行选 min(i, K) 个位置，前 K 行按三角形累加。</div>
+      <div class="lc-report" data-answer aria-live="polite">相对稠密主注意力，配对减少 96.90%。</div>
+      <small data-cache>保留全部历史时，KV 仍须容纳 131,072 个位置。</small>
+    </div>
   </div>
-  <div class="learn-prob-bars" data-len-bars>
-    <div class="learn-prob-row">
-      <span class="learn-prob-tok"><b>Full Attn</b><small>∝ L²</small></span>
-      <span class="learn-prob-track"><span class="learn-prob-fill is-part-b" style="width:100%"></span></span>
-      <span class="learn-prob-val">1024×</span>
-      <span class="learn-prob-tag">平方爆炸</span>
-    </div>
-    <div class="learn-prob-row">
-      <span class="learn-prob-tok"><b>稠密 KV 显存</b><small>∝ L</small></span>
-      <span class="learn-prob-track"><span class="learn-prob-fill is-part-a" style="width:28%"></span></span>
-      <span class="learn-prob-val">32×</span>
-      <span class="learn-prob-tag">线性增长</span>
-    </div>
-    <div class="learn-prob-row">
-      <span class="learn-prob-tok"><b>DSA (K=2K)</b><small>∝ L·K</small></span>
-      <span class="learn-prob-track"><span class="learn-prob-fill is-part-c" style="width:8%"></span></span>
-      <span class="learn-prob-val">仅 32×</span>
-      <span class="learn-prob-tag">省 96.9%</span>
-    </div>
-  </div>
-  <div class="learn-math-calculation" data-len-note aria-live="polite">上下文从 4K 拉长 32 倍到 128K 时：线性层和 KV 容量增长 32×，而 Full Attention 计算量暴涨 32² = 1024×！固定 Top-K = 2K 的 DSA 可砍掉 96.9% 主注意力算力。</div>
+  <div class="learn-math-caption">教学计数按单层、每行一张候选表、主注意力单头计算。采用逐位置索引，无额外窗口或强制保留位。索引分数与主配对的单位成本不同，不能相加估算耗时。</div>
 </figure>
 {% endif %}

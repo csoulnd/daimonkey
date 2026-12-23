@@ -1845,86 +1845,58 @@
     setMode("both");
   });
 
-  document.querySelectorAll('[data-arch2-diagram="lc_sparse"]').forEach(function (figure) {
-    var modes = {
-      full: {
-        label: "当前 Query = t11 · 读取全部 12 个历史位置（无跳过）",
-        slots: [0,1,2,3,4,5,6,7,8,9,10,11].map(function (i) { return ["t" + i, "读", "is-part-a"]; }),
-        meta: [["复杂度: ","O(L²)（128K 以上极慢）","is-warn"],["召回能力: ","100% 全局精确可见",""],["系统特点: ","连续访存最规则，但带宽/算力爆炸",""]],
-        note: "Full Attention 对全部历史做稠密点积：精度上限最高，但长度拉到 128K–1M 时计算量按平方暴涨。"
-      },
-      swa: {
-        label: "当前 Query = t11 · 固定滑动窗口 W=4，只读最近 t8~t11",
-        slots: [0,1,2,3,4,5,6,7,8,9,10,11].map(function (i) { return ["t" + i, i >= 8 ? "窗内" : "跳过", i >= 8 ? "is-part-a" : "is-unused"]; }),
-        meta: [["复杂度: ","O(L·W)（环形缓存定长）",""],["召回能力: ","单层看不见远距离 t1/t4（靠多层慢传）","is-warn"],["系统特点: ","访存极规整，常与 Full Attention 交替混排",""]],
-        note: "Sliding Window（SWA）硬性只保留最近 W 个 token：极其省内存，但单层直接丢弃了远处的关键锚点信息。"
-      },
-      block: {
-        label: "当前 Query = t11 · 分块稀疏（NSA）：粗压缩块 + 选定关键块 [t0~t3] + 局部窗 [t8~t11]",
-        slots: [0,1,2,3,4,5,6,7,8,9,10,11].map(function (i) { return ["t" + i, i < 4 ? "选中块" : (i >= 8 ? "局部窗" : "粗压缩"), i < 4 ? "is-part-b" : (i >= 8 ? "is-part-a" : "is-unused")]; }),
-        meta: [["复杂度: ","O(L · (粗块 + 选中块 + 局部窗))",""],["召回能力: ","块级全局召回",""],["系统特点: ","按连续块访问，极契合 GPU Tensor Core",""]],
-        note: "分块稀疏注意力（如 NSA）把连续 token 打包成块做粗筛与块选，天然对齐硬件连续块访存。"
-      },
-      dsa: {
-        label: "当前 Query = t11 · 阶段 1：Lightning Indexer 粗扫全史打分 → 阶段 2：仅挑 Top-K = 4 槽送进主 MLA",
-        slots: [[0,"0.02","is-unused"],[1,"0.94","is-part-b"],[2,"0.05","is-unused"],[3,"0.03","is-unused"],[4,"0.88","is-part-b"],[5,"0.04","is-unused"],[6,"0.01","is-unused"],[7,"0.06","is-unused"],[8,"0.11","is-unused"],[9,"0.15","is-unused"],[10,"0.91","is-part-a"],[11,"0.99","is-part-a"]].map(function (s) { return ["t" + s[0], s[1], s[2]]; }),
-        meta: [["复杂度: ","O(L·K)（K 固定如 2048，摆脱 O(L²)）",""],["召回能力: ","动态全局检索（能直接抓回远处的 t1 / t4！）",""],["系统协同: ","不规则 Top-K 索引需定制 Kernel（如 FlashMLA）","is-warn"]],
-        note: "DeepSeek Lightning Indexer（DSA）像“高速速览目录”：先以极低代价给全历史打相关性分，只把 Top-K 最相关位置交给昂贵的主 Attention/MLA！"
-      }
-    };
-    var tabs = figure.querySelectorAll("[data-lc-mode]");
-    var lbl = figure.querySelector("[data-lc-strip-label]");
-    var strip = figure.querySelector("[data-lc-strip]");
-    var meta = figure.querySelector("[data-lc-meta]");
-    var note = figure.querySelector("[data-lc-note]");
-    var ctrl = figure.querySelector(".learn-math-control");
-    if (!tabs.length || !strip) return;
-    function render(k) {
-      var m = modes[k];
-      setTabs(tabs, "data-lc-mode", k);
-      lbl.textContent = m.label;
-      strip.textContent = "";
-      m.slots.forEach(function (s) {
-        var sp = el("span", "learn-tensor-slot " + s[2]);
-        sp.appendChild(el("small", "", s[0])); sp.appendChild(el("b", "", s[1]));
-        strip.appendChild(sp);
-      });
-      meta.textContent = "";
-      m.meta.forEach(function (bg) { addBadge(meta, bg[0], bg[1], bg[2]); });
-      note.textContent = m.note;
+  document.querySelectorAll(".lc-lab").forEach(function (figure) {
+    const field = name => figure.querySelector("[data-" + name + "]");
+    const write = (name, text) => { field(name).textContent = text; };
+    const fmt = n => n.toLocaleString("en-US");
+    const tri = n => n * (n + 1) / 2;
+    function count() {
+      const L = +field("length").value, k = +field("budget").value;
+      const whole = field("phase").value === "prefill", m = Math.min(L, k);
+      const dense = whole ? tri(L) : L;
+      const pairs = whole ? tri(m) + (L - m) * m : m;
+      write("input", whole ? "Prefill · " + fmt(L) + " 行" : "Decode · 1 行，含当前共 " + fmt(L) + " 个位置");
+      write("index", "Indexer → " + fmt(dense) + " 个位置分数" + (whole ? "（1 + … + L）" : "（L）"));
+      write("read", "Main Attention → " + fmt(pairs) + " 对 / 稠密 " + fmt(dense) + " 对");
+      write("formula", whole ? "前 " + m + " 行共 " + fmt(tri(m)) + " 对，余下 " + fmt(L-m) + " 行各 " + m + " 对。" : "min(" + fmt(L) + ", " + k + ") = " + m + "，只计算最后一行。");
+      write("answer", pairs === dense ? "K 足以覆盖所有可见位置，主配对没有减少。实现可跳过索引。" : "主配对减少 " + ((dense-pairs)*100/dense).toFixed(2) + "%。仍需索引和选取，不能按此折算加速比。");
+      write("cache", "若保留全部 KV，仍须容纳 " + fmt(L) + " 个位置，约为 4K 的 " + (L/4096).toLocaleString("en-US",{maximumSignificantDigits:4}) + " 倍。");
     }
-    if (ctrl) ctrl.hidden = false;
-    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-lc-mode")); }); });
-    render("dsa");
-  });
-
-  document.querySelectorAll('[data-arch2-diagram="lc_cost"]').forEach(function (figure) {
-    var lens = {
-      "4": { full: ["1×", 10, "基线"], kv: ["1×", 10, "基线"], dsa: ["1×", 10, "全量以内"], note: "4K 短上下文（基准 1×）：此时 Full Attention 占比尚小，往往无需启用复杂稀疏索引。" },
-      "32": { full: ["64×", 64, "平方增长"], kv: ["8×", 20, "线性 8×"], dsa: ["8×", 16, "省 87.5%"], note: "32K（长度 ×8）：KV 显存涨 8 倍，Full Attention 计算量已暴涨 64 倍；Top-K=2K 稀疏注意力可省下 87.5% 主注意力算力。" },
-      "128": { full: ["1024×", 100, "平方爆炸"], kv: ["32×", 28, "线性 32×"], dsa: ["32×", 8, "省 96.9%"], note: "上下文从 4K 拉长 32 倍到 128K 时：线性层和 KV 容量增长 32×，而 Full Attention 计算量暴涨 32² = 1024×！固定 Top-K = 2K 的 DSA 可砍掉 96.9% 主注意力算力。" },
-      "1024": { full: ["65536×", 100, "完全不可行"], kv: ["256×", 45, "线性 256×"], dsa: ["256×", 5, "省 99.6%"], note: "1M 超长上下文（长度 ×256）：Full Attention 暴涨 65,536 倍彻底击穿算力；必须结合 MLA/KV8 纵向压缩与 Lightning Indexer 横向稀疏！" }
-    };
-    var tabs = figure.querySelectorAll("[data-len-k]");
-    var bars = figure.querySelector("[data-len-bars]");
-    var note = figure.querySelector("[data-len-note]");
-    var ctrl = figure.querySelector(".learn-math-control");
-    if (!tabs.length || !bars) return;
-    function render(k) {
-      var d = lens[k];
-      setTabs(tabs, "data-len-k", k);
-      var rows = bars.querySelectorAll(".learn-prob-row");
-      [d.full, d.kv, d.dsa].forEach(function (item, idx) {
-        if (!rows[idx]) return;
-        rows[idx].querySelector(".learn-prob-fill").style.width = item[1] + "%";
-        rows[idx].querySelector(".learn-prob-val").textContent = item[0];
-        rows[idx].querySelector(".learn-prob-tag").textContent = item[2];
+    function select() {
+      const mode = field("method").value, ranked = mode === "dsa";
+      field("budget").disabled = field("score").disabled = !ranked;
+      const scores = [2,94,5,3,+field("score").value,4,1,6,11,15,91,99];
+      const ids = scores.map((_, i) => i);
+      const order = ids.slice().sort((a,b) => scores[b]-scores[a]);
+      const k = +field("budget").value;
+      const picked = ranked ? order.slice(0,k) : mode === "full" ? ids :
+        mode === "swa" ? ids.slice(-4) : ids.filter(i => i < 4 || i >= 8);
+      write("stage", {dsa:"Indexer · 12 个位置打分",full:"Full · 无筛选",swa:"Window · 最近 4 位",block:"Block · 首块 + 末尾窗口"}[mode]);
+      const slots = field("slots");
+      slots.replaceChildren();
+      ids.forEach(i => {
+        const hit = picked.includes(i);
+        const tile = el("span", (hit ? "hit " : "") + (i===4 ? "proof" : ""), "t" + i + (hit ? " ✓" : ""));
+        tile.appendChild(el("b", "", ranked ? (scores[i]/100).toFixed(2) : hit ? "选中" : "跳过"));
+        slots.appendChild(tile);
       });
-      note.textContent = d.note;
+      write("select", (ranked ? "Top-" + k : "位置") + " → " + picked.map(i=>"t"+i).join(" · "));
+      write("read", "Main Attention → 本层直接使用 " + picked.length + " 个位置的 KV");
+      const rank = order.indexOf(4)+1;
+      write("answer", (ranked ? "t4 排第 " + rank + "，" : "t4 ") +
+        (picked.includes(4) ? "入选。当前行能直接访问定义，但未必答对。" : "漏选。当前行不能直接访问定义。") +
+        (mode==="block" ? "此处只画两条原位置路径，压缩分支仍可能传递摘要。" : ""));
     }
-    if (ctrl) ctrl.hidden = false;
-    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-len-k")); }); });
-    render("128");
+    const render = field("length") ? count : select;
+    figure.addEventListener("change", render);
+    if (field("small")) field("small").onclick = () => {
+      field("length").value = "12"; field("budget").value = "4"; count();
+    };
+    if (field("reset")) field("reset").onclick = () => {
+      field("method").value = "dsa"; field("score").value = "88"; field("budget").value = "4"; select();
+    };
+    render();
+    figure.querySelector(".lc-controls").hidden = false;
   });
 
   /* =========================================================
