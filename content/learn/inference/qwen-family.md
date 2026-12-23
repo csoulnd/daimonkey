@@ -1,70 +1,52 @@
 ---
-title: "Qwen 系列：Qwen3.8-Flash-Next（Qwen4 预览）"
+title: "Qwen 系列：同样三层 GDN，第四层怎样读历史？"
 type: guide
 domain: inference
 status: active
-one_liner: "拆解 Qwen3.8-Flash-Next：GDN+QSA 混合、4 路 GR 残差与 6B 激活。"
+one_liner: "对照 Qwen3.5-397B-A17B 的全注意力与 Qwen3.8-Flash-Next 的微块检索。"
 prereq: [hunyuan-hy4-flash]
 related: []
 sources:
-  - https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_5
-  - https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_vl
+  - https://huggingface.co/Qwen/Qwen3.5-397B-A17B/blob/8472618112abcbd45acbcdc58436aff4233c23f7/config.json
+  - https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/812d96e10a0dd82b69d749e68693698cf6c36daa/config.json
 version: "v0.4"
 ---
 
-# Qwen 系列：Qwen3.8-Flash-Next（Qwen4 预览）
+# Qwen 系列：同样三层 GDN，第四层怎样读历史？ {#qwen-系列qwen38-flash-nextqwen4-预览}
 
-通义千问（Qwen）家族在 2026 年的架构演进脉络极为清晰：从 Qwen3 时代经典的 GQA + MoE / QK-Norm，到 **Qwen3.5（397B 总参 / 17B 激活，262K）** 引入 **Gated DeltaNet（GDN）+ Gated Attention** 线性混合架构，再到作为 **Qwen4 前瞻预览的 `Qwen3.8-Flash-Next`**（内部模型类型 `qwen4_exp`），把**激活稀疏度、混合稀疏注意力与外置 N-gram 查表**推向极致。
+两款文本主干都按三层 Gated DeltaNet（GDN）加一层注意力的节奏重复。差异在第四层最明显。对同一段 8192 个位置的可见前缀，前者允许查询访问全部位置，后者先选微块。
 
 ## 1. 架构脉络与核心规格
 
-| 型号 | 定位 | 总参数 / 外置记忆 | 单 Token 激活 | 上下文 | 核心结构标签 |
-|---|---|---|---|---|---|
-| **Qwen3.5（演进基线）** | 线性混合主力 | 397B（MoE 版） | 17B | 262K | **Gated DeltaNet + Gated Attention** + MoE |
-| **Qwen3.8-Flash-Next** | **Qwen4 架构预览（多模态）** | **~125B 主干 + ~51B N-gram** | **仅 ~6B** | **256K** | **GDN 线性 + QSA 微块稀疏** + **4 路 GR 残差** + **51B 可卸载 N-gram** |
+| 检查点 | 文本主干 | 参数口径 | 每 token 激活 |
+|---|---|---|---|
+| [Qwen3.5-397B-A17B](/learn/inference/qwen35-397b-a17b) | 45 GDN + 15 Full GQA | 397B | 17B |
+| [Qwen3.8-Flash-Next](/learn/inference/qwen38-flash-next) | 36 GDN + 12 QSA | 125B，另有 51B 查表与 4B MTP | 约 6B |
+
+两者原生上下文均为 262,144 个 token。下文只对照这两个检查点。
 
 ## 2. 标志性结构拆解
 
-### 2.1 演进基线 Qwen3.5：`3×GDN + 1×Full` 线性混合栈
+### Qwen3.5：漏掉一份状态会怎样？ {#21-演进基线-qwen353gdn-1full-线性混合栈}
 
-**同一条请求又来一个 token，为什么 L2 改写旧状态，L3 却要追加一行？** [Qwen3.5-397B-A17B 文本配置](https://huggingface.co/Qwen/Qwen3.5-397B-A17B/blob/main/config.json) 的 60 层主干按 3+1 重复。零基 L0–2 各自保存 Gated DeltaNet 的卷积历史和递归矩阵，L3 单独保存 Full GQA 的 K/V。每层传给下一层的是隐藏表示，各层的缓存留在本层。
+保存了全注意力层的 K/V，仍无法据此恢复上层的递推矩阵。
 
-先追加两步，再模拟只漏恢复 L2 的递归矩阵。切换到 L3 对照可见位置数。图中保持其他输入不变，以便隔离误差，真实网络的后续层也会受上游变化影响。
+<a id="q35-state" href="/learn/inference/qwen35-397b-a17b#q35-state">进入 L2 / L3 实验，比较完整恢复和漏恢复</a>
 
-```learn-diagram
-fam-qwen-35
-```
+### Qwen3.8-Flash-Next：选中一块会读什么？ {#22-qwen38-flash-nextqwen4-预览gdn-qsa4-路-gr-与-51b-外置-n-gram}
 
-**分块算和逐步算，什么时候能接上？** 起始递归矩阵、卷积历史、输入顺序与门控相同，且块间正确传递末态时，两种算法表达同一递推，浮点舍入仍可能不同。[Transformers v5.5.0 参考实现](https://github.com/huggingface/transformers/blob/v5.5.0/src/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py#L287-L485) 在本层已有缓存且输入长度为 1 时走增量路径。该版本的 chunk 分支传入 `initial_state=None`，不能据此假定任意多 token 续块会自动接上已有状态。
+QSA 用四个位置作为一个选择单位。8192 个位置组成 2048 块，当前查询最多选择其中 512 块，再访问这些块对应的逐位置 K/V。
 
-### 2.2 Qwen3.8-Flash-Next（Qwen4 预览）：`GDN + QSA`、4 路 `GR` 与 51B 外置 N-gram
-
-作为 Qwen4 前瞻预览，**`Qwen3.8-Flash-Next`** 把线性混合、微块稀疏、多流残差与外置记忆四条路线汇成一套仅 **6B 激活** 的极轻主干：
-
-- **混合注意力栈：`Gated DeltaNet (GDN)` + `QSA`**：大量前/中层仍由 GDN 线性层以定长矩阵状态压缩近程历史（Decode 访存恒定、不随长度 `L` 增长）；关键全局层则从 Full Attention 进一步升级为 **QSA（Qwen Sparse Attention）**，借助压缩微块索引器（Micro-block Indexer）动态筛选高相关历史片段，彻底消除 256K 下的 `O(L²)` 算力墙；
-- **4 路 Gated Residual（GR）多流残差**：和 DeepSeek / GLM 的 `mHC` 异曲同工，把单条残差主干拓宽为 **4 分支动态门控残差**，在仅 6B 激活参数的超高稀疏度下维持跨层信息通量；
-- **51B 外置 N-gram Embedding 表 + 极简 6B 激活**：主干 MoE 为 ~125B，外挂一张 **51B 参数的局部 N-gram 查表记忆**——依靠输入 Token ID 做确定性 `O(1)` 寻址，可**直接卸载到主机 DRAM 中并在推理前向中异步预取到 GPU/NPU**，几乎不吃宝贵 HBM。
-
-```learn-diagram
-fam-qwen-38-next
-```
+<a id="q38-block" href="/learn/inference/qwen38-flash-next#q38-block">进入微块实验，切换可见长度与块号</a>
 
 ## 3. 推理显存与瓶颈账本
 
-- **极低 HBM 门槛**：125B 主干做 FP8 量化仅约 ~125 GB（W4A16 甚至压到 ~70 GB 级），51B N-gram 表放主机 DRAM 预取，单机 2–4 张大显存卡即可跑通；
-- **Decode 极速吞吐**：每步只读 **~6B 激活权重**，配合 GDN 定长状态大幅削减常规 KV Cache 体积，单请求 TPOT 极低，高并发下更容易通过合批把算术强度拉起；
-- **需要注意的新开销**：GDN 线性层的状态更新（Chunkwise Prefill / Recurrent Decode）与 4 路 GR 残差会带来额外的片上融合需求，必须用融合 Triton / CUDA / CANN 内核避免碎小算子反复写 HBM。
+两款的注意力层都保留每个位置的主 K/V。稀疏选择可以限制单次查询的逻辑范围，实际读取多少还与内核有关。GDN 另存卷积历史和递推矩阵，保留多个前缀快照会增加占用。
 
 ## 4. 推理部署与算子适配清单
 
-1. **GDN + QSA 混合内核支持**：确认推理框架（vLLM / SGLang）支持 `Gated DeltaNet` 的 chunked-prefill 融合核与 `QSA` 微块索引稀疏核；
-2. **混合缓存与前缀复用**。缓存管理器要在同一前缀边界找齐逐位置缓存和各 GDN 层的卷积、递归状态，或补算缺失部分。单份 GDN 状态大小固定，保留多个检查点仍要额外空间。实际页布局、状态精度和复用粒度依后端而定。
-3. **51B N-gram 主机预取配置**：检查主机内存带宽、锁页内存配额与 PCIe 通道，确保 N-gram 异步预取能被前序层计算完全掩盖。
-
-下一篇也是本卷压轴篇——[MiniMax 系列：M2.5 / M2.7 到 M3](/learn/inference/minimax-family)将复盘 MiniMax 极具特色的架构钟摆演进。
+验证前缀恢复时，先比较同一边界下连续执行和恢复执行的输出。评估 QSA 时，再区分索引打分、主注意力读写和查表传输。仅凭激活参数量推不出所需卡数或单 token 时延。
 
 ## 参考资料
-数据核对日期：2026-11-23（整理自 Qwen3.5 官方发布、Qwen3.8-Flash-Next 开源预览配置及 CalvinXKY/InfraTech 模型档案）。
 
-- [CalvinXKY/InfraTech：Qwen3.5 架构图与模型卡片](https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_5)
-- [CalvinXKY/InfraTech：Qwen3-VL 架构图（DeepStack + Interleaved-mRoPE）](https://github.com/CalvinXKY/InfraTech/tree/main/models/qwen3_vl)
+[3.5 模型卡](https://huggingface.co/Qwen/Qwen3.5-397B-A17B/blob/8472618112abcbd45acbcdc58436aff4233c23f7/README.md) · [3.8 预览模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/812d96e10a0dd82b69d749e68693698cf6c36daa/README.md) · [后续家族对照：MiniMax](/learn/inference/minimax-family)

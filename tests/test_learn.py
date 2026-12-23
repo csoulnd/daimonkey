@@ -23,7 +23,7 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 58)
+        self.assertEqual(inference["total"], 60)
         self.assertEqual(inference["parts"][-1]["chapters"][2]["slug"], "ascend-graph")
         self.assertEqual(inference["parts"][-1]["chapters"][1]["slug"], "ascend-token")
         self.assertEqual(len(inference["parts"]), 9)
@@ -136,7 +136,9 @@ class LearnContentTest(unittest.TestCase):
             ("deepseek-v41-flash", 3, ['data-fam-macro="ds-v41"', 'data-fam-model="v41flash"', 'data-fam-budget="ds-v41"']),
             ("hunyuan-hy4-preview", 1, ['data-fam-model="hy4p"']),
             ("hunyuan-hy4-flash", 1, ['data-fam-model="hy4f"']),
-            ("qwen-family", 2, ['data-fam-model="qwen35"', 'data-fam-model="qwen38"']),
+            ("qwen-family", 0, ['id="q35-state"', '/qwen35-397b-a17b#q35-state', '/qwen38-flash-next#q38-block']),
+            ("qwen35-397b-a17b", 1, ['data-fam-model="qwen35"', 'id="q35-state"']),
+            ("qwen38-flash-next", 1, ['data-fam-model="qwen38"']),
             ("minimax-family", 3, ['data-fam-model="m1"', 'data-fam-model="m25"', 'data-fam-model="m3"']),
             ("request-lifecycle", 1, ['data-theory-diagram="stages"']),
             ("cost-model", 1, ['data-theory-lab="roofline"']),

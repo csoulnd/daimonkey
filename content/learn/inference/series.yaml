@@ -52,7 +52,11 @@ parts:
         chapters:
           - hunyuan-hy4-preview
           - hunyuan-hy4-flash
-      - qwen-family
+      - group: Qwen
+        chapters:
+          - qwen-family
+          - qwen35-397b-a17b
+          - qwen38-flash-next
       - minimax-family
   - id: foundations
     title: 推理理论分析

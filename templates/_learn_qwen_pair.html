@@ -1,0 +1,173 @@
+{% from "_learn_glm_focus.html" import glm_style %}
+{% from "_learn_glm_script.html" import glm_draw %}
+{% set nextq = article.slug == 'qwen38-flash-next' %}
+{% set last = 47 if nextq else 59 %}
+{% set d = 2560 if nextq else 4096 %}
+{% set mode = 'QSA' if nextq else 'Full GQA' %}
+{% set title = 'Qwen3.8-Flash-Next' if nextq else 'Qwen3.5-397B-A17B' %}
+<template id="qw-sheets">
+<section class="gm" id="glm-lab" aria-label="{{title}} 文本主干">
+{{ glm_style() }}
+<style>
+#glm-lab .tracks{grid-template-columns:repeat({{last+1}},minmax(0,1fr))}
+#glm-lab .tracks i.GDN:before,#glm-lab .slices i.GDN:before{background:var(--purple)}
+#glm-lab .tracks i.ple{box-shadow:0 4px var(--green)}
+#glm-lab .stages button[data-jump] .slices i:after{background:var(--blue)}
+#glm-lab .gflow .gn.mix{width:79%;border-inline:3px double var(--purple);--tone:var(--purple)}
+#glm-lab .gflow .gn.add{width:48%;border-radius:24px;justify-content:center}
+#glm-lab .gflow .gn.bank{--tone:var(--green);border-bottom:4px double var(--green)}
+#glm-lab .gflow .gn.index{--tone:var(--gold)}
+#glm-lab .gside .pins{display:grid;gap:5px;margin:12px 0}
+#glm-lab .gside .pins button{text-align:left;min-height:44px}
+#glm-lab .gflow .gn[hidden]{display:none}
+#glm-lab .gflow.full .gn:is(.query,.bank){grid-column:span 3}
+#glm-lab .gflow .gn[data-node=ple]{width:80%;border-style:dashed;--tone:var(--green)}
+#glm-lab .gflow .gn[data-node=ple] span{color:var(--green)}
+#q38-block{scroll-margin-top:84px;line-height:1.6;font-size:14px;overflow-wrap:anywhere}
+#q38-block .attn-options{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+#q38-block .attn-options[hidden],#q38-block [hidden]{display:none}
+#q38-block input{min-width:110px;flex:1;accent-color:var(--hue-blue)}
+#q38-block button{min-height:44px;min-width:44px;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);border-radius:5px;cursor:pointer}
+#q38-block button[aria-pressed=true]{color:var(--hue-blue);border-color:currentColor;background:var(--panel2)}
+#q38-block .attn-counts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+#q38-block .attn-counts div{background:var(--panel2);padding:8px}
+#q38-block .attn-counts strong{display:block;color:var(--hue-green)}
+#glm-lab .gflow .gn.core{flex-wrap:wrap}
+#glm-lab .gflow .gn small{white-space:normal}
+#glm-lab .gflow .gn.tensor .ribbon{height:19px;background:repeating-linear-gradient(var(--blue) 0 3px,transparent 3px 5px)}
+#glm-lab .gside .gnav{display:grid;grid-template-columns:44px 1fr 44px;gap:4px}
+@container(max-width:610px){
+ #glm-lab .gside .pins{grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0}
+ #glm-lab .gside .pins button{font-size:12px;padding:4px 2px;text-align:center}
+ #glm-lab .gside .pins button:nth-child(4){display:none}
+ #glm-lab .gflow .gn.mix{width:87%}
+ #glm-lab .gflow .gn span{font-size:12px}
+ #glm-lab .gflow .gn.core span{flex-basis:100%}
+}
+</style>
+<figure class="learn-math bp" id="q-overview">
+<figcaption><b>01　{{title}}</b>　/　Text Backbone</figcaption>
+<div class="metrics">{% for k,v in [('Backbone' if nextq else 'Total','125B' if nextq else '397B'),('Active','6B' if nextq else '17B'),('Layers',last+1),('Hidden',d)] %}<div><small>{{k}}</small><strong>{{v}}</strong></div>{% endfor %}</div>
+<div class="bus">Embedding {{'→ GR × 4' if nextq else ''}}　<code>[B,T,{{'4,' if nextq else ''}}{{d}}]</code></div>
+<div class="die">
+<div class="bp-title"><b>{{(last+1)//4}} × (3 GDN + {{mode}})</b><output data-hot></output></div>
+<div class="ruler">{% for i in [0,last//4,last//2,last*3//4,last] %}<span>L{{i}}</span>{% endfor %}</div>
+<div class="tracks">{% for i in range(last+1) %}<i data-tick="{{i}}" class="moe {{'GDN' if i%4!=3 else 'full'}} {{'ple' if nextq and i==1 else ''}}"></i>{% endfor %}</div>
+<div class="legend"><span style="color:var(--purple)">■ GDN {{36 if nextq else 45}}</span><span style="color:var(--gold)">■ {{mode}} {{12 if nextq else 15}}</span><span><b>▰ MoE {{last+1}}</b>{{'　PLE L1' if nextq else ''}}</span></div>
+<div class="stages">
+{% for start,end in [(0,3),(4,last-4),(last-3,last)] %}
+<button type="button" data-jump="{{start+3}}"><b>L{{start}}–{{end}}</b><span class="slices" aria-hidden="true">{% for t in ['full','GDN','GDN','GDN'] %}<i class="{{t}}"></i>{% endfor %}</span><small>3 GDN + {{mode}}</small><small class="dtype">{{'PLE · L1' if start==0 and nextq else 'MoE · 10 + 1'}}</small><strong>{{(end-start+1)//4}} × 4</strong></button>
+{% endfor %}</div>
+<div class="zoomline"></div>
+<div class="unitview"><b data-zoom></b><span>{{'GR Read' if nextq else 'RMSNorm'}}</span><span class="msa" data-att></span><em>{{'GR' if nextq else '⊕'}}</em><span>{{'GR Read' if nextq else 'RMSNorm'}}</span><span class="mlp">MoE</span><em>{{'GR' if nextq else '⊕'}}</em></div></div>
+<div class="bus">{{'GR Read → ' if nextq else ''}}RMSNorm → LM Head　<code>248320</code></div>
+</figure>
+<p class="between">{{'L1 在 GR 读出之前注入查表结果。51B N-gram 表、4B MTP 单列。' if nextq else '每四层一组。上轨标出注意力类型，下轨显示各层都经过 MoE。'}} 层号从 0 起，不计 MTP。</p>
+<figure class="learn-math gm" id="q-detail">
+<figcaption><b>02　Decoder Layer</b>　/　Decode</figcaption>
+<div class="gbody"><div class="gside"><b data-current></b><small>Go to layer · L0–{{last}}</small>
+<div class="gnav"><button type="button" data-step="-1" aria-label="上一层">−</button><select aria-label="选择 Qwen 主干层"></select><button type="button" data-step="1" aria-label="下一层">＋</button></div>
+<div class="pins">{% for i in [1,2,3,last] %}<button type="button" data-layer="{{i}}">L{{i}} · {{'GDN + PLE' if nextq and i==1 else 'GDN' if i<3 else mode}}</button>{% endfor %}</div>
+<a href="{{'#q38-block' if nextq else '#q35-state'}}">{{'微块选择' if nextq else '状态恢复'}} ↓</a>
+</div><div>
+<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-reset>清除选择</button></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--green)">层内状态</span><span style="color:var(--gold)">{{"位置索引" if nextq else "门控"}}</span><span style="color:var(--purple)">{{"GR" if nextq else "残差"}}</span></div>
+<div class="gflow"><svg aria-hidden="true"></svg>
+{% for key,cls in [('ple','wide'),('x','tensor wide'),('norm','wide mix'),('q','query'),('i','index'),('kv','bank'),('att','wide core'),('proj','wide linear'),('sum','wide mix'),('norm2','wide norm'),('ff','wide feed'),('add2','wide mix'),('y','tensor wide')] %}
+<button type="button" class="gn {{cls}}" data-node="{{key}}"><span></span><small></small>
+{% if key in ['x','y'] %}<i class="ribbon" aria-hidden="true"></i>
+{% elif key=='q' %}<i class="matrix" aria-hidden="true"></i>
+{% elif key=='kv' %}<i aria-hidden="true" class="slots">{% for j in range(8) %}<i></i>{% endfor %}</i>
+{% elif key=='ff' %}<i class="fork" aria-hidden="true"></i>{% endif %}</button>
+{% endfor %}</div></div></div>
+<div class="gtext" role="status"><strong></strong><span></span><div></div></div>
+</figure>
+<p class="between">绿色标出跨 token 保存的状态。{{'QSA 虚线传递选中位置，侧边支路保留四路残差。' if nextq else '两条外侧连线分别绕过注意力和前馈计算。'}} 选择节点查看读写范围。</p>
+</section></template>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const nextq={{'true' if nextq else 'false'}},last=nextq?47:59,D=nextq?2560:4096;
+ const legacy=document.querySelector('figure[data-fam-explorer="qwen"]');
+ const lab=legacy.querySelector(nextq?'.attn-path':'#q35-state'),range=lab?.querySelector('input[type=range]');
+ if(!range)return;
+ if(nextq)lab.id='q38-block';
+ const root=document.querySelector('#qw-sheets').content.firstElementChild.cloneNode(true);
+ const section=document.getElementById(nextq?'block-test':'state-test');
+ legacy.before(root);
+ section.nextElementSibling.after(lab);
+ legacy.remove();
+  const $=s=>root.querySelector(s),all=s=>Array.from(root.querySelectorAll(s));
+  const select=$('select'),graph=$('.gflow'),wires=$('.gflow svg');
+  const nodes=Object.fromEntries(all('[data-node]').map(b=>[b.dataset.node,b]));
+  let view={pick:''},edges=[],current=-1;
+  for(let i=0;i<=last;i++)select.add(new Option('L'+i,i));
+  {{ glm_draw()|replace('function draw()', 'function drawWires()') }}
+  function choose(n){
+    if(n<0||n>last)return;
+    range.value=n;range.dispatchEvent(new Event('input',{bubbles:true}));sync();
+  }
+  select.onchange=()=>choose(+select.value);
+  all('[data-step]').forEach(b=>b.onclick=()=>{choose(current+Number(b.dataset.step));if(b.disabled)select.focus({preventScroll:true})});
+  all('[data-layer]').forEach(b=>b.onclick=()=>choose(+b.dataset.layer));
+  all('[data-jump]').forEach(b=>b.onclick=()=>{choose(+b.dataset.jump);select.focus({preventScroll:true});$('#q-detail').scrollIntoView()});
+  all('[data-node]').forEach(b=>b.onclick=()=>{view.pick=view.pick===b.dataset.node?'':b.dataset.node;paint(current)});
+  $('[data-reset]').onclick=()=>{view.pick='';paint(current)};
+  function paint(n){
+    current=n;select.value=n;
+    const L='L'+n,gdn=n%4!==3,qs=nextq&&!gdn,kind=gdn?'GDN':qs?'QSA':'Full GQA',ple=nextq&&n===1;
+    const v=nextq?48:64,heads=nextq?24:32,streams=nextq?'4 × 2560':'4096';
+    const N=nextq?Number.parseInt(lab.querySelector('.attn-options:nth-of-type(2) [aria-pressed=true]')?.textContent||'8')*1024:Number(lab.querySelector('[data-q-prefix]').value)+Number(lab.querySelector('[data-q-step][aria-pressed=true]').dataset.qStep);
+    $('[data-current]').textContent=L+' · '+(n+1)+'/'+(last+1);
+    $('.gpos').textContent=L+' · '+kind+(ple?' + PLE':'')+' · MoE';
+    $('[data-hot]').textContent=L+' · '+kind;
+    $('[data-zoom]').textContent=L;$('[data-att]').textContent=kind;
+    $('.die').style.setProperty('--at',((n+.5)/(last+1)*100)+'%');
+    all('[data-tick]').forEach(b=>b.classList.toggle('on',+b.dataset.tick===n));
+    all('[data-jump]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.jump===(n<4?3:n>last-4?last:7)));
+    all('[data-layer]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.layer===n));
+    all('[data-step]').forEach(b=>b.disabled=n+Number(b.dataset.step)<0||n+Number(b.dataset.step)>last);
+    const add=nextq?'GR Write':'Add',norm=nextq?'GR Read':'RMSNorm',out=nextq?'四个分支各用一个标量门注入子层结果，加回原始四路残差。':'子层投影结果与旁路输入逐元素相加。';
+    const spec={
+      ple:['IDs + h → PLE','2 / 3-gram','为什么是 L1？','配置编号 2 按一基匹配。用相邻 ID 查表，以隐藏表示门控后加入短卷积分支，再加回原四路。'],
+      x:[ple?'h + PLE':'Input',streams,'本层输入','绿色状态留在本层，隐藏表示传给下一个子层。'],
+      norm:[norm,D,'准备子层输入',nextq?'对四路归一化，计算逐元素读门并汇合出一个向量，同时生成各路写入权重。':'归一化后进入投影，原始向量沿左边旁路传递。'],
+      q:gdn?['QKV · Conv',((32+v)*128)+' × 4','最近的投影怎样保存？','Q、K 各 16 头，V 有 '+v+' 头，每头 128 维。核宽 4 的因果短卷积更新投影历史，经 SiLU 后送入递推。']:['Query',heads+' × 256','主查询','查询和键归一化并施加部分旋转位置编码。每 '+(heads/2)+' 个查询头共享一组 K/V。'],
+      i:gdn?['Decay · β',v+' heads','怎样更新矩阵？','从当前输入生成衰减和纠错强度。衰减旧状态后，用键计算预测误差，再按 β 写入。']:['Indexer','4 → 1','微块怎样变成位置？','独立投影出 4 个查询头和 1 个索引键头，每头 128 维。完整组压缩后评分，入选组展开为主 KV 的位置编号。'],
+      kv:gdn?['State Sₜ₋₁',v+' × 128²','跨步递推矩阵','每个值头读一份矩阵，本步更新为 Sₜ 并留给下一步。卷积历史另外保存。']:['KV Cache','2 × '+N+' × 256','K 和 V 各自的逻辑形状','每步各追加两个 256 维向量。'+(qs?'索引只决定本次可读位置；下一步还要使用历史 K/V。':'本步可见前缀含当前新增位置。')],
+      att:gdn?['Update → Sₜ → Read',v+' × 128','先写入，再读出','本步用卷积后的 K、V 和门控更新 S，再用 Q 从更新后的状态读出。']: [qs?'Sparse Attention':'Causal Attention',(qs?Math.min(2048,N):N)+' positions','当前可见范围',qs?'实验长度均整除 4。逻辑掩码限制主注意力的可见位置，不承诺具体内核的读取量。':'末位查询按因果顺序访问 '+N+' 个位置，独立计算每头权重。'],
+      proj:[gdn?'Gated Norm → O':'Gate → O',(gdn?v*128:heads*256)+' → '+D,'输出门由谁提供？','当前子层输入还有一条并行门控投影，调节读出结果后再映射回隐藏宽度。'],
+      sum:[add,streams,'注意力写回',out],
+      norm2:[norm,D,'前馈输入','从注意力更新后的残差重新读出，再送入专家层。'],
+      ff:['MoE','10 / 512 + 1','专家汇合','选 10 个路由专家，另有 1 个共享专家。每个专家的中间宽度为 '+(nextq?640:1024)+'。'],
+      add2:[add,streams,'前馈写回',out],
+      y:[n===last?'Head 输入':'→ L'+(n+1),streams,'输出','下一层的缓存与当前层独立。最后一层的输出用于预测词表 logits。']
+    };
+    nodes.ple.hidden=!ple;nodes.i.hidden=!nextq&&!gdn;
+    graph.classList.toggle('full',nodes.i.hidden);
+    if(view.pick&&nodes[view.pick].hidden)view.pick='kv';
+    nodes.i.className='gn index';
+    nodes.q.classList.toggle('bank',gdn);
+    for(const b of [nodes.sum,nodes.add2])b.className=nextq?'gn wide mix':'gn wide add';
+    edges=[['x','norm'],['norm','q'],['q','att'],['kv','att','read'],['norm','proj','right'],['att','proj'],['proj','sum'],['x','sum','left'],['sum','norm2'],['norm2','ff'],['ff','add2'],['sum','add2','right'],['add2','y']];
+    if(!gdn)edges.push(['norm','kv']);
+    if(ple)edges.push(['ple','x']);
+    if(qs||gdn)edges.push(['norm','i'],['i','att',qs?'ids':'']);
+    for(const [id,b] of Object.entries(nodes)){
+      b.querySelector('span').textContent=spec[id][0];b.querySelector('small').textContent=spec[id][1];
+      const near=edges.some(([a,c])=>a===id&&c===view.pick||a===view.pick&&c===id);
+      b.classList.toggle('linked',near);b.classList.toggle('muted',!!view.pick&&!near&&view.pick!==id);
+      b.setAttribute('aria-pressed',view.pick===id);
+    }
+    const detail=spec[view.pick]||spec.kv,ins=$('.gtext');
+    ins.dataset.cad=detail[0].startsWith(L+' ')?detail[0]:L+' / '+detail[0];ins.children[0].textContent=detail[2];
+    ins.children[1].textContent=detail[1];ins.children[2].textContent=detail[3];
+    requestAnimationFrame(drawWires);
+  }
+  const resize=new ResizeObserver(drawWires);resize.observe(graph);Object.values(nodes).forEach(b=>resize.observe(b));
+
+  function sync(){paint(+range.value)}
+  new MutationObserver(sync).observe(lab.querySelector(nextq?'strong':'[data-q-title]'),{childList:true});
+  if(nextq)choose(3);else sync();
+  if([lab.id,'q-overview','q-detail'].includes(location.hash.slice(1)))requestAnimationFrame(()=>document.querySelector(location.hash).scrollIntoView());
+});
+</script>

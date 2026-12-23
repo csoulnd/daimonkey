@@ -9,7 +9,7 @@
     </details>
     <details>
       <summary>历史变长，哪些状态会跟着增长？</summary>
-      <p>在<a href="/learn/inference/qwen-family">Qwen</a>和<a href="/learn/inference/minimax-family">MiniMax</a>里切换线性层与全注意力层，再去<a href="/learn/inference/kv-cache-basics">显存账本</a>区分缓存容量和一次查询的读取量。</p>
+      <p>在<a href="/learn/inference/qwen35-397b-a17b">Qwen3.5</a>和<a href="/learn/inference/minimax-family">MiniMax</a>里切换线性层与全注意力层，再去<a href="/learn/inference/kv-cache-basics">显存账本</a>区分缓存容量和一次查询的读取量。</p>
     </details>
     <details>
       <summary>模型在查记忆，还是在选专家？</summary>
@@ -66,13 +66,13 @@
     <rect x="10" y="260" width="800" height="60" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
     <rect x="10" y="260" width="4" height="60" rx="2" fill="var(--hue-green)"/>
     <text x="26" y="286" class="fam-vendor" fill="var(--hue-green)">03 阿里 Qwen</text>
-    <text x="26" y="304" class="fam-sub">极低激活 · 线性稀疏混合先行</text>
+    <text x="26" y="304" class="fam-sub">混合注意力 · 四路残差</text>
 
-    <text x="192" y="294" class="fam-model">Qwen3.8-Next</text>
+    <text x="192" y="294" class="fam-model" style="font-size:10px">Qwen3.8-Flash-Next</text>
     <rect x="304" y="280" width="84" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
     <rect x="388" y="280" width="34" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
     <rect x="304" y="280" width="13" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="432" y="293" class="fam-mono">125B+51B / 仅 6B 激活 · GDN+QSA · 4 路 GR · 256K</text>
+    <text x="432" y="293" class="fam-mono">125B + 51B 表 · 激活 6B · MTP 4B 另计</text>
 
     <!-- 4. 腾讯混元 -->
     <rect x="10" y="330" width="800" height="86" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
@@ -440,7 +440,7 @@
     <small data-q-compare></small>
   </div>
 </div>
-<small>蓝色为当前输入，绿色为保留状态。两层处理同一位置，使用各自的投影。只计单层逻辑元素，未计并行、检查点与对齐。下方整网图同步切层。</small>
+<small>蓝色为当前输入，绿色为保留状态。两层处理同一位置，使用各自的投影。只计单层逻辑元素，未计并行、检查点与对齐。上方计算图同步切层。</small>
 </section>
 {% endif %}{% if model in ['v4pro','v4flash'] %}
 <style>
