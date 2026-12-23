@@ -30,12 +30,12 @@ eval-perf-svg
 
 | 类别 | 核心指标 | 精确定义与工程解读 |
 |---|---|---|
-| **单请求延迟** | **TTFT**（Time To First Token） | 从发起请求到收到第 1 个输出 token 的耗时；包含网络排队 + Tokenize + Prefill，决定“首字响应快不快” |
+| **单请求延迟** | **TTFT**（Time To First Token） | 从请求发出到首个输出事件的耗时，可包含网络、服务端排队和首轮计算。 |
 | **单请求延迟** | **TPOT**（Time Per Output Token） | 从首个到末个 token 的时间除以 `输出数 − 1`。输出不足两个时无定义。 |
-| **单请求延迟** | **ITL**（Inter-Token Latency） | 相邻两个输出 token 之间的**逐次真实间隔**；均值与 TPOT 接近，但 **P99 ITL** 能立刻暴露 Chunked 抢占或 GC 卡顿！ |
+| **单请求延迟** | **ITL**（Inter-Token Latency） | 同一请求内相邻输出的间隔。流式实测要看客户端如何划分事件，P99 描述尾部，无法单独定位原因。 |
 | **单请求延迟** | **E2E Latency** | 端到端总耗时（非流式 API、批量离线推理与 Agent 工具同步等待核心关注项） |
 | **系统效率** | **Output / Total Throughput** | 单位时间内集群合计产出的**输出 tok/s**（常更关注）或**输入+输出总 tok/s**，归一化到单卡记为 **`tok/s/GPU`** |
-| **系统效率** | **Goodput（有效吞吐）** | **同时满足 `TTFT ≤ T₁` 且 `TPOT ≤ T₂` 双 SLA 达标条件的有效请求率或有效吞吐**——2026 线上容量规划的绝对核心指标！ |
+| **系统效率** | **Goodput（有效吞吐）** | 本例按同时满足 TTFT 和 TPOT 两个 SLO 的成功请求数除以整场时间计算。 |
 | **硬件利用率** | **MFU / MBU** | 实测有效算力 / 硬件峰值算力（Prefill 核心看 **MFU**）；实测有效显存读写带宽 / HBM 理论带宽（Decode 核心看 **MBU**） |
 
 ## 2. 脱离延迟谈吞吐就是耍流氓：帕累托前沿（Pareto Frontier）
@@ -57,7 +57,24 @@ eval-perf-svg
 
 若请求只输出一个 token，仍能报告 TTFT，但没有第二个时间戳可算 TPOT。
 
-若首字慢、后续却很稳，先把[请求时间线拆到调度器和 Worker](/learn/inference/framework-lifecycle#execution-case)，再判断该优化排队、计算还是传输。
+### 同样的 P99 ITL，卡在同一步吗？ {#itl-evidence}
+
+以 vLLM bench serve 的 OpenAI Completions 流式客户端为例。服务端即使用 vLLM-Ascend，客户端看到的也是到达时间。下面是两次独立的教学请求，均从 0 ms 起算，假设每个有效事件恰好一个 token。
+
+| 请求 | 到达时间（ms） | 相邻间隔（ms） |
+|---|---|---|
+| A | 100、110、220、230、240 | 10、**110**、10、10 |
+| B | 100、110、120、130、240 | 10、10、10、**110** |
+
+两次都是 TTFT 100 ms、TPOT `(240−100)/4 = 35 ms`。各自的四个间隔排序后相同，按 NumPy 默认线性插值，P99 落在零基下标 2.97，得到 `10 + 0.97 × (110−10) = 107 ms`。四个样本只演示算法，不能估计线上长尾。
+
+**先找长间隔，再对齐证据。** 按请求 ID 和输出顺序对齐[调度器与 Worker](/learn/inference/framework-lifecycle#execution-case)、服务端发送和客户端接收时间线。若 A 的发送也停了 110 ms，再查调度等待、KV 传输和设备执行是否阻塞下一次输出。若 B 发送均匀而接收突停，先查代理缓冲、网络和客户端事件循环。跨机器比较绝对时间前先校时。
+
+<details><summary>整场如何统计？核对 vLLM f990bbe3 的采样和聚合</summary>
+<p><b>采样</b>　<a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/benchmarks/lib/endpoint_request_func.py#L231-L290">Completions 客户端</a>按含有效 choices 的事件计时，文本可空，多个 token 也可能合并到达。仅带 usage 的事件不计。<a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/benchmarks/serve.py#L1007-L1016">客户端并发等待</a>另记，不计入这里的 TTFT。</p>
+<p><b>聚合</b>　<a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/benchmarks/serve.py#L621-L654">成功请求</a>的 ITL 拼成一个样本池，间隔多的请求占比更大。A、B 若同场，八个间隔里有两个 110，合并 P99 就是 110 ms。TPOT 每条成功请求最多贡献一个值，输出不足两枚时不进 TPOT 分布，Goodput 判断时按 0 处理。</p>
+<p><b>时窗</b>　<a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/benchmarks/serve.py#L1046-L1116">从生成请求流前到任务收齐</a>计整场时间，含发压间隙。<a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/benchmarks/serve.py#L759-L781">输出吞吐与达标请求率</a>用同一时窗。失败请求不贡献输出量或延迟样本，仍要报告失败和超时数，避免把幸存请求的低 P99 当作全量达标。</p>
+</details>
 
 ## 3. 科学压测方法与必避的五大“假跑分”陷阱
 
