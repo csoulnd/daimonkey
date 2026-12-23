@@ -38,6 +38,8 @@ parts:
       - group: 智谱 GLM
         chapters:
           - glm-5-and-53
+          - glm-5
+          - glm-53
           - glm-53-flash
           - glm-54
       - group: DeepSeek

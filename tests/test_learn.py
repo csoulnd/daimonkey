@@ -23,7 +23,7 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 54)
+        self.assertEqual(inference["total"], 56)
         self.assertEqual(inference["parts"][-1]["chapters"][2]["slug"], "ascend-graph")
         self.assertEqual(inference["parts"][-1]["chapters"][1]["slug"], "ascend-token")
         self.assertEqual(len(inference["parts"]), 9)
@@ -125,7 +125,9 @@ class LearnContentTest(unittest.TestCase):
             ("moe", 2, ['data-arch2-diagram="moe_route"', 'data-arch2-diagram="moe_engram"']),
             ("long-context-structure", 2, ['data-arch2-diagram="lc_sparse"', 'data-arch2-diagram="lc_cost"']),
             ("model-families-intro", 1, ['data-fam-arch="vendors"']),
-            ("glm-5-and-53", 2, ['data-fam-model="glm5"', 'data-fam-model="glm53"']),
+            ("glm-5-and-53", 0, ['id="glm-lab"', '/glm-5#glm-lab', '/glm-53#glm-lab']),
+            ("glm-5", 2, ['id="glm-overview"', 'id="glm-detail"', 'data-fam-model="glm5"', 'data-budget-probe']),
+            ("glm-53", 2, ['id="glm-overview"', 'id="glm-detail"', 'data-fam-model="glm53"', 'data-value="0"']),
             ("glm-53-flash", 1, ['data-fam-model="glm53f"']),
             ("glm-54", 1, ['data-fam-model="glm54"']),
             ("deepseek-v4", 2, ['data-fam-model="v4pro"', 'data-fam-model="v4flash"']),
