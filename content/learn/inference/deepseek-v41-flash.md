@@ -7,6 +7,9 @@ one_liner: "精读 V4.1-Flash：CED 非对称双塔、CSA2、FP4 KV 与 Engram�
 prereq: [deepseek-v4]
 related: []
 sources:
+  - https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/README.md
+  - https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/config.json
+  - https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py
   - https://github.com/CalvinXKY/InfraTech/tree/main/models/deepseek_v4
   - https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash
 version: "v0.3"
@@ -62,5 +65,6 @@ fam-ds-v41-budget
 
 数据核对日期：2026-12-08（整理自 DeepSeek-V4.1-Flash `config.json`、公开架构披露及 CalvinXKY/InfraTech 模型档案）。
 
+- DeepSeek-V4.1-Flash 官方资料 · [模型卡](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/README.md#L45-L51) · [层号与张量配置](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/config.json) · [索引与 KV 复用实现](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L614-L767)
 - [CalvinXKY/InfraTech：DeepSeek-V4 架构档案](https://github.com/CalvinXKY/InfraTech/tree/main/models/deepseek_v4)
 - [Hugging Face：DeepSeek-V4-Flash 模型卡](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash)

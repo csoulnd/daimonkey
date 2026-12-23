@@ -1,11 +1,11 @@
 {% if kind == 'overview_vendors' %}
 <figure class="learn-math learn-arch-svg" data-fam-arch="vendors" aria-label="2026 五大模型厂商代表型号参数构成与架构全景对照图">
-  <figcaption>五大厂商代表型号参数构成与架构全景（按厂商分组：主干 HBM / 外置记忆 / 激活参数）</figcaption>
+  <figcaption>五个家族的代表型号 · 参数构成与注意力机制</figcaption>
   <nav class="mechanism-routes" aria-label="按机制选择阅读路径">
     <strong>从一个问题开始</strong>
     <details open>
       <summary>长上下文里，哪些位置值得读？</summary>
-      <p>先看<a href="/learn/inference/attention-variants">注意力变体</a>，再对照<a href="/learn/inference/glm-5-and-53">GLM 的跨层索引</a>与<a href="/learn/inference/hunyuan-hy4-preview">混元的 L1–L5</a>。两层读同一组位置，为什么输出会变？</p>
+      <p>先看<a href="/learn/inference/attention-variants">注意力变体</a>，再对照<a href="/learn/inference/glm-5-and-53">GLM 的跨层索引</a>与<a href="/learn/inference/hunyuan-hy4-preview">混元的 L1 与 L4</a>。两层读同一组位置，为什么输出会变？</p>
     </details>
     <details>
       <summary>历史变长，哪些状态会跟着增长？</summary>
@@ -17,6 +17,15 @@
     </details>
   </nav>
 
+  <style>
+  [data-fam-arch="vendors"] .family-scroll{overflow-x:auto;max-width:100%;overscroll-behavior-inline:contain}
+  [data-fam-arch="vendors"] .family-scroll svg{display:block;min-width:820px;width:100%;max-width:none}
+  [data-fam-arch="vendors"] .family-scroll:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  [data-fam-arch="vendors"] .slide-hint{display:none}
+  @media (max-width:900px){[data-fam-arch="vendors"] .slide-hint{display:block;font-size:13px;color:var(--dim);text-align:left}}
+  </style>
+  <small class="slide-hint">左右滑动查看参数和结构标签 →</small>
+  <div class="family-scroll" tabindex="0" role="region" aria-label="代表型号参数图，可左右滚动">
   <svg viewBox="0 0 820 538" role="img" aria-label="按智谱 GLM、DeepSeek、阿里 Qwen、腾讯混元、MiniMax 五大厂商分组的参数条形与架构标签图">
     <!-- 1. 智谱 GLM -->
     <rect x="10" y="12" width="800" height="114" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
@@ -26,40 +35,40 @@
     <text x="26" y="88" class="fam-mono-dim">1M 上下文 · 原生多模态</text>
 
     <text x="192" y="39" class="fam-model">GLM-5.4</text>
-    <rect x="304" y="25" width="205" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="25" width="164"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
     <text x="519" y="38" class="fam-mono">约 750B · 28L×2 Loop · 门控+混合KV</text>
 
     <text x="192" y="73" class="fam-model">GLM-5.3</text>
-    <rect x="304" y="59" width="205" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="59" width="34" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="59" width="164"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="59" width="38"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="519" y="72" class="fam-mono">744B / 40B 激活 · DSA+IndexShare</text>
 
     <text x="192" y="107" class="fam-model">GLM-5.3-Flash</text>
-    <rect x="304" y="93" width="132" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="93" width="22" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="93" width="107"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="93" width="25"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="446" y="106" class="fam-mono">320B / 18B 激活 · Linear+Sparse · IndexPool · mHC</text>
 
     <!-- 2. DeepSeek -->
     <rect x="10" y="136" width="800" height="114" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
     <rect x="10" y="136" width="4" height="114" rx="2" fill="var(--hue-orange)"/>
     <text x="26" y="176" class="fam-vendor" fill="var(--hue-orange)">02 DeepSeek</text>
-    <text x="26" y="195" class="fam-sub">极致系统协同 · 非对称与 FP4 KV</text>
-    <text x="26" y="212" class="fam-mono-dim">1M 上下文 · 196B Engram</text>
+    <text x="26" y="195" class="fam-sub">V4.1 · 非对称与 FP4 KV</text>
+    <text x="26" y="212" class="fam-mono-dim">V4.1 · 196B Engram</text>
 
     <text x="192" y="163" class="fam-model">V4-Pro</text>
-    <rect x="304" y="149" width="260" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="149" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="149" width="240"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="149" width="42"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="574" y="162" class="fam-mono">1.6T / 49B · CSA+HCA · mHC</text>
 
     <text x="192" y="197" class="fam-model">V4-Flash</text>
-    <rect x="304" y="183" width="124" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="183" width="18" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="183" width="101"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="183" width="22"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="438" y="196" class="fam-mono">284B / 13B · CSA+HCA · mHC</text>
 
     <text x="192" y="231" class="fam-model">V4.1-Flash</text>
-    <rect x="304" y="217" width="174" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="478" y="217" width="58" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <rect x="304" y="217" width="20" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="217" width="141"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="445" y="217" width="84"" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="217" width="24"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="546" y="230" class="fam-mono">552B+196B / 8B·16B · CED · FP4 KV</text>
 
     <!-- 3. 阿里 Qwen -->
@@ -69,9 +78,9 @@
     <text x="26" y="304" class="fam-sub">混合注意力 · 四路残差</text>
 
     <text x="192" y="294" class="fam-model" style="font-size:10px">Qwen3.8-Flash-Next</text>
-    <rect x="304" y="280" width="84" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="388" y="280" width="34" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <rect x="304" y="280" width="13" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="280" width="67"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="371" y="280" width="43"" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="280" width="15"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="432" y="293" class="fam-mono">125B + 51B 表 · 激活 6B · MTP 4B 另计</text>
 
     <!-- 4. 腾讯混元 -->
@@ -82,15 +91,15 @@
     <text x="26" y="398" class="fam-mono-dim">1M 上下文 · 4 路 iHC</text>
 
     <text x="192" y="357" class="fam-model">HY4-Preview</text>
-    <rect x="304" y="343" width="208" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="343" width="38" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="343" width="166"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="343" width="42"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="522" y="356" class="fam-mono">770B / 49B · Gated DSA · MTP</text>
 
     <text x="192" y="393" class="fam-model">HY4-Flash</text>
-    <rect x="304" y="379" width="92" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="396" y="379" width="40" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <rect x="304" y="379" width="17" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="446" y="392" class="fam-mono">≈220B / 12B · 含 Engram · DFly2</text>
+    <rect x="304" y="379" width="75"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="379" y="379" width="48"" height="18" rx="3" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
+    <rect x="304" y="379" width="20"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <text x="446" y="392" class="fam-mono">155.5B + 63.5B 表 · 文本激活 11.3B</text>
 
     <!-- 5. MiniMax -->
     <rect x="10" y="426" width="800" height="84" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
@@ -100,24 +109,24 @@
     <text x="26" y="493" class="fam-mono-dim">Agent 编码 · 原生多模态</text>
 
     <text x="192" y="453" class="fam-model">M2.5</text>
-    <rect x="304" y="439" width="112" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="439" width="15" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="439" width="91"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="439" width="19"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="426" y="452" class="fam-mono">≈229B / ≈10B · Full GQA · 192K</text>
 
     <text x="192" y="488" class="fam-model">M3</text>
-    <rect x="304" y="474" width="154" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
-    <rect x="304" y="474" width="24" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
+    <rect x="304" y="474" width="124"" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
+    <rect x="304" y="474" width="29"" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
     <text x="468" y="487" class="fam-mono">≈428B / ≈23B · 57 MSA · 1M</text>
 
     <!-- 图例 -->
     <rect x="20" y="522" width="12" height="10" rx="2" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="38" y="531" class="fam-legend">单 Token 激活参数（决定算力与 Decode 读权重）</text>
+    <text x="38" y="531" class="fam-legend">单 Token 激活参数（V4.1 取 Decode）</text>
     <rect x="330" y="522" width="12" height="10" rx="2" fill="var(--hue-blue)" fill-opacity="0.22" stroke="var(--hue-blue)"/>
-    <text x="348" y="531" class="fam-legend">主干总参（驻留 HBM）</text>
+    <text x="348" y="531" class="fam-legend">主干或模型参数</text>
     <rect x="512" y="522" width="12" height="10" rx="2" fill="var(--hue-green)" fill-opacity="0.28" stroke="var(--hue-green)" stroke-dasharray="3,2"/>
-    <text x="530" y="531" class="fam-legend">外置 N-gram/Engram（可卸载 DRAM）</text>
-  </svg>
-  <div class="learn-math-caption">注：参数口径整理自 2026 公开技术报告、模型卡与配置预览；各柱宽采用平方根比例尺，以便在同一视野内兼顾 6B 极低激活与 1.6T 超大旗舰。</div>
+    <text x="530" y="531" class="fam-legend">单列的 N-gram / Engram 表</text>
+  </svg></div>
+  <div class="learn-math-caption">每段条宽按参数量（B）的平方根独立缩放，蓝、绿长度不可直接相加。橙色表示每个 token 激活的参数量，实际读权重的字节数还取决于精度、并发与权重复用。</div>
 </figure>
 {% elif kind == 'model' and fam == 'glm' and model in ['glm5','glm53'] %}
 {% include '_learn_glm_focus.html' %}

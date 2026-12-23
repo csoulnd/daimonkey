@@ -36,14 +36,14 @@ fam-overview-vendors
 ### 腾讯混元（HY4）：LatentMoE、分层 Engram 与原生草稿一体化
 
 - **[混元 HY4-Preview](/learn/inference/hunyuan-hy4-preview)**（770B / 49B · 78 层）：**Gated DSA + IndexCache**、4 流残差、256 选 8 + 1 共享专家与原生 **MTP**；
-- **[混元 HY4-Flash](/learn/inference/hunyuan-hy4-flash)**（[约 220B 含 Engram / 12B 激活](https://huggingface.co/tencent/Hy4-flash/blob/1e3e4005da28b6ef7f53c1298b09c8e00bfc659e/README.md) · 42 层）。主干约 155.5B（不含 Engram、视觉编码器和 DFly2），Engram 约 63.5B。前两层稀疏，随后每三层滑窗配一层稀疏。另有低维潜空间 **LatentMoE（512 选 16 + 1 共享）**、4 路 **iHC**、L1/11/21/31 分层 Engram 异步预取与复用主干 KV 的 5 层 **DFly2** 草稿器。
+- **[混元 HY4-Flash](/learn/inference/hunyuan-hy4-flash)**（[约 220B 含 Engram / 约 12B 激活](https://huggingface.co/tencent/Hy4-flash/blob/1e3e4005da28b6ef7f53c1298b09c8e00bfc659e/README.md) · 42 层）。主干约 155.5B（不含 Engram、视觉编码器和 DFly2），Engram 约 63.5B。[模型卡分项](https://huggingface.co/tencent/Hy4-flash/blob/1e3e4005da28b6ef7f53c1298b09c8e00bfc659e/README_CN.md#L70-L74)列出文本激活 11.3B、视觉 0.43B。前两层稀疏，随后每三层滑窗配一层稀疏。另有低维潜空间 **LatentMoE（512 选 16 + 1 共享）**、4 路 **iHC**、L1/11/21/31 分层 Engram 异步预取与复用主干 KV 的 5 层 **DFly2** 草稿器。
 
 ## 2. 其他主流家族对照（Qwen / MiniMax）
 
 - [Qwen3.5-397B-A17B](/learn/inference/qwen35-397b-a17b) 在每三层 GDN 后接一层全注意力。[Qwen3.8-Flash-Next](/learn/inference/qwen38-flash-next) 把这一层换成按微块选位置的 QSA。[对照两种历史读法](/learn/inference/qwen-family)。
 - [MiniMax 家族对照](/learn/inference/minimax-family) · [M1-80k](/learn/inference/minimax-m1) 在不同层保存递推矩阵和逐位 KV。[M2.5](/learn/inference/minimax-m25) 让六个查询头共享一组 KV。[M3](/learn/inference/minimax-m3) 从 L3 开始选块，[M3.1-Flash](/learn/inference/minimax-m31-flash) 从 L0 就选块。
 
-## 3. 核心规格一页速查表
+## 3. 部分代表型号规格 {#3-核心规格一页速查表}
 
 | 型号 | 厂商 | 总参 / 外置记忆 | 单 Token 激活 | 上下文 | 核心架构标签 |
 |---|---|---|---|---|---|
@@ -51,7 +51,7 @@ fam-overview-vendors
 | **[GLM-5.3-Flash](/learn/inference/glm-53-flash)** | 智谱 | 320B | 18B | 1M | **Linear+Sparse** · IndexPool · mHC |
 | **[DeepSeek-V4.1-Flash](/learn/inference/deepseek-v41-flash)** | DeepSeek | 552B + 196B Engram | **8B(P) / 16B(D)** | 1M | **CED 双塔** · 投影共享 FP4 KV · CSA2 · DSpark |
 | **[DeepSeek-V4-Pro / Flash](/learn/inference/deepseek-v4)** | DeepSeek | 1.6T / 284B | 49B / 13B | 1M | 前两层 HCA / 仅滑窗，L2 起 **CSA 与 HCA** 交替 · mHC |
-| **[混元 HY4-Flash](/learn/inference/hunyuan-hy4-flash)** | 腾讯 | 约 220B（含 Engram） | ~12B | 1M | **1:3 MLA+SWA** · **LatentMoE** · 4 路 iHC · DFly2 |
+| **[混元 HY4-Flash](/learn/inference/hunyuan-hy4-flash)** | 腾讯 | 约 220B（含 Engram） | 约 12B | 1M | **12 层稀疏 + 30 层滑窗** · **LatentMoE** · 4 路 iHC · DFly2 |
 | **[混元 HY4-Preview](/learn/inference/hunyuan-hy4-preview)** | 腾讯 | 770B | 49B | 1M | **Gated DSA + IndexCache** · 4 流残差 · MTP |
 | **[Qwen3.5-397B-A17B](/learn/inference/qwen35-397b-a17b)** | 阿里 | 397B | 17B | 262,144 | GDN + Full GQA · 60 层 |
 | **[Qwen3.8-Flash-Next](/learn/inference/qwen38-flash-next)** | 阿里 | 主干 125B，另有 51B N-gram 与 4B MTP | 约 6B | 262,144 | GDN + QSA · 四路 GR · 48 层 |
