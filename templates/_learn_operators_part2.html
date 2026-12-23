@@ -174,9 +174,9 @@
   </svg>
 </figure>
 {% elif kind == 'comm_sample_svg' %}
-<figure class="learn-math learn-arch-svg" data-op-diagram="comm_sample" aria-label="集合通信通算融合原语与大词表免排序采样及零同步投机验证架构图">
-  <figcaption>链路两端的关键算子：低延迟通信 / 昇腾 MC2 通算融合，以及免排序大词表采样与零同步投机验证</figcaption>
-  <svg viewBox="0 0 820 450" role="img" aria-label="上半区对比 CUDA custom_all_reduce 加图融合与昇腾 MC2 MatMul+AllReduce 核内流水，下半区展示 FlashInfer sorting-free 与 npu_top_k_top_p 采样及零同步 RejectionSampler">
+<figure class="learn-math learn-arch-svg" data-op-diagram="comm_sample" aria-label="集合通信通算融合原语与大词表采样及投机验证架构图">
+  <figcaption>链路两端的关键算子：低延迟通信 / 昇腾 MC2 通算融合，以及大词表过滤、抽样和投机验证</figcaption>
+  <svg viewBox="0 0 820 450" role="img" aria-label="上半区对比 CUDA custom_all_reduce 加图融合与昇腾 MC2 MatMul+AllReduce 核内流水，下半区展示 候选过滤与设备抽样 采样及设备端 RejectionSampler">
     <!-- 上半区：集合通信与通算融合 (y: 12..226) -->
     <rect x="12" y="12" width="388" height="214" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
     <rect x="12" y="12" width="388" height="28" rx="10" fill="var(--hue-cyan)" fill-opacity="0.16"/>
@@ -208,35 +208,35 @@
     <text x="442" y="153" class="fam-box-t">npu_all_gather_base_mm（AllGather + MatMul 融合）</text>
     <text x="442" y="170" class="fam-box-s">边收分片激活边喂 Cube 算矩阵乘，双向隐藏通信时间</text>
 
-    <text x="430" y="196" class="fam-box-s">开关示例：VLLM_ASCEND_ENABLE_MATMUL_ALLREDUCE=1</text>
+    <text x="430" y="196" class="fam-box-s">按后端、并行组与形状检查融合路径</text>
     <text x="430" y="213" class="fam-mono-dim">天然绕开纯串行 HCCL 同步墙，大幅抬升多卡 TP 扩展率</text>
 
-    <!-- 下半区：大词表采样 + 零同步投机验证 (y: 242..424) -->
+    <!-- 下半区：大词表采样 + 设备端投机验证 (y: 242..424) -->
     <rect x="12" y="242" width="388" height="182" rx="10" fill="var(--bg)" stroke="var(--hue-orange)"/>
     <rect x="12" y="242" width="388" height="28" rx="10" fill="var(--hue-orange)" fill-opacity="0.16"/>
-    <text x="26" y="261" class="fam-vendor" fill="var(--hue-orange)">③ 大词表免排序采样（150K–256K Vocab）</text>
+    <text x="26" y="261" class="fam-vendor" fill="var(--hue-orange)">③ 大词表采样 · 过滤与抽取 ID</text>
 
     <rect x="26" y="282" width="360" height="50" rx="6" fill="var(--panel)" stroke="var(--hue-red)" stroke-opacity="0.65"/>
-    <text x="38" y="301" class="fam-box-t" fill="var(--hue-red)">朴素瓶颈：对 200K Logits 做全量 argsort</text>
-    <text x="38" y="319" class="fam-box-s">O(V log V) 排序极慢，在轻激活模型中直接拖高 TPOT！</text>
+    <text x="38" y="301" class="fam-box-t" fill="var(--hue-red)">GLM-5 · 一行 154880 个 logits</text>
+    <text x="38" y="319" class="fam-box-s">若为 FP32，逻辑数据量为 605 KiB</text>
 
     <rect x="26" y="342" width="360" height="68" rx="6" fill="var(--hue-orange)" fill-opacity="0.12" stroke="var(--hue-orange)"/>
-    <text x="38" y="362" class="fam-mono" fill="var(--hue-green)">vLLM: FlashInfer sorting-free Top-K/Top-P</text>
-    <text x="38" y="378" class="fam-box-s">基于概率阈值迭代二分过滤 + Gumbel-Max，彻底免全量排序</text>
-    <text x="38" y="396" class="fam-mono" fill="var(--hue-violet)">vllm-ascend: npu_top_k_top_p（单核设备端融合）</text>
+    <text x="38" y="362" class="fam-mono" fill="var(--hue-green)">VA · Top-K / Top-P → 过滤后的 logits</text>
+    <text x="38" y="378" class="fam-box-s">硬件与掩码决定走 NPU 算子还是参考路径</text>
+    <text x="38" y="396" class="fam-mono" fill="var(--hue-violet)">categorical_sample → 选出 token ID</text>
 
     <rect x="416" y="242" width="392" height="182" rx="10" fill="var(--bg)" stroke="var(--hue-green)" stroke-opacity="0.75"/>
     <rect x="416" y="242" width="392" height="28" rx="10" fill="var(--hue-green)" fill-opacity="0.14"/>
-    <text x="430" y="261" class="fam-vendor" fill="var(--hue-green)">④ 零同步投机解码验证核（RejectionSampler）</text>
+    <text x="430" y="261" class="fam-vendor" fill="var(--hue-green)">④ 设备端投机解码验证核（RejectionSampler）</text>
 
     <rect x="430" y="282" width="364" height="68" rx="6" fill="var(--panel)" stroke="var(--hue-green)"/>
-    <text x="442" y="301" class="fam-box-t">全流程留在设备端（Triton / Ascend 核）</text>
+    <text x="442" y="301" class="fam-box-t">随机验证 · 设备侧判定</text>
     <text x="442" y="319" class="fam-box-s">输入主模型目标 logits 与草稿概率 ➔ 核内完成接受判定、</text>
     <text x="442" y="335" class="fam-box-s">残差补采（Recovered）与全中奖励词（Bonus Token）！</text>
 
     <rect x="430" y="360" width="364" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
     <text x="442" y="380" class="fam-mono" fill="var(--hue-green)">配合 MRV2：验证结果直接留在 GPU/NPU 供下一步读取</text>
-    <text x="442" y="397" class="fam-box-s">0 次 CPU-GPU 阻塞同步，完整兼容 Piecewise CUDA / ACL Graph</text>
+    <text x="442" y="397" class="fam-box-s">向主机返回结果仍需等待数据就绪</text>
 
     <text x="14" y="441" class="fam-legend">全卷收束：六大核心算子族共同构成了现代 LLM 推理单次 Forward 的全部热点——下一卷《评测》教你如何科学验证每一项优化。</text>
   </svg>

@@ -3,7 +3,7 @@ title: "通信融合原语与采样 / 投机验证算子"
 type: guide
 domain: inference
 status: active
-one_liner: "拆解定制 AllReduce、昇腾 MC2 通算融合、免排序大词表采样与零同步投机验证核。"
+one_liner: "拆解定制 AllReduce、昇腾 MC2 通算融合、大词表过滤、设备抽样与结果回传。"
 prereq: [moe-execution-and-grouped-gemm]
 related: []
 sources:
@@ -16,10 +16,10 @@ version: "v0.1"
 
 # 通信融合原语与采样 / 投机验证算子
 
-到了第七卷最后一篇，我们已经看清了逐元素、量化 GEMM、标准 Paged/FIA、MLA/稀疏/GDN 以及 MoE 全链路五大算子族。但在真实多卡生产部署中，还有位于**层间同步**与**生成末尾**的两类算子常常在 Profiler 里异军突起，悄悄吃掉 10%–25% 的端到端时间：
+到了第七卷最后一篇，我们已经看清了逐元素、量化 GEMM、标准 Paged/FIA、MLA/稀疏/GDN 以及 MoE 全链路五大算子族。但在真实多卡生产部署中，还有位于**层间同步**与**生成末尾**的两类算子值得在 Profiler 中分开计时：
 
-1. **多卡 TP 通信与通算融合原语**：每层两次同步 AllReduce，小包卡延迟、大包卡串行；
-2. **大词表采样与投机验证核**：词表膨胀到 150K–256K 后，朴素排序采样和 CPU 同步判定会直接拖慢轻激活模型的 TPOT！
+1. **多卡 TP 通信与通算融合原语**：以每层两次 AllReduce 为例，小包卡延迟、大包卡串行；
+2. **大词表采样与投机验证核**：词表过滤、抽取 ID 和把结果送回主机，分别花了多少时间？
 
 先看这两端关键算子的双栈对比全景图：
 
@@ -52,45 +52,44 @@ op-comm-sample-svg
 
 ### 1.2 昇腾 / `vllm-ascend`：MC2 核内通算融合大算子
 
-昇腾在多卡 TP 优化上走出了一条极具杀伤力的**核内切块流水（MC2，MatMul-Communication Fusion）**路线：
+以 MC2 为例，`npu_mm_all_reduce_base` 允许矩阵乘与归约分块流水。若通信能在后续矩阵块计算时推进，关键路径上暴露的通信时间就会缩短。需要前置收集输入时，还可考察 `npu_all_gather_base_mm`。能否命中融合路径、尾部还有多少等待，要结合切分方式、形状和实际执行记录判断。
 
-- **`npu_mm_all_reduce_base`（MatMul + AllReduce 融合，`VLLM_ASCEND_ENABLE_MATMUL_ALLREDUCE=1`）**：
-  - 传统做法是等整张 `O-proj` 或 `FFN down-proj` 矩阵乘全部算完写回 GM，再发起一次全量 HCCL AllReduce——计算与通信完全串行；
-  - MC2 大算子把矩阵输出切分成若干块 Tile：**Cube 单元刚算完第 0 块，片上通信引擎立刻把它发上 HCCS 互联做 AllReduce，与此同时 Cube 毫不间断继续算第 1 块！** 整个通信过程被深度折叠进矩阵计算耗时之中；
-- **`npu_all_gather_base_mm`（AllGather + MatMul 融合）**：
-  - 反向对称：面对需要前置 `AllGather` 收集激活再做矩阵乘的场景，边收激活分片边喂进 Cube 计算，双向消除通信空窗。
+## 2. 缩小了候选集，为什么还没有 token ID？ {#2-大词表免排序采样算子150k256k-vocab}
 
-## 2. 大词表免排序采样算子（150K–256K Vocab）
+[GLM-5](https://huggingface.co/zai-org/GLM-5/blob/main/config.json) 的 vocab_size 为 154880，[Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B/blob/main/config.json) 为 151936。以 GLM-5 的一行完整 logits 为例，假设 FP32，原始数据占 154880 × 4 = 619520 B，即 605 KiB。这里按模型配置计算，未计分片、填充或中间副本。
 
-2026 年主流模型的词表尺寸普遍来到 **128K–256K**。当 LM Head 吐出 `[B, V]` 的 logits 后，如何极快地完成 Temperature 缩放、Penalties 惩罚与 Top-K / Top-P 过滤抽样？
+### 2.1 选出候选与抽取一个 ID {#21-为什么朴素-argsort-在生产中不可接受}
 
-### 2.1 为什么朴素 `argsort` 在生产中不可接受？
+假设四个词的概率依次为 [0.5, 0.3, 0.15, 0.05]。只开 Top-P，阈值 0.75，前两个词的累计概率达到 0.8。保留后重新归一化，抽中它们的概率分别为 0.625 和 0.375。**过滤决定谁能入选，抽样决定这次选谁。** 全排序能实现这种筛选，实际是否排序取决于后端。
 
-朴素实现把整行 20 万个概率从大到小做一次全量 `O(V log V)` 排序，再算前缀和截断 Top-P。在 `6B–12B` 激活的 Flash 模型里，整层 Transformer 计算才几十微秒，一次大词表全量排序竟然能霸占近毫秒级的宝贵时间！
+### 2.2 看一次 Ascend V2 的普通采样 {#22-双栈高速采样方案}
 
-### 2.2 双栈高速采样方案
+<div id="va-filter"><strong>logits → 惩罚与温度处理 → 候选过滤 → 抽取 ID → 按有效数返回</strong></div> {#va-filter}
 
-- **`vllm`（`vllm/v1/sample/`）**：
-  - `sampler.py` 对 `temperature == 0` 走极简 **Greedy `argmax` 快路径**；
-  - `topk_topp_sampler.py` 接入 **FlashInfer sorting-free Top-K / Top-P 采样核**——利用基于概率阈值的迭代二分筛选（Dual-Pivot / Rejection 过滤）与 **Gumbel-Max 技巧**，**完全跳过全量排序**，直接在 `O(V)` 级别一遍扫出合法采样结果；
-- **`vllm-ascend`（`patch_sampler.py` & `sample/`）**：
-  - 依托设备端融合算子 **`npu_top_k_top_p`**（以及 MRV2 下的昇腾 Triton-native 采样与惩罚核），把温度缩放、Softmax、Top-K/Top-P 过滤与抽样一气呵成锁在设备端执行，彻底消灭碎算子派发与 Host 交互。
+固定下方版本，选普通文本生成、无投机、VA 对应覆盖已注册的路径。core 的 Sampler 先检查后端与采样参数。即便有 FlashInfer，可用性也受贪心请求、显式 seed 和处理后 logprobs 等条件限制。沿 VA 的分步路径看两个独立选择。
 
-## 3. 零同步投机解码验证核（`RejectionSampler`）
+**第一步 · 过滤。** 默认掩码为负无穷且硬件支持时，下方源码中的 NPU 分支返回过滤后的 logits。两项都关闭时原样返回。非默认掩码或缺少能力时另走参考实现。
+```python
+if k is None and p is None:
+    return logits
+return torch_npu.npu_top_k_top_p(logits, k=k, p=p)
+```
 
-第六卷《投机解码系统机制》中，我们强调了验证提交不能引入 CPU-GPU 同步等待。真正把这步落地的，正是设备端的 **`RejectionSampler`** 核（`vllm/v1/sample/rejection_sampler.py`）：
+**第二步 · 抽样。** 上游入口名为 gumbel_sample，VA 可将它映射到 categorical_sample。温度为零取贪心结果，否则按概率质量抽样。假设采样器看到 GLM-5 完整词表，每块 8192 项，向上取整为 19 块，再补到 32 块，满足本版上限 64。还需硬件支持 FUSED_CATEGORICAL_SAMPLING 才走融合分支，否则分步执行。单核抽样不包含前面所有 logits 处理和过滤。
 
-- 传统朴素写法把草稿概率和目标概率拷回 CPU 用 Python `for` 循环逐词比对接受与否，每步都会打断 GPU 流水线、破坏 CUDA/ACL Graph；
-- 生产核（vLLM 的 **Triton `rejection_sampler`** 与 `vllm-ascend` V2 适配核）把整个验证逻辑搬到设备端并行执行：
-  1. 并行比较每个草稿位置的 `u < p(d_i) / q(d_i)`，找出每条请求**第一个被拒绝的位置**；
-  2. 在拒绝位立即从归一化残差分布 `norm(max(0, p - q))` 采出 **Recovered 修正词**，全接受时输出 **Bonus 奖励词**；
-  3. 配合 **Model Runner V2**，接受数量与新 Token IDs 全程留在设备端，下一步输入准备直接消费，真正实现**零 Host 同步阻塞 + 全程图模式兼容**！
+**主机在哪里重新参与？** 普通生成无需为抽取一个 ID 把整行 605 KiB logits 搬回 CPU。AsyncOutput 可以异步拷回 ID、有效数量和按需返回的 logprobs，读取结果前仍需等待就绪。可对照[请求篇的输出处理](/learn/inference/ascend-token#request-objects)。
+
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/worker/gpu/sample/sampler.py#L265-L355">core · Sampler 分派</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/triton_kernel_overrides.py#L125-L159">VA · 抽样覆盖</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/triton_kernel_overrides.py#L228-L236">VA · 过滤覆盖</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/worker/v2/sample/apply_top_k_top_p.py#L14-L90">过滤分支</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/sample/categorical_sample.py#L16-L33">词表分块常量</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/triton/sample/categorical_sample.py#L597-L729">抽样分支</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/worker/gpu/async_utils.py#L147-L219">结果回传与裁剪</a></li></ul></details>
+
+## 3. 投机验证能省掉哪一段等待？ {#3-零同步投机解码验证核rejectionsampler}
+
+在标准随机投机验证中，目标分布为 p，草稿分布为 q。对从 q 抽出的候选 d，接受概率是 min(1, p(d) / q(d))。按顺序保留首个拒绝位置之前的草稿，在拒绝处从归一化的正残差 max(p − q, 0) 补采。若全部接受，目标模型可再给出一个奖励 token。贪心验证另按目标选择判断。
+
+设备端验证可以避免把每个候选的分布逐次传给 CPU 判定。下一轮可在设备侧复用结果，主机调度、结果回传与图捕获条件仍需独立检查。
 
 ---
 
-到这里，第七卷《推理核心算子与硬件后端》全部 7 篇正式收官！我们对照 `vllm` 与 `vllm-ascend` 真实代码，把从 `CustomOp` 分发、逐元素融合、量化 GEMM、Paged/FIA、MLA/稀疏/GDN、MoE 全链路到通信融合与采样验证的全部核心执行层彻底打通。
-
-一切架构、系统与算子优化上线前，都必须经受最严格的科学与工程检验——最后一卷[评测：推理性能与精度评测全景](/learn/inference/eval-intro)将系统梳理当下最主流的**性能与精度评测指标、无损验证方法与权威评测数据集**！
+用[性能与精度评测](/learn/inference/eval-intro)检验优化时，固定采样参数和输入分布，分别比较设备耗时、输出等待与端到端 TPOT。
 
 ## 参考资料
 - [vLLM Distributed Device Communicators (`custom_all_reduce` / `symm_mem`)](https://github.com/vllm-project/vllm/tree/main/vllm/distributed/device_communicators)
