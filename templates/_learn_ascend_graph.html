@@ -50,3 +50,34 @@
 {% endfor %}{% endfor %}
 </div>
 </section>
+
+<section id="graph-objects" class="mechanism-routes" aria-label="图管理器类关系与运行时分派">
+<style>
+#graph-objects{display:block;line-height:1.55;font-size:.93rem;overflow-wrap:anywhere}
+#graph-objects .obj,#graph-objects .flow{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px;margin:5px 0;min-width:0}
+#graph-objects .fork{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:6px}
+#graph-objects .flow{border-top:3px solid var(--acc)}
+#graph-objects small{display:block}
+#graph-objects summary{padding:8px 0;cursor:pointer;min-height:44px}
+#graph-objects summary:focus-visible{outline:2px solid var(--acc)}
+</style>
+<b>类关系 · ◆ 持有　▷ 继承</b>
+<div class="obj">NPUModelRunner ◆ ModelAclGraphManager<small>graph_manager_wrapper 在初始化时替换构造入口。Runner 持有一个管理器。</small></div>
+<div class="fork">
+<div class="obj">ModelAclGraphManager ▷ AscendGraphManagerMixin<small>VA · 预热与 Breakable 支持</small></div>
+<div class="obj">ModelAclGraphManager ▷ ModelCudaGraphManager ▷ CudaGraphManager<small>core · 模型捕获、候选表与 dispatch</small></div>
+</div>
+<details><summary>启动时 · 录制的对象是什么？</summary>
+<div class="obj"><b>ModelWithContext ◆ 原模型</b><br>VA 的 capture 给原模型包一层，前向时设置捕获上下文，再复用上游捕获循环。这里的 wrapper 只负责上下文，不负责选档。</div>
+<div class="fork">
+<div class="flow">FULL<small>预热 → 录制前向 → 按描述符保存图。回放时输入已写到固定缓冲区。</small></div>
+<div class="flow">PIECEWISE<small>预热 → 以分段模式执行前向 → 各段分别捕获。外层仍需调用模型连接图段。</small></div>
+</div></details>
+<b>每轮调用 ↓ 以单卡混合策略为例</b>
+<div class="obj">dispatch_cg_and_sync_dp → dispatch<small>先试符合条件的解码图，再试 token 档。输出 BatchExecutionDescriptor，里面的 cg_mode 决定分支。</small></div>
+<div class="fork">
+<div class="flow"><b>FULL</b><small>6 条单步解码 → 8 槽<br>run_fullgraph(desc)<br>按描述符回放整图</small></div>
+<div class="flow"><b>PIECEWISE</b><small>1 + 1 + 4 → 8 槽<br>run_pw_graph(...)<br>图段与图外算子交替</small></div>
+<div class="flow"><b>NONE</b><small>9 超过最大档 8<br>model(**model_inputs)<br>这轮直接前向</small></div>
+</div>
+</section>
