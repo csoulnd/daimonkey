@@ -75,3 +75,7 @@
   .hc-toolbar, .hc-pick { display: none; }
   .tbl-scroll.hc-view { overflow: visible; max-height: none; }
 }
+@media(max-width:880px){
+  .dir-layout .dir-tabs{box-sizing:border-box;width:100%;align-self:stretch}
+  .hc-toolbar,.hc-fields input,.hc-fields select,.hc-toolbar button,.hc-view{scroll-margin-top:96px}
+}

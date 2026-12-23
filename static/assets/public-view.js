@@ -26,7 +26,14 @@
     const key=card.dataset.channel;
     if(!["harness","fm","nv"].includes(key))continue;
     read("/dir/"+key+"/news").then(doc=>{
-      const headline=text(".news-title",doc), day=text(".news-meta span",doc);
+      const day=text(".news-meta span",doc);
+      let headline=text(".news-title",doc);
+      if(key==="harness") {
+        const match=Array.from(doc.querySelectorAll(".news-item")).find(row=>
+          text(".news-meta span",row)===day &&
+          /智能体|\b(?:agents?|agentic|mcp|openclaw|claude code|codex)\b/i.test(text(".news-title",row)));
+        if(match) headline=text(".news-title",match);
+      }
       if(!headline||!day)throw new Error("empty");
       $("time",card).textContent=day;
       $(".pv-news strong",card).textContent=headline;

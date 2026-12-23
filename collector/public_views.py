@@ -69,6 +69,13 @@ def render(root):
         digest = (root / f'dir/{key}/digest.html').read_text()
         title = re.search(r'class="news-title"[^>]*>(.*?)</a>', news, re.S)
         date = re.search(r'news-meta[^>]*>\s*<span>([^<]+)', news)
+        if key == 'harness' and date:
+            for row in re.findall(r'<article class="news-item".*?</article>', news, re.S):
+                item = re.search(r'class="news-title"[^>]*>(.*?)</a>', row, re.S)
+                if item and f'<span>{date[1]}</span>' in row and re.search(
+                        r'智能体|\b(?:agents?|agentic|mcp|openclaw|claude code|codex)\b', plain(item[1]), re.I):
+                    title = item
+                    break
         week = re.search(r'ai-summary-foot[^>]*>(\d{4}-W\d\d)', digest)
         channels.append(dict(key=key, label=label, en=en, icon=icon, metric=metric, unit=unit,
                              total=total, top=top, stamp=stamp, date=date[1] if date else '暂无',
