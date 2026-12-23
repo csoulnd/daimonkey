@@ -15,7 +15,7 @@ version: "v0.3"
 
 # 硬件基础：推理工程中的 CPU、DRAM、SSD、HBM、GPU 与 NPU
 
-写完矩阵乘法、张量布局与量化之后，模型终究要跑在一台真实的服务器上。很多初学推理的同学容易以为“只要看 GPU/NPU 标称多少 TFLOP/s 就行了”，但真实生产环境里，冷启动卡在 **SSD**、高并发 KV 缓存溢出要借 **DRAM**、短步长调度气泡卡在 **CPU**、Decode 吐字速度卡在 **HBM 带宽**、多卡张量并行卡在 **NVLink / HCCS / RDMA**。
+推理服务慢在哪里，先看发生在哪个阶段。冷启动要搬权重，调度要准备输入，生成时还可能在等历史 KV 或另一张卡的部分结果。仅看芯片标称 TFLOP/s，无法区分这些情况。
 
 本篇从系统视角把推理服务器拆开：**全链路硬件单元协同 → 主机侧（CPU / DRAM / SSD）→ 加速卡内部（HBM / 片上 SRAM·UB / GPU & NPU 计算单元）→ 互联总线 → 用算术强度与 Roofline 判断瓶颈。**
 
@@ -37,7 +37,7 @@ hw-inference-pipeline
 | **DRAM**（主机内存） | 512 GB ~ 2 TB / 200~500 GB/s | 权重加载中转、**Pinned Memory（锁页内存）**加速 DMA 异步传输、**KV Cache 二级卸载池（DRAM Offload）**、MoE 冷专家权重暂存 | 内存不足触发 OOM 或 swap；未用锁页内存导致 H2D/D2H 拷贝拖慢并阻塞 CPU |
 | **SSD / NVMe**（外存） | 数 TB ~ 数十 TB / 5~14 GB/s（顺序读） | 持久化存放模型权重（safetensors）、**三级 KV Prefix Cache 持久化存储**（如长系统提示词、高频知识文档缓存） | 容器冷启动/弹性扩容加载 100+ GB 权重耗时数分钟；多卡并发读同一盘导致 IO 争抢 |
 
-> **工程直觉**：别把 DRAM 和 SSD 只当“装文件的盘”。在超长上下文（128K+）与多轮对话场景中，把不活跃请求的 KV Cache 从昂贵的 HBM 异步换出到 DRAM 甚至 NVMe SSD，再在下一轮复用（Prefix Cache），可以省去大量重复 Prefill 算力。
+> 若后端支持把 KV 换出到 DRAM 或 SSD，复用时还要读回。只有关键路径上的恢复代价小于省下的重算，命中才可能缩短等待。
 
 ## 3. 加速卡内部：HBM、片上缓存与 GPU / NPU 单元对照
 
@@ -63,15 +63,21 @@ hw-chip-hierarchy
 | **NPU**（如昇腾达芬奇） | **Cube 单元**（专用大块矩阵乘引擎，高算力密度） | **Vector 单元**（专用向量引擎处理 Softmax、RMSNorm、RoPE 等） | **Scalar 单元**管控制，**MTE 搬运引擎**显式在 HBM ↔ L1/UB 间流水线双缓冲搬运 |
 | **TPU**（简述对比） | **MXU（脉动阵列）**（极高矩阵乘能效） | **VPU（向量处理单元）** | 编译期高度静态规划片上 VMEM 访存与流水线 |
 
-> **与《张量基础》硬件专属格式的呼应**：正因为昇腾达芬奇 **Cube 单元**每次指令以固定 **`16 × 16`**（FP16/BF16）或 **`16 × 32`**（INT8）分块为基本吞吐粒度，CANN 软件栈才专门设计了前文提到的 **`FRACTAL_NZ`（分形 Z）** 物理格式——把权重或 KV 提前按“块间列优先（N）、块内行优先（Z）”排好，让 **MTE 搬运引擎**从 HBM 读向 L1 / L0A·L0B 缓冲区时全部是连续突发传输，无需在片上边搬边转置。同理，NVIDIA **Tensor Core** 的 `mma.sync` / `wgmma` 指令也要求按线程束（Warp）寄存器片段与无 Bank Conflict 的方式喂数，这正是 GPU 侧出现 **TMA Shared Memory Swizzle** 以及 `vLLM` 加载期 **Marlin / CUTLASS 低比特权重交错重排格式**的硬件根源。
+> 分块还会影响[张量布局](/learn/inference/tensor-layout)。例如昇腾 FRACTAL_NZ 将矩阵按块组织。具体块形状、是否需要转换及转换发生在加载还是执行时，取决于数据类型、设备与内核。
 
-## 4. 互联总线：PCIe、NVLink / HCCS 与跨机 RDMA
+## 4. 同样是两卡 TP，什么时候要拼接，什么时候要求和？ {#4-互联总线pcienvlink-hccs-与跨机-rdma}
 
-单卡装不下超大模型（如 671B MoE）或需要压低单请求延迟时，必须多卡/多机并行，此时**互联带宽**立刻变成主角：
+先看两张卡交出的数据是什么，再看下一步需要什么。
 
-- **PCIe（Host ↔ Device，单卡约 32–128 GB/s）**：连接 CPU/DRAM 与 GPU/NPU，主导模型权重冷加载与 KV Cache 卸载（HBM ↔ DRAM）；带宽远低于 HBM，切忌在推理热路径里频繁把小张量拷回 CPU（如滥用 `.item()` 或 `.cpu()`）；
-- **机内卡间高速互联（NVIDIA NVLink / 昇腾 HCCS，单卡数百 GB/s 级）**：支撑机内 **TP（张量并行）**——每一层 Attention 和 FFN 都要做 AllReduce 同步，没有高速卡间互联，通信耗时很快会超过计算耗时；
-- **跨机高速网络（InfiniBand / RoCE RDMA）**：支撑跨节点 **DP（数据并行）**、**PP（流水线并行）**、**EP（MoE 专家并行的 All-to-All 分发）**，以及 **PD 分离架构**下把 Prefill 节点算好的 KV Cache 直接高速传给 Decode 节点。
+- **PCIe** 常承载主机与设备之间的权重加载、KV 换入换出。频繁取回小张量还可能引入同步等待。
+- **NVLink / HCCS** 等机内互联承载设备间数据交换。带宽影响大消息，小消息还要看启动和同步延迟。
+- **InfiniBand / RoCE** 可承载跨机通信，例如专家分发或 P/D 节点之间的 KV 交接。具体链路取决于部署拓扑。
+
+假设两卡处理同一批输入，输出有四个特征。**列并行**时两卡分别算出 [1,2] 和 [3,4]，若下一层能直接消费分片，就地继续。若两卡都要完整结果，用 AllGather 拼成 [1,2,3,4]。
+
+**行并行**沿输入特征切分。两卡得到的 [1,2,0,1] 和 [0,0,3,3] 是同一组输出的部分和。若每卡都要完整结果，用 AllReduce 相加得到 [1,2,3,4]。若后续只要各自的一段，可用 ReduceScatter 把归约结果分开交付。
+
+在 vLLM 通用前向中，[列并行](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/layers/linear.py#L637-L641)检查 gather_output，[行并行](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/layers/linear.py#L1887-L1890)检查 reduce_results。另一个例子是 [VA 专用 MLP 路径](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/linear_op.py#L338-L375)，对二维输入先沿 token 轴聚齐各行，降维后沿同一轴做 ReduceScatter。这里分给每张卡的是不同 token。
 
 ## 5. 把硬件参数变成性能账本：算术强度与 Roofline
 
@@ -85,8 +91,7 @@ I^{*} = \frac{P_{\text{peak}}}{\text{BW}}
 
 其中 `F` 为算子总浮点计算量（FLOPs），`Q` 为 HBM 总读写字节数（Bytes），`I` 为算术强度，`P_peak` 为硬件峰值算力（TFLOP/s），`BW` 为 HBM 带宽（TB/s），`I*` 为硬件算存比拐点。
 
-- 当 `I < I*` 时，算子落在 **Memory-bound（带宽受限区）**——计算单元在干等 HBM 送数据；
-- 当 `I > I*` 时，算子落在 **Compute-bound（算力受限区）**——HBM 喂得饱，速度受矩阵计算单元上限约束。
+- I 低于拐点时，带宽给出的上界更低。高于拐点时，计算峰值给出的上界更低。实际瓶颈还要结合算子执行和通信记录判断。
 
 ### 用一个数量例看清 Prefill 与 Decode 的本质差异
 
@@ -94,8 +99,8 @@ I^{*} = \frac{P_{\text{peak}}}{\text{BW}}
 
 - 权重矩阵 `W` 大小：`4096 × 4096 × 2 B = 32 MiB`；
 - 计算量 `F ≈ 2 × M × K × N`；当只估算读取一次权重的流量时：
-  - **Decode 单请求（`M = 1`）**：`F ≈ 33.5 MFLOPs`，读权重 `32 MiB`，算术强度 **`I ≈ 1 FLOP/byte`** —— 远低于现代加速卡 `100~300+ FLOP/byte` 的拐点，彻头彻尾**卡在 HBM 带宽**！（这也是为什么 `W4A16` 把权重压缩 4× 能直接大幅提速 Decode。）
-  - **Prefill 或大 Batch（`M = 256`）**：同一份 `32 MiB` 权重从 HBM 读进来后，被 `256` 个 token 复用，算术强度跃升至 **`I ≈ 256 FLOP/byte`**（实际计入激活读写略低），直接跨过拐点进入**算力受限区**！
+  - **单行 Decode**。约 33.55 MFLOP，仅读权重时约 1 FLOP/B。
+  - **256 行 Prefill 或合批**。仅看权重是 256 FLOP/B。再计 BF16 输入读取与输出写回各 2 MiB，得到 256 × 32 ÷ 36 ≈ **227.6 FLOP/B**。它高于 200 的拐点，却仍低于 295。
 
 *(注：以上为简化理想下界，不包含片上缓存重读、跨卡通信与 CPU 调度开销；真实性能分析还需区分 **TTFT 首字延迟**、**TPOT 逐字延迟** 与 **系统吞吐 tokens/s**，且 GPU/NPU 异步执行计时必须用设备事件或显式同步，并在预热后测量稳态区间。)*
 
@@ -103,7 +108,7 @@ I^{*} = \frac{P_{\text{peak}}}{\text{BW}}
 
 1. **冷启动慢**：查 SSD 顺序读带宽、是否多卡争抢磁盘、权重格式（safetensors 零拷贝加载）与 PCIe 通道；
 2. **GPU/NPU 利用率低且呈气泡状**：优先排查 CPU Tokenizer / 调度开销、是否频繁 `D2H` 同步（如每步 `.item()`）、是否开启图模式（CUDA/ACL Graph）；
-3. **Decode 吐字慢但算力利用率低**：典型 HBM 带宽受限——检查能否合批提高 `M`、用 `W4A16`/`W8A8` 压缩权重读取、用 `C8`/GQA/MLA 减少 KV 读流量；
+3. **Decode 慢且算力利用率低**。先核对 HBM 实际读量、跨卡等待和调度空隙，再判断合批或压缩是否有用。
 4. **长上下文 OOM 或多卡扩展性差**：核对 HBM 容量账本（权重 + KV + 激活），评估 KV 卸载到 DRAM/SSD，以及 TP/EP 跨卡互联是否成为瓶颈。
 
 同一份数据经过 HBM 或跨机链路，时间下界可能相差很大。估算时先确认经过哪一段，再用实际搬运量除以该段有效带宽。

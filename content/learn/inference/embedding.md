@@ -16,46 +16,46 @@ version: "v0.3"
 
 拿到形状为 `[B, S]` 的整数 Token ID 后，模型需要两道“出入口”：入口处的 **词嵌入（Token Embedding）** 把离散编号变成连续向量 `[B, S, D]`，出口处的 **输出头（LM Head）** 把最终隐藏状态 `[B, S, D]` 投射回词表打分 `[B, S, V]`。
 
-同时，近年来大模型架构在“查表”这一原语上走出了一条全新的稀疏演进路线——以 **DeepSeek Engram（基于 N-gram 的条件记忆）** 为代表，把静态事实与局部短语记忆直接卸载到超大 `O(1)` 查表结构中，与 MoE 的“条件计算”形成双轴互补。
+输入的 token ID 一旦确定，就能算出要查哪一行。Engram 把这个思路延伸到连续多个 token。地址能提前算出来，数据能否赶在这一层使用前到达？
 
 ## 1. 入口查表 vs 出口投影：两种完全不同的计算成本
 
 虽然入口 `Embedding`（表形状 `[V, D]`）和出口 `LM Head`（权重形状 `[D, V]`）参数规模完全一样，但在推理硬件上它们的计算代价截然不同：
 
-- **Token Embedding 是 `O(1)` 按行抽数（Gather）**：数学上等价于 `one_hot(id) @ W_emb`，但工程上绝不会真的构造长度为 150,000 的 one-hot 向量去做乘法——它只按整数 ID 从 HBM 取出对应那 1 行（`D × 2 B`，仅几 KB），几乎零 FLOPs、访存极小；
+- **Token Embedding** 等价于 one_hot(id) 乘嵌入矩阵，通常直接取一行。固定宽度下，索引次数不随词表大小增长。读出一行 BF16 仍需 D × 2 B 的有效数据。
 - **LM Head 是实打实的巨型矩阵乘法**：必须把隐藏向量与全部 `V` 列（如 `151,936` 个词表项）逐一做点积得到 logits。
 
 | 操作 | 权重形状 | 计算原语 | 推理期耗时特点 |
 |---|---|---|---|
-| **Token Embedding** | `[V, D]` | 按 ID 索引取行（`gather`） | 极快，耗时几乎可忽略 |
+| **Token Embedding** | `[V, D]` | 按 ID 取行 | 受访问局部性和表的驻留位置影响 |
 | **LM Head（输出头）** | `[D, V]` | 大规模 GEMM（`[B, 1, D] @ [D, V]`） | 词表 `V ≥ 128K` 且小 batch 时显存读权重与计算量均不可忽视 |
 
 **权重共享（Tied Embeddings）**：中小模型（如 1B–7B）常让 Embedding 与 LM Head 共享同一块底层存储以节省几亿参数显存；超大模型（如 70B+）词表占比相对小，且输入语义空间与输出预测分布需求不同，通常解除共享各自独立。
 
-## 2. 从 1-gram 查表到 DeepSeek Engram：N-gram 条件记忆
+## 2. Engram 提前知道地址，为什么仍会等数据？ {#2-从-1-gram-查表到-deepseek-engramn-gram-条件记忆}
 
-传统 Transformer（即便加了 MoE）一直存在一个结构性低效：**它缺少原生的“静态知识查表”原语**。当模型想回忆一个固定实体或常用短语（例如历史年份、专有名词、固定语法搭配）时，只能被迫消耗前面好几层昂贵的 Attention 和 FFN 矩阵乘去“动态重建”一个静态事实——等于把昂贵的 GPU 算力当硬盘用。
-
-**DeepSeek Engram（Conditional Memory via Scalable Lookup）** 把经典 N-gram 查表深度融入了现代 Transformer，与传统的 1-gram Token Embedding 形成自然延伸。切换下方交互图的两个标签，对照传统查表与 Engram N-gram 架构：
+同一个词尾接在不同词根后面，普通词嵌入查到同一行。Engram 把前面的 ID 也纳入寻址，可以取到不同的组合特征。**表里的向量是训练得到的模型权重**，可跨请求读取。KV Cache 则记录具体前缀在各层算出的状态，不能仅凭相同词尾复用。
 
 ```learn-diagram
 arch-emb-engram
 ```
 
-拆解 Engram 的四个核心步骤与推理工程红利：
+先看哪些操作只依赖 ID，哪些还要等隐藏状态。
 
-1. **Tokenizer 规范化压缩（Canonical Compression）**：现代子词词表里 `"Apple"`、`" apple"`、`"APPLE"` 分属不同 ID，直接做 N-gram 组合会极度稀疏；Engram 先建立多对一规范化映射（折叠大小写、重音与多余空白），把语义密度浓缩到紧凑 ID 空间；
+1. **规范化**。论文中的映射把部分大小写、空白等变体归到相同 ID，减少重复组合。
 2. **多头 N-gram 哈希（Multi-Head Hashing）**：对当前位置及前 `n−1` 个连续规范化 ID（如 2-gram、3-gram）通过多组轻量哈希函数映射到静态大表的槽位索引，避免组合爆炸；
-3. **`O(1)` 静态记忆查表与主机 DRAM 异步预取**：因为 N-gram 哈希地址只依赖已知的输入 Token ID（**地址完全确定、不依赖前面层的动态隐藏状态**！），在推理执行到对应层之前，引擎就能提前算好下一批需要哪些行，**把几十上百 GB 的超大 N-gram 静态表放在廉价的主机 DRAM 中，通过 PCIe 异步预取到 GPU/NPU，几乎不挤占昂贵的 HBM 且几乎零延迟开销**；
+3. **取行**。Prefill 已知提示词，可提前对多个位置寻址。逐步 Decode 要等新 token 确定，才能查包含它的组合。若表在主机，后端可尝试用前面几层的计算覆盖取行与传输。
 4. **上下文门控融合（Context-Aware Gating）**：查出的静态向量不直接粗暴相加，而是由当前层的动态隐藏状态计算门控权重，决定保留多少记忆信息后融入残差主干。
 
-> **架构级意义**：MoE 走的是**条件计算（Conditional Computation）**——按动态隐藏状态路由、只算少数专家 FFN；Engram 走的是**条件记忆（Conditional Memory）**——按确定性 N-gram 哈希做 `O(1)` 查表，把静态记忆从网络早期层剥离出来，腾出有效深度给复杂推理与长上下文！下一篇与《MoE》中还会从双轴稀疏角度继续对照。
+**假设一批请求查表去重后，设备端未命中的行共 8 MiB。** 若主机到设备有效带宽为 16 GiB/s，纯传输需 8 ÷ (16 × 1024) 秒，约 0.488 ms。到消费点前只有 0.300 ms 可重叠，仍需等约 **0.188 ms**。若本地命中使传输减半，0.244 ms 才有机会完全被覆盖。
+
+这里只算传输。实际还要看主机查找、排队和同步。设备缓存与暂存区也占显存。具体后端是否支持预取、怎样搬运，要查实现，不能从地址可预测直接推出。
 
 ## 3. 大词表输出头并行与 MTP（多 Token 预测头）
 
 ### 3.1 词表并行（Vocab Parallel）与全局 Softmax
 
-当词表膨胀到 `V = 151,936` 或 `256,000`、`D = 8192` 时，单是 `LM Head` 一张 BF16 权重矩阵就超过 **2.5–4 GB**。在张量并行（TP）下，框架常沿词表轴 `V` 把输出头切成多片放到不同卡上（即线性代数篇的“切输出特征”）。
+D = 8192 时，BF16 输出头按 V × D × 2 B 计。V 取 151936 和 256000，分别约 2.49 GB、4.19 GB。可以沿词表轴把权重分给两卡。
 
 点击下方交互图对比错误与正确做法：
 
@@ -63,12 +63,12 @@ arch-emb-engram
 arch-emb-vocab-tp
 ```
 
-每张卡算出自己的局部 logits 后，**绝不能各自算 Softmax 再拼接**（2 张卡拼起来概率总和会变成 2！）。正确做法是两卡仅同步极小的两个标量——**全局最大值 `AllReduce(max)`** 与 **全局指数和 `AllReduce(sum)`**，既保持精确全局概率，又避免了把几十万维的 logits 在卡间全量搬运。
+两卡各自做 Softmax 再拼接，总和会是 2。若只需保留各自的概率分片，每个预测位置可先归约全局最大值，再归约移位后的指数和。后续若要收齐全部 logits 或跨卡选词，还要另看通信。
 
 ### 3.2 Prefill 末位裁剪与 MTP（Multi-Token Prediction）输出头
 
-- **Prefill 只算有效末位**：对长度 4096 的输入做 Prefill，如果把全部 4096 个位置都送进 LM Head，单张 FP32 logits 张量就会吃掉 `4096 × 150K × 4 B ≈ 2.4 GB` 显存！推理引擎只挑出每条序列的**最后一个有效 token** 过 LM Head；
-- **MTP（多 Token 预测头，如 DeepSeek-V3 等现代模型标配）**：在主 LM Head（预测 `t+1`）之外，额外挂接 1~多个轻量预测模块，在训练期同步预测 `t+2, t+3`。到了推理阶段，这些 MTP 头**无需额外再部署一个独立小模型**，直接变身内置的 **Self-Speculative Draft 头**——配合概率篇讲过的拒绝采样，实现原生无损的投机解码加速！
+- **Prefill 末位裁剪**。4096 个位置、150000 个词的 FP32 logits 共 2.4576 GB。只预测下一词时可先取最后一个有效位置再投影。若要返回提示词各位置的概率，则需覆盖相应位置。
+- **MTP**。以 DeepSeek-V3 为例，训练时还预测后续位置。支持该路径的引擎可用 MTP 提议草稿，再由主模型验证。收益取决于接受长度和验证成本。
 
 ```python
 import math
@@ -100,13 +100,13 @@ assert all(abs(a - b) < 1e-12 for a, b in zip(right, ref))
 ## 排查 Embedding 与输出头问题的要点
 
 1. **查词表对齐**：模型配置的 `vocab_size` 可能为硬件对齐（如 64/128 的倍数）略大于 Tokenizer 实际词数，注意不要把 padding 出的多余词表位当真实 token；
-2. **查 Prefill 显存尖峰**：确认输出头只在末位 token 上计算，避免整段序列物化 `[T, V]` logits 导致 OOM；
+2. **查 Prefill 显存尖峰**。先确认调用方需要哪些位置的 logits，再核对投影行数。
 3. **查超大静态查表部署**：若模型包含 Engram 等 N-gram 静态大表，重点核对主机 DRAM 锁页内存与异步预取流水是否隐藏了 PCIe 延迟。
 
 下一篇[位置编码：RoPE、mRoPE 与长度外推](/learn/inference/positional-encoding)将说明进入残差主干的 token 向量如何获得一维文本与多模态时空位置感知。
 
 ## 参考资料
-文中纯 Python 词表并行 Softmax 规约验证已在 Python 3.12 实测断言通过。
+- [DeepSeek-AI，Conditional Memory via Scalable Lookup](https://arxiv.org/abs/2601.07372) · [官方 Engram 实现](https://github.com/deepseek-ai/Engram)
 
 - [PyTorch 2.14：torch.nn.Embedding](https://docs.pytorch.org/docs/2.14/generated/torch.nn.Embedding.html)
 - [DeepSeek-V3 Technical Report（MTP 多 Token 预测头）](https://arxiv.org/abs/2412.19437)

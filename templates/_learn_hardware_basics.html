@@ -16,8 +16,8 @@
     <div class="learn-hw-node is-idle" data-hw-node="ssd"><small>外存</small><strong>SSD / NVMe</strong><span>权重文件 · 三级 Prefix KV</span></div>
     <div class="learn-hw-node is-active-node" data-hw-node="dram"><small>主机内存</small><strong>DRAM</strong><span>二级 KV 卸载池 · 锁页缓冲</span></div>
     <div class="learn-hw-node is-active-node" data-hw-node="cpu"><small>主机控制</small><strong>CPU</strong><span>调度 · 块表 · 异步下发</span></div>
-    <div class="learn-hw-node is-active-node" data-hw-node="link"><small>通道互联</small><strong>PCIe / NVLink / HCCS</strong><span>KV 换入换出 · TP AllReduce</span></div>
-    <div class="learn-hw-node is-hot-node" data-hw-node="hbm"><small>设备高带宽显存</small><strong>HBM</strong><span>每步搬运全部权重 + 历史 KV</span></div>
+    <div class="learn-hw-node is-active-node" data-hw-node="link"><small>通道互联</small><strong>PCIe / NVLink / HCCS</strong><span>KV 搬运 · 按分片契约通信</span></div>
+    <div class="learn-hw-node is-hot-node" data-hw-node="hbm"><small>设备高带宽显存</small><strong>HBM</strong><span>读参与计算的权重和所需 KV</span></div>
     <div class="learn-hw-node is-active-node" data-hw-node="core"><small>计算核心</small><strong>GPU / NPU 核心</strong><span>Tensor/Cube 算力难以吃满</span></div>
   </div>
   <div class="learn-tensor-meta" data-hw-meta>
@@ -25,7 +25,7 @@
     <span class="learn-tensor-badge">核心指标: <code>TPOT（逐 token 延迟）</code></span>
     <span class="learn-tensor-badge">常见优化: <code>合批 / 量化 / Paged KV / 投机解码</code></span>
   </div>
-  <div class="learn-math-calculation" data-hw-note aria-live="polite">Decode 每步只新生成 1 个 token，却要把整套权重和全部历史 KV 从 HBM 搬进片上；显存吃紧时还需经 PCIe 向 DRAM/SSD 卸载 KV Cache。</div>
+  <div class="learn-math-calculation" data-hw-note aria-live="polite">小批量 Decode 要留意权重与历史 KV 读取。是否有跨卡归约或主机传输，取决于分片方式和卸载配置。</div>
   <div class="learn-math-caption">同一台服务器在不同阶段会切换瓶颈：加载卡 SSD/PCIe，高 QPS 短步长可能卡 CPU 调度，Prefill 卡矩阵算力，Decode 卡 HBM 带宽。</div>
 </figure>
 {% elif kind == 'hierarchy' %}

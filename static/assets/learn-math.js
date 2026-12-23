@@ -1084,7 +1084,7 @@
       load: {
         states: { ssd: ["is-hot-node", "顺序读百 GB safetensors 权重"], dram: ["is-active-node", "页缓存与锁页中转缓冲"], cpu: ["is-active-node", "解析权重元数据与切分"], link: ["is-hot-node", "PCIe 通道向各卡 H2D 灌入"], hbm: ["is-active-node", "接收并常驻模型权重"], core: ["is-idle", "等待权重加载完成"] },
         badges: [["主瓶颈: ", "SSD 读速 & PCIe H2D 带宽", "is-warn"], ["核心指标: ", "服务冷启动 / 扩容耗时", ""], ["常见优化: ", "safetensors / 并发加载 / 本地 NVMe", ""]],
-        note: "冷启动阶段：140 GB BF16 权重必须从 SSD 经 DRAM 与 PCIe 灌进多卡 HBM，磁盘顺序读与 PCIe 带宽决定启动时间。"
+        note: "以 70B BF16 本地加载为例，约 140 GB 的权重经主机内存传入设备。还要检查反序列化、格式转换与设备初始化时间。"
       },
       sched: {
         states: { ssd: ["is-idle", "仅持久化缓存命中时介入"], dram: ["is-active-node", "保存请求队列、词表与元数据"], cpu: ["is-hot-node", "Tokenizer / 批调度 / 块表 / 下发"], link: ["is-active-node", "PCIe 下发小块元信息与命令"], hbm: ["is-idle", "等待新一批计算任务"], core: ["is-idle", "若 CPU 慢于设备会出现空转气泡"] },
@@ -1092,14 +1092,14 @@
         note: "调度与前后处理阶段：CPU 负责分词、Continuous Batching 组批和 PagedAttention 块表更新；小模型高 QPS 下极易变成 CPU-bound。"
       },
       prefill: {
-        states: { ssd: ["is-idle", "空闲（Prefix 缓存未命中时）"], dram: ["is-idle", "仅异步接收新请求"], cpu: ["is-active-node", "异步准备下一批调度"], link: ["is-active-node", "多卡 TP 通过 NVLink/HCCS 同步"], hbm: ["is-active-node", "读一次权重服务整批数百~数千 token"], core: ["is-hot-node", "Tensor Core / Cube 满载计算 GEMM"] },
+        states: { ssd: ["is-idle", "空闲（Prefix 缓存未命中时）"], dram: ["is-idle", "仅异步接收新请求"], cpu: ["is-active-node", "异步准备下一批调度"], link: ["is-active-node", "多卡 TP 通过 NVLink/HCCS 同步"], hbm: ["is-active-node", "读一次权重服务整批数百~数千 token"], core: ["is-hot-node", "Tensor Core / Cube 执行 GEMM"] },
         badges: [["主瓶颈: ", "矩阵计算算力（Compute-bound）", "is-warn"], ["核心指标: ", "TTFT（首 token 延迟）", ""], ["常见优化: ", "FP8/W8A8 · FlashAttention · Chunked Prefill", ""]],
-        note: "Prefill 阶段：一次输入数百到数千个 token（M 很大），同一份权重高度复用，算术强度跨过 Roofline 拐点，矩阵计算单元吃满。"
+        note: "Prefill 的多行输入可以复用权重。能否越过拐点，取决于形状、实际字节数和硬件算存比。"
       },
       decode: {
-        states: { ssd: ["is-idle", "超长上下文三级 KV 卸载兜底"], dram: ["is-active-node", "二级 KV 卸载池 · 锁页缓冲"], cpu: ["is-active-node", "调度 · 块表 · 异步下发"], link: ["is-active-node", "KV 换入换出 · TP AllReduce"], hbm: ["is-hot-node", "每步搬运全部权重 + 历史 KV"], core: ["is-active-node", "Tensor/Cube 算力难以吃满"] },
+        states: { ssd: ["is-idle", "超长上下文三级 KV 卸载兜底"], dram: ["is-active-node", "二级 KV 卸载池 · 锁页缓冲"], cpu: ["is-active-node", "调度 · 块表 · 异步下发"], link: ["is-active-node", "KV 搬运 · 按分片契约通信"], hbm: ["is-hot-node", "读参与计算的权重和所需 KV"], core: ["is-active-node", "Tensor/Cube 算力难以吃满"] },
         badges: [["主瓶颈: ", "HBM 显存带宽 / 容量", "is-warn"], ["核心指标: ", "TPOT（逐 token 延迟）", ""], ["常见优化: ", "合批 / 量化 / Paged KV / 投机解码", ""]],
-        note: "Decode 每步只新生成 1 个 token，却要把整套权重和全部历史 KV 从 HBM 搬进片上；显存吃紧时还需经 PCIe 向 DRAM/SSD 卸载 KV Cache。"
+        note: "小批量 Decode 要留意权重与历史 KV 读取。是否有跨卡归约或主机传输，取决于分片方式和卸载配置。"
       }
     };
     var tabs = figure.querySelectorAll("[data-hw-stage]");
@@ -1732,14 +1732,14 @@
   document.querySelectorAll('[data-arch1-diagram="emb_engram"]').forEach(function (figure) {
     var modes = {
       base: {
-        boxes: [["入口 · 1-gram 查表","Token Embedding","按单 token ID 从 [V,D] 抽 1 行（几乎零算力）","is-part-c"],["中间 · ×L 层","Transformer 主干","Attention + FFN/MoE 处理动态语义","is-part-a"],["出口 · 大 GEMM","LM Head [D, V]","对末位 token 投影到词表维 V 产出 logits","is-part-b"],["进阶 · 自投机","MTP 多预测头","推理期直接产出 t+2 草稿，零外挂小模型加速","is-part-d"]],
+        boxes: [["入口 · 1-gram 查表","Token Embedding","按单 token ID 从 [V,D] 抽 1 行（几乎零算力）","is-part-c"],["中间 · ×L 层","Transformer 主干","Attention + FFN/MoE 处理动态语义","is-part-a"],["出口 · 大 GEMM","LM Head [D, V]","对末位 token 投影到词表维 V 产出 logits","is-part-b"],["进阶 · 自投机","MTP 多预测头","后端支持时可提议草稿","is-part-d"]],
         meta: [["入口原语: ","O(1) 抽行 Gather"],["出口原语: ","大词表 GEMM（V 常达 150K+）"],["显存优化: ","Prefill 仅对末位有效 token 算 LM Head"]],
         note: "传统架构入口极轻、出口偏重；挂载 MTP 头后，输出端还能在推理期直接充当原生投机解码草稿头。"
       },
       engram: {
-        boxes: [["步骤 1 · 压缩","Tokenizer 规范化","折叠大小写与空白变体，浓缩语义 ID 空间","is-part-d"],["步骤 2 · 哈希","多头 N-gram 哈希","对当前及前 n−1 个 token 计算确定性索引","is-part-a"],["步骤 3 · O(1) 查表","静态记忆大表","不经矩阵乘直接取向量；支持主机 DRAM 预取","is-part-c"],["步骤 4 · 融合","上下文门控注入","按当前隐藏状态动态门控，加回残差主干","is-part-b"]],
-        meta: [["计算原语: ","O(1) 静态查表（非 GEMM）"],["与 MoE 关系: ","条件记忆 vs 条件计算（双轴正交稀疏）"],["显存优势: ","确定性地址 → 可放主机 DRAM 异步预取","is-warn"]],
-        note: "DeepSeek Engram 把“静态事实与固定搭配”卸载到 O(1) N-gram 查表记忆中，解放 Transformer 早期层去专注复杂推理与长程上下文！"
+        boxes: [["步骤 1 · 压缩","Tokenizer 规范化","折叠大小写与空白变体，浓缩语义 ID 空间","is-part-d"],["步骤 2 · 哈希","多头 N-gram 哈希","对当前及前 n−1 个 token 计算确定性索引","is-part-a"],["步骤 3 · O(1) 查表","静态记忆大表","取出选中行，位置由部署决定","is-part-c"],["步骤 4 · 融合","上下文门控注入","按当前隐藏状态动态门控，加回残差主干","is-part-b"]],
+        meta: [["计算原语: ","O(1) 静态查表（非 GEMM）"],["与 MoE 关系: ","条件记忆 vs 条件计算（双轴正交稀疏）"],["显存优势: ","已知地址 → 有机会提前取行","is-warn"]],
+        note: "地址取决于已知 ID，门控还要等隐藏状态。设备缓存未命中时，取行与传输能否赶上这一步？"
       }
     };
     var tabs = figure.querySelectorAll("[data-emb-mode]");
@@ -1773,8 +1773,8 @@
         note: "错误做法：每张卡只看到半张词表，各自做 Softmax 后直接拼接会导致总和变成 2.0，且 Rank 0 最大项被严重虚高！"
       },
       right: {
-        boxes: [["Rank 0（前一半词表）","logits = [2.0, 1.0]","局部 max = 2.0","is-part-a"],["Rank 1（后一半词表）","logits = [3.0, 0.0]","局部 max = 3.0","is-part-b"],["轻量 AllReduce ✓","全局 max=3.0 · sum=1.55","仅通信 2 个标量，无需搬整张大词表 logits！","is-part-c"]],
-        note: "正确路径：两卡只需 AllReduce 极小的全局 max 与全局 exp 总和，即可算出完全精确的全局概率分布 [0.237, 0.087, 0.644, 0.032]（总和 = 1.000）。"
+        boxes: [["Rank 0（前一半词表）","logits = [2.0, 1.0]","局部 max = 2.0","is-part-a"],["Rank 1（后一半词表）","logits = [3.0, 0.0]","局部 max = 3.0","is-part-b"],["轻量 AllReduce ✓","全局 max=3.0 · sum=1.55","每个预测位置归约 max 和 sum","is-part-c"]],
+        note: "归约后各卡得到自己的概率分片。按词表顺序合看，约为 [0.237, 0.087, 0.644, 0.032]（总和 = 1.000）。"
       }
     };
     var tabs = figure.querySelectorAll("[data-vtp-mode]");

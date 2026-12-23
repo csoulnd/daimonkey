@@ -67,15 +67,15 @@
   <div class="learn-scheme-flow" data-emb-flow>
     <div class="learn-scheme-box is-part-d"><small>步骤 1 · 压缩</small><strong>Tokenizer 规范化</strong><span>折叠大小写与空白变体，浓缩语义 ID 空间</span></div>
     <div class="learn-scheme-box is-part-a"><small>步骤 2 · 哈希</small><strong>多头 N-gram 哈希</strong><span>对当前及前 n−1 个 token 计算确定性索引</span></div>
-    <div class="learn-scheme-box is-part-c"><small>步骤 3 · O(1) 查表</small><strong>静态记忆大表</strong><span>不经矩阵乘直接取向量；支持主机 DRAM 预取</span></div>
+    <div class="learn-scheme-box is-part-c"><small>步骤 3 · O(1) 查表</small><strong>静态记忆大表</strong><span>取出选中行，位置由部署决定</span></div>
     <div class="learn-scheme-box is-part-b"><small>步骤 4 · 融合</small><strong>上下文门控注入</strong><span>按当前隐藏状态动态门控，加回残差主干</span></div>
   </div>
   <div class="learn-tensor-meta" data-emb-meta>
     <span class="learn-tensor-badge">计算原语: <code>O(1) 静态查表（非 GEMM）</code></span>
     <span class="learn-tensor-badge">与 MoE 关系: <code>条件记忆 vs 条件计算（双轴正交稀疏）</code></span>
-    <span class="learn-tensor-badge is-warn">显存优势: <code>确定性地址 → 可放主机 DRAM 异步预取</code></span>
+    <span class="learn-tensor-badge is-warn">显存优势: <code>已知地址 → 有机会提前取行</code></span>
   </div>
-  <div class="learn-math-calculation" data-emb-note aria-live="polite">DeepSeek Engram 把“静态事实与固定搭配”卸载到 O(1) N-gram 查表记忆中，解放 Transformer 早期层去专注复杂推理与长程上下文！</div>
+  <div class="learn-math-calculation" data-emb-note aria-live="polite">地址取决于已知 ID，门控还要等隐藏状态。设备缓存未命中时，取行与传输能否赶上这一步？</div>
   <div class="learn-math-caption">同属 Embedding 查表家族：1-gram 查单 token 语义，Engram 查多 token 组合记忆，共同特点是地址确定、访存为主。</div>
 </figure>
 {% elif kind == 'emb_vocab_tp' %}
@@ -88,9 +88,9 @@
   <div class="learn-tensor-pair" data-vtp-view>
     <div class="learn-scheme-box is-part-a"><small>Rank 0（前一半词表）</small><strong>logits = [2.0, 1.0]</strong><span>局部 max = 2.0</span></div>
     <div class="learn-scheme-box is-part-b"><small>Rank 1（后一半词表）</small><strong>logits = [3.0, 0.0]</strong><span>局部 max = 3.0</span></div>
-    <div class="learn-scheme-box is-part-c"><small>轻量 AllReduce</small><strong>全局 max=3.0 · sum=1.55</strong><span>仅通信 2 个标量，无需搬整张大词表 logits！</span></div>
+    <div class="learn-scheme-box is-part-c"><small>轻量 AllReduce</small><strong>全局 max=3.0 · sum=1.55</strong><span>每个预测位置归约 max 和 sum</span></div>
   </div>
-  <div class="learn-math-calculation" data-vtp-note aria-live="polite">正确路径：两卡只需 AllReduce 极小的全局 max 与全局 exp 总和，即可算出完全精确的全局概率分布 [0.237, 0.087, 0.644, 0.032]（总和 = 1.000）。</div>
+  <div class="learn-math-calculation" data-vtp-note aria-live="polite">归约后各卡得到自己的概率分片。按词表顺序合看，约为 [0.237, 0.087, 0.644, 0.032]（总和 = 1.000）。</div>
 </figure>
 {% elif kind == 'rope_rot' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="rope_rot" aria-label="RoPE 二维旋转对与相对位置差交互图">

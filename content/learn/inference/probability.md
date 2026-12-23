@@ -50,12 +50,12 @@ p_i = \frac{\exp\!\left(\dfrac{z_i - m}{\tau}\right)}{\displaystyle\sum_{j=1}^{V
 
 工程实现紧盯三条要点：
 - **平移不变性与防溢出**：所有 logit 同减最大值 `m` 不改变数学结果，但保证所有指数项 `≤ exp(0) = 1`，防止 `FP16/BF16` 下直接算 `exp(100)` 溢出成 `Inf / NaN`；
-- **决定概率大小的是 logits 之间的差值，而不是单个值的绝对大小**：两候选词的概率比满足 `pᵢ / pⱼ = exp((zᵢ − zⱼ) / τ)`。因此不能因为某词的 logit 高达 `25` 就认为模型很自信——若第二名是 `24.9`（差值仅 `0.1`），两者概率几乎持平；反之即使第一名是 `-1`，只要第二名是 `-10`（差值 `9`），第一名概率也接近 `100%`。同理，`[1002, 1001, 1000]` 与 `[2, 1, 0]` 经 Softmax 后得到**完全相同**的分布；
+- **差值决定概率比**。pᵢ / pⱼ = exp((zᵢ − zⱼ) / τ)。同一温度下，[1002,1001,1000] 与 [2,1,0] 的分布相同。两项之间的概率比已知，还要看其余项才能算出第一项的概率。
 - **归一化轴不能错**：对 `[B, S, V]` 的 logits，必须沿词表轴 `dim = -1` 归一化。
 
-### 1.3 Attention 缩放：为什么点积要除以 `√dₖ`？
+### 1.3 点积的方差变大，Softmax 就会只选一个位置吗？ {#13-attention-缩放为什么点积要除以-dₖ}
 
-这是概率方差与 Softmax 饱和特性的直接联动：若 `q`、`k` 各分量近似零均值、方差为 `1` 且独立，长度为 `dₖ` 的点积方差会放大到 `dₖ`，标准差放大 `√dₖ` 倍：
+先固定一个位置对。假设 q、k 的所有分量相互独立，均值为 0，方差为 1。每项 qᵢkᵢ 的均值为 0、二阶矩为 1，跨维协方差为 0，所以各项方差可以相加。
 
 ```math
 \operatorname{Var}(q \cdot k) = \operatorname{Var}\!\left(\sum_{i=1}^{d_k} q_i k_i\right) = d_k
@@ -63,7 +63,11 @@ p_i = \frac{\exp\!\left(\dfrac{z_i - m}{\tau}\right)}{\displaystyle\sum_{j=1}^{V
 \operatorname{Var}\!\left(\frac{q \cdot k}{\sqrt{d_k}}\right) = 1
 ```
 
-当 `dₖ = 128` 时未缩放点积的标准差超过 `11`，差值过大，送进 Softmax 后分布会瞬间**饱和成接近 one-hot**（最大项趋近 `1`、其余趋近 `0`）。除以 `√dₖ` 恰好将方差拉回 `1`，让注意力权重落在平滑可控的区间。
+当 dₖ = 128，点积的标准差约为 11.31。除以 √128 后，在上述假设下标准差回到 1。训练后的分量可能相关，缩放并不保证每一行都恰好有单位方差。
+
+**同样领先 9 分，第一名的概率是多少？** 固定温度为 1，不截断。若只有 [9,0]，第一名占 1 / (1 + exp(−9)) ≈ **99.99%**。若 9 后面有 8192 个零，则占 1 / (1 + 8192 exp(−9)) ≈ **49.73%**。即使分差不变，许多小项也能累积出可观的概率质量。
+
+缩放控制的是点积的典型尺度。判断是否接近 one-hot，要看同一查询下所有可见位置与最大项的差距。
 
 ### 1.4 分块与跨卡 Softmax：Online Softmax、LSE 归约与 PCP / DCP / SP
 
@@ -87,7 +91,7 @@ O_{\text{new}} &= \frac{l_{\text{old}} \cdot \exp(m_{\text{old}} - m_{\text{new}
 
 **② 并行归约形式：LSE（Log-Sum-Exp）合并（用于 DCP、Flash-Decoding Split-K）**
 
-当 `P` 张卡（或 `K_split` 个计算核心）各自独立并行算完本地那段 `K/V` 的局部归一化输出 `Oᵢ` 后，只需额外产出一个标量对数归一化因子 `LSEᵢ`，即可在最后一步精确合成为全局输出 `O`：
+对同一查询行和同一查询头，若各分片都有有效位置，可把每片的归一化输出 Oᵢ 和一个标量 LSEᵢ 合并。空分片不参与，不能直接对全掩码行做普通 Softmax。
 
 ```math
 \begin{aligned}
@@ -108,7 +112,7 @@ O = \sum_{i=1}^{P} \underbrace{\exp(\mathrm{LSE}_i - \mathrm{LSE}_{\text{global}
 | **DCP / Split-K（Flash-Decoding）** | 是（历史 KV 分散在多卡/多核，广播 `qₜ`） | 各卡独立算本地 `(Oᵢ, LSEᵢ)`，最后做一次 **LSE 归约合并** |
 | **SP（Megatron TP+SP / Ulysses SP）** | **否**（算 Attention 时单卡可见完整 `K/V` 序列） | **标准单卡 Softmax**（片内走 FlashAttention），**无需跨卡 LSE 归约** |
 
-> **为什么 SP 不需要跨卡 Softmax 归约？** 经典的 **Megatron TP+SP** 只在 LayerNorm / Dropout 等逐 token 算子处沿序列切分，进入 Attention 前会先通过 `AllGather` 恢复完整序列（再按 Head 做 TP）；**DeepSpeed-Ulysses SP** 则在进入 Attention 前通过 `All-to-All` 把「按序列 `S` 切分」临时转换为「按注意力头 `H` 切分」，每张卡拿到完整长度 `S` 的局部 Head。因此两类 SP 在执行 Attention 时单卡内已持有完整序列的 `K/V`，只需做单卡内 Softmax；唯有 `K/V` 沿序列维留在不同卡上的 **PCP（Ring）** 与 **DCP** 才需要跨卡 Online Softmax / LSE 合并（详见[长上下文推理服务](/learn/inference/long-context-serving)与[PagedAttention 与 KV 算子](/learn/inference/paged-attention-and-kv-ops)）。
+> 关键是计算这一行时各卡看见哪些 K/V。Megatron TP+SP 可以先 AllGather 恢复序列，Ulysses 可用 All-to-All 从切序列换成切头。若每个本地查询头都能看到所需的完整历史，就不需要额外合并分片 Softmax。若历史仍分散，要跨片传递数据或合并统计量，参见[长上下文推理服务](/learn/inference/long-context-serving)与[PagedAttention 算子](/learn/inference/paged-attention-and-kv-ops)。
 
 ## 2. 后处理采样：参数如何一步步重塑概率分布
 
@@ -131,7 +135,7 @@ prob-sampling-pipeline
 4. **④ 候选截断：Top-k / Top-p / Min-p（过滤长尾噪声）**：
    - **Top-k**：只保留概率最高的 `k` 个候选，其余置零。实现简单，但候选数写死——高置信时多留废词，平缓分布时又容易切掉合理答案。
    - **Top-p（Nucleus Sampling）**：按概率从高到低累加，只保留累计概率首次 `≥ p` 的最小集合（至少留 1 个）。能**自适应候选数量**，高置信时只留 1–2 个词、不确定时自动放宽。
-   - **Min-p**：以最高概率 `p_max` 为锚，仅保留满足 `pᵢ ≥ min_p × p_max` 的候选。相比 Top-p 更抗高温发散——只要模型很确信（`p_max` 很大），门槛会自动抬高把长尾噪声彻底挡在外面。
+   - **Min-p**：保留 pᵢ ≥ min_p × p_max 的候选。温度升高时，其他项和最大项的概率比会向 1 靠近，可能有更多候选留下。
 5. **⑤ 重归一化与按 CDF 抽样（产出 `token_id`）**：
    - 截断后剩余候选的概率之和 `< 1`，需除以残余总和重新归一化使总和回到 `1`；随后生成均匀随机数 `u ∈ [0, 1)`，落入累计分布（CDF）的哪个区间就输出对应的 `token_id`（固定 `seed` 可复现抽样过程，但批大小变化或浮点非结合性仍可能在概率极接近的边界处导致翻盘）。
 
@@ -183,7 +187,7 @@ prob-speculative-reject
 下一篇[数值格式与量化基础](/learn/inference/numeric-formats)将深入解释 FP16、BF16、FP8 与 INT8/INT4 如何编码这些 logits 与权重，以及不同精度范围为何能做量化与反量化。
 
 ## 参考资料
-交互图中的 logits 为教学示例，不代表具体模型实测输出。
+- [Vaswani 等，Attention Is All You Need §3.2.1 与脚注 4](https://arxiv.org/abs/1706.03762)。本篇分数和采样实验为教学数据。
 
 - [Holtzman et al., The Curious Case of Neural Text Degeneration (Top-p / Nucleus Sampling)](https://arxiv.org/abs/1904.09751)
 - [Leviathan et al., Fast Inference from Transformers via Speculative Decoding](https://arxiv.org/abs/2211.17192)
