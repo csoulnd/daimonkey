@@ -1,0 +1,45 @@
+<section id="dep-lab" class="mechanism-routes" aria-label="八卡并行实验">
+<style>
+#dep-lab{display:block;line-height:1.6}
+#dep-lab fieldset{border:0;min-width:0;margin:8px 0;padding:0;display:flex;gap:6px;flex-wrap:wrap}
+#dep-lab label{cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:6px 9px;display:inline-flex;gap:4px;align-items:center}
+#dep-lab label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+#dep-lab label:has(:checked){color:var(--acc);border-color:currentColor}
+#dep-lab .cards{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:8px 0}
+#dep-lab .card{border:1px solid var(--line);border-radius:8px;text-align:center;padding:5px 0;font-size:13px}
+#dep-lab .card span{display:block}
+#dep-lab .pool{grid-column:1/-1;text-align:center;border-block:1px dashed var(--acc);font-size:13px}
+#dep-lab .duo{grid-column:span 2}
+#dep-lab :is(.one,.two,.trace){display:none}
+#dep-lab:has(#dep1:checked) .one,#dep-lab:has(#dep2:checked) .two{display:block}
+#dep-lab .expert b{display:block;background:color-mix(in srgb,var(--acc) 12%,transparent);height:auto}
+{% for token,ranks in [('A',[0,3]),('B',[1,3]),('C',[0,1]),('D',[3,3])] %}
+#dep-lab:has(#dep{{token}}:checked) .t{{token}}{display:block}
+#dep-lab:has(#dep{{token}}:checked) :is(.r{{ranks[0]}},.r{{ranks[1]}},.from{{[0,0,1,2][loop.index0]}}){border:2px solid var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+{% endfor %}
+@media(max-width:920px){ #dep-lab .cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+<strong>没有本地请求，为什么 R3 还接了一半专家任务？</strong>
+<div>教学配置 · 8 卡，PP = PCP = 1，开启 EP。16 个专家均分，每个 token 选 2 个。先切分组，再选 token。</div>
+<fieldset><legend>Attention 分组</legend>
+<label><input type="radio" name="dep-tp" id="dep1" checked>TP1 × DP8</label>
+<label><input type="radio" name="dep-tp" id="dep2">TP2 × DP4</label></fieldset>
+<fieldset><legend>跟踪一次路由</legend>
+{% for t in 'ABCD' %}<label><input type="radio" name="dep-tok" id="dep{{t}}" {% if loop.first %}checked{% endif %}>{{t}}</label>{% endfor %}
+</fieldset>
+<div class="cards">
+{% for tp in [1,2] %}{% for g in range(8//tp) %}
+<div class="card {{'one' if tp==1 else 'two duo'}} from{{g}}"><b>DP{{g}}</b><span>R{{g*tp}}{% if tp==2 %} + R{{g*tp+1}}{% endif %}</span>{{['A B','C','D','空','空','空','空','空'][g]}}</div>
+{% endfor %}{% endfor %}
+<div class="pool">↓ 按专家分发激活 · EP8 · 加权合并回原组 ↑</div>
+{% for n in [2,2,0,4,0,0,0,0] %}{% set i=loop.index0 %}
+<div class="card expert r{{i}}"><strong>R{{i}}</strong><span>E{{2*i}}/{{2*i+1}}</span><b>{{n}} 任务</b></div>
+{% endfor %}
+</div>
+{% for t,g,targets in [('A',0,'E1 @ R0、E6 @ R3'),('B',0,'E3 @ R1、E6 @ R3'),('C',1,'E1 @ R0、E2 @ R1'),('D',2,'E6、E7 都在 R3')] %}
+<div class="trace t{{t}}"><b>{{t}} · DP{{g}}</b> → {{targets}} → 合并回 DP{{g}}。历史 KV 留在 DP{{g}}。</div>
+{% endfor %}
+<div class="one">R3 属于 DP3，没有本地请求。每卡存完整 Attention 权重和本组请求的 KV。仅计权重，每卡 4 + 32 ÷ 8 = <b>8 GiB</b>。</div>
+<div class="two">R3 与 R2 同属 DP1，服务 C。假设查询头和 KV 头均可对半切分，各卡存本组的一半 KV。仅计权重，每卡 4 ÷ 2 + 32 ÷ 8 = <b>6 GiB</b>。</div>
+<small>假设 Attention 权重共 4 GiB，路由专家共 32 GiB，无冗余。固定路由时，R3 收到 A、B 各一项和 D 两项，始终占 4/8。任务数不等于网络包数或时延。</small>
+</section>

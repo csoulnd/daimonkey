@@ -50,9 +50,11 @@ sys-parallel-tbo
 
 ### 1.2 进入 MoE 层时切换为大 EP（宽专家并行）
 
-- 刚算完 Attention，各张 DP 卡手里的 token 通过一次全局 **`All-to-All Dispatch`**，按路由门控结果精准投递给持有目标专家的 EP 卡；
-- 这样一来，即便单卡只负责 1/N 的专家权重，每个专家却能汇聚来自**全网所有 DP 卡**命中的 token，**单专家 Grouped GEMM 的有效 Batch 陡然放大，算力利用率飙升**；
-- 算完后再通过一次 **`All-to-All Combine`** 把各 token 的专家输出发回原本所属的 DP 卡继续下一层 Attention！
+每个 DP 组保管自己请求的历史 KV。进入 MoE，门控为当前 token 选专家，分发激活（dispatch），再把专家结果加权合并回原组（combine）。多个组的 token 可能凑成更大的专家批次，也可能一起挤向同一张卡。[回到八卡图，选 D 看两次命中](#dep-lab)。
+
+在 [vLLM v0.30.0 的 EP 配置](https://docs.vllm.ai/en/v0.30.0/serving/expert_parallel_deployment/)中，固定 PP = PCP = 1，开启 EP 时专家并行规模为 TP × DP。关闭 EP 时，专家层默认在 TP × DP 范围内做张量并行。图里画的是逻辑路由，实际通信取决于后端和序列并行配置，未必对应两次 All-to-All。
+
+[各 DP 组要对齐前向](https://docs.vllm.ai/en/v0.30.0/serving/data_parallel_deployment/)，空闲组也可能执行占位前向。比较方案时要一起测组内归约、跨组分发和最忙专家的等待时间。
 
 > **工程权衡**：若业务优先极致低延迟（如单用户极速体验，Batch 很小），机内 Attention 侧仍可采用小 `TP`（如 `TP=2/4`）聚合带宽；若业务优先高并发吞吐与长上下文 KV 容量，则优先 **Attention DP + 宽 EP**（甚至配合 PD 分离，P 节点与 D 节点采用完全不同的 DP/TP/EP 配比）。
 

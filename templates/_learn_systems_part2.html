@@ -117,6 +117,7 @@
   {% endfor %}
   <p>按<a href="https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/model_executor/models/minimax_m2.py#L147-L164">vLLM v0.30.0 的整除条件</a>示意，编号从 0 开始。逻辑 KV 始终为 1984 MiB。此处只算已写入的数据，不含输出预留，也不能直接当作网络流量。</p>
 </section>
+{% include '_learn_dp_ep.html' %}
 {% elif kind == 'long_ctx' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="long_ctx" aria-label="超长上下文服务治理：Context Parallel 上下文并行与稀疏索引两段式调度图">
   <figcaption>128K–1M 长上下文服务治理：PCP / DCP 上下文并行分片归约与稀疏注意力两段式调度</figcaption>
