@@ -14,11 +14,11 @@ version: "v0.1"
 
 # 算力分析与 Roofline 模型：FLOPs、访存量与时延下界
 
-上一篇我们定性看清了为什么 Prefill 卡算力、Decode 卡带宽。本篇进入硬核定量分析：**给一个真实模型和一块真实的 GPU/NPU，它的理论最快首字延迟（TTFT）和单步解码延迟（TPOT）极限到底是多少？Batch 要开到多大才能吃满芯片算力？为什么长上下文 Attention 怎么调大 Batch 都救不回来？**
+在 Decode 中把 16 条请求合成一批，线性层可以共用一次权重读取，16 份独立历史却仍要分别访问。要判断哪一步先碰到上限，先分清两种交叉点。一个比较两类运算的 FLOPs，另一个比较同一算子的计算与搬运时间。
 
 ## 1. 推理计算量（FLOPs）怎么算？
 
-现代 Transformer 推理的浮点计算量（1 次乘加 MAC 计作 **2 FLOPs**）由两大块组成：
+以下将一次乘加计为 2 FLOP。先估线性矩阵乘，再估 QK 与 AV，不含归一化、Softmax 和采样。
 
 ### 1.1 线性投影层与 FFN / MoE：每激活参数 ≈ 2 FLOPs / token
 
@@ -30,30 +30,30 @@ version: "v0.1"
 
 其中 `T` 为 token 数，`K`、`N` 为线性层输入与输出特征维度，`P = K · N` 为该线性层的权重参数量（1 次乘加 MAC 计 2 FLOPs）。
 
-把这个结论累加到全模型所有线性层（Attention 的 `W_Q, W_K, W_V, W_O`、FFN/SwiGLU 的 `W_gate, W_up, W_down` 及输出头 `LM Head`），立即得到大模型推理最核心的一条经验精确公式：
+将各矩阵实际处理的行数乘以相应参数量再求和。如果每个 token 都经过相同规模的投影，可简写为
 
-- **单 token 线性计算量** ≈ **`2 · N_active`** FLOPs（对 Dense 模型，`N_active = N_total`；对 MoE 模型，**只按单 token 激活参数 `N_active` 计算**，未命中的专家和外置 N-gram/Engram 静态查表均不产生矩阵 FLOPs！）。
+- **每 token 约 2 × N_active FLOP**。这里仅计参与矩阵乘的权重。MoE 按选中专家和共享分支算，查表不按整张表算乘法。若 LM Head 只投影最后一行，应单独加这一行的开销。
 
 ### 1.2 Attention 机制：随上下文长度 `S` 增长的二次/线性项
 
 对单层标准 Attention（`n_q` 个查询头，每头维度 `d_h`，`D = n_q · d_h`）：
 
-- **Prefill（长度 `S`）**：`Q · Kᵀ` 与 `P · V` 各自耗时约 `2 · S² · D`（考虑因果掩码下三角约省一半计算，单层有效算力约 `2 · S² · D`，整网 `L` 层合计约 **`2 · L · D · S²`**；若含完整非掩码上界则为 `4 · L · D · S²`）；
-- **Decode 单步（历史长度 `S`）**：1 个新查询 `q_t` 对 `S` 个历史 `K, V` 各做点积与加权和，单层 `4 · D · S` FLOPs，整网 `L` 层合计 **`4 · L · D · S`** FLOPs / token。
+- **无前缀的因果 Prefill** 有 S(S+1)/2 个有效位置对。每对 QK 和 AV 各需 2D FLOP，合计每层 2DS(S+1)。完整方阵则是 4DS²，块内被遮蔽的部分仍可能执行。
+- **单步 Decode** 若已有 S 个历史位置，读取历史对应每层 4DS FLOP。计入当前输入自己的 K、V 后为 4D(S+1)。
 
 把两块合起来，**Prefill 处理 1 条长度 `S` 的请求总 FLOPs** 约为：
 
 ```math
-\text{FLOPs}_{\text{prefill}}(S) \approx 2 \cdot N_{\text{active}} \cdot S + 2 \cdot L \cdot D \cdot S^2
+\text{FLOPs}_{\text{prefill}}(S) \approx 2 N_{\text{active}} S + 2 L D S(S+1)
 ```
 
-其中 `S` 为输入序列长度，`N_active` 为单 token 激活参数量，`L` 为 Transformer 层数，`D` 为隐藏特征维度。
+L 是层数，D 为查询头数乘头维，下面的标准 MHA 示例恰好等于隐藏宽度。两项相等时 S + 1 = N_active / (LD)。
 
-短 Prompt（如 `S = 1K`）时第一项线性层占绝对主导；超长 Prompt（如 `S = 128K–1M`）时第二项 `S²` 反超成为算力黑洞——这就是稀疏注意力（DSA / CSA2 / QSA / MSA）必须把 `S` 裁剪到 `Top-K` 的直接数学原因。
+例如 D = 4096。单层四个方形投影有 4D² 个参数，只与它们比，交叉点为 S = 16383。若再计入中间宽度 4D 的双矩阵 FFN，每层共 12D²，交叉点移到 **49151**。这只比较逻辑工作量。局部窗口、分组投影或不同路由都会改写结果。
 
 ## 2. Roofline 模型：算术强度（OI）与硬件拐点（Ridge Point）
 
-芯片执行一个算子时，实际耗时同时受限于两道物理天花板——**算力时间 `T_math = FLOPs / Peak_FLOPS`** 和 **搬运时间 `T_mem = Bytes / HBM_BW`**。理想重叠下，算子耗时的理论下界为：
+固定同一设备、同一 kernel 和精度。记计算峰值为 C FLOP/s，HBM 带宽上限为 β B/s。即使计算和访存能完全重叠，执行时间也不能低于两项中较大的一项。
 
 ```math
 T_{\text{ideal}} = \max\bigl(T_{\text{math}},\; T_{\text{mem}}\bigr)
@@ -72,51 +72,46 @@ T_{\text{ideal}} = \max\bigl(T_{\text{math}},\; T_{\text{mem}}\bigr)
 \text{Ridge} = \frac{\text{Peak\_FLOPS}}{\text{HBM\_BW}} \qquad (\text{单位：FLOPs/Byte})
 ```
 
-代入两款典型硬件参考规格算一笔账（以典型稠密峰值算力与 HBM 带宽口径为例）：
+以稠密峰值作参考。TFLOP/s 与 TB/s 都按十进制计，两项相除直接得到 FLOP/B。第三档仅是教学设定。
 
 | 参考硬件与精度 | 峰值算力（TFLOPS） | HBM 带宽（TB/s） | 硬件拐点 `Ridge`（FLOPs/Byte） | 物理含义 |
 |---|---|---|---|---|
-| **H100 SXM（BF16）** | ~989 | 3.35 | **~295.2** | 每搬 1 字节必须算够 295 次才吃满算力 |
-| **H100 SXM（FP8）** | ~1979 | 3.35 | **~590.7** | 算力翻倍但带宽未变，拐点同步翻倍！ |
-| **昇腾 910B（FP16 参考档）** | ~320 | 1.60 | **~200.0** | 每搬 1 字节需算够 200 次才吃满 Cube |
+| H100 SXM · BF16 | 989 | 3.35 | 295.2 | 稠密矩阵乘 |
+| H100 SXM · FP8 | 1979 | 3.35 | 590.7 | 需对应 FP8 计算路径 |
+| 假设设备 · FP16 | 320 | 1.60 | 200 | 便于手算 |
 
-判断法则极其简单：
+当 OI < C/β，带宽给出的下界更大。反之，计算下界更大。等号处两者相同。换成微基准测得的持续吞吐和带宽，得到的是特定形态的经验参考。实际 kernel 还可能受小矩阵并行度、访存模式或启动开销限制。
 
-- **`OI < Ridge`**：落在斜坡左侧，属于 **Memory-bound（访存受限）**，提速只能靠**减少搬运字节（量化 / KV 压缩 / 稀疏）**或**换更高带宽硬件**；
-- **`OI ≥ Ridge`**：落在水平平台，属于 **Compute-bound（算力受限）**，提速只能靠**减少 FLOPs** 或**更高算力精度（FP8 / FP4 Tensor Core）**。
+## 3. Batch 变大，为什么两颗点只有一颗移动？ {#3-交互实验室线性层-vs-attention-在-roofline-上的不同宿命}
 
-## 3. 交互实验室：线性层 vs Attention 在 Roofline 上的不同宿命
-
-拖动下方 Batch Size（`B`）、切换硬件、权重位宽与 GQA/MLA 分组，亲自观察**橙点（线性层 Decode）**与**绿点（Attention Decode）**的截然不同轨迹：
+先固定硬件和精度，只调 Batch。橙点对应方阵 GEMM，绿点只统计历史 KV 的复用。再单独切换 KV 位宽。曲线用同一参考屋顶比较位置，选择低位存储不会自动启用对应低精度计算。
 
 ```learn-diagram
 theory-roofline-lab
 ```
 
-从实验室里你能直接推导并印证三条极其关键的推理定律：
+### 权重只读一遍，激活还要读写多少？ {#定律-1线性层算术强度-2-b-b_w靠-batch-与量化可以救活}
 
-### 定律 1：线性层算术强度 ≈ `2 · B / b_w`，靠 Batch 与量化可以“救活”
-
-对权重 `[D, D]`（每参数占 `b_w` 字节：BF16=2、FP8=1、INT4=0.5），输入 `[B, D]`（当 `B ≪ D` 时激活访存远小于权重）：
+令 B 为本次矩阵乘的输入行数，D 为方阵边长。每个权重读取一次，输入和输出各一次，每个激活元素 2 B。暂不计 scale、工作区和额外搬运。
 
 ```math
-\text{OI}_{\text{linear}}(B) \approx \frac{2 \cdot B \cdot D^2}{b_w \cdot D^2} = \frac{2B}{b_w}
+\mathrm{OI}=\frac{2BD^2}{b_wD^2+4BD}=\frac{2BD}{b_wD+4B}
 ```
 
-其中 `B` 为当前并发批大小（token 数），`D` 为隐藏维度，`b_w` 为单个权重参数的字节数（BF16=2、FP8=1、INT4=0.5）。
+只有权重流量占主导时，才近似为 2B/b_w。对拐点 R 解不等式，首次达到它的整数行数为 ⌈RwD/(2D−4R)⌉，其中 w = b_w。若 R ≥ D/2，有限 B 无法达到。
 
-用 Python 实测 `D = 4096` 的精确算术强度（含激活读写）：
+取 D = 4096。下表仅换权重存储，输入输出始终 16 位。
 
-| Batch `B` | BF16 (`b_w=2`) | FP8 (`b_w=1`) | W4A16 (`b_w=0.5`) | 对比 H100 BF16 拐点（295） |
-|---:|---:|---:|---:|---|
-| `1` | 1.0 | 2.0 | 4.0 | 全部深陷访存泥潭 |
-| `32` | 31.5 | 63.0 | 120.5 | 仍全面受限于 HBM 带宽 |
-| `128` | 120.5 | 240.9 | **409.6** | **W4A16 率先跨过 BF16 拐点！** |
-| `512` | **409.6** | **819.2** | 1024.0 | BF16 / FP8 均进入算力饱和区 |
+| B | BF16 | 8 位 | 4 位 |
+|---:|---:|---:|---:|
+| 1 | 1.0 | 2.0 | 4.0 |
+| 32 | 31.5 | 62.1 | 120.5 |
+| 128 | 120.5 | 227.6 | 409.6 |
+| 512 | 409.6 | 682.7 | 1024.0 |
 
-这解释了为什么 **W4A16 仅量化权重、计算仍用 FP16/BF16，却能在中小 Batch 下把 Decode 速度翻倍甚至翻四倍**：因为权重搬运字节缩成 `1/4`，线性层拐点 Batch `B* ≈ Ridge · b_w / 2` 也缩小为 `1/4`！
+例如 R = 200，三种权重首次达到拐点分别需要 222、111、56 行。换成 BF16 参考档，16 位权重需 345 行，图中相邻可选档是 256 与 512。
 
-### 定律 2：全注意力 Decode 的算术强度与分组 {#定律-2attention-decode-算术强度-2-g-b_kv彻底不吃-batch-红利}
+### 每组 Query 共读一份 KV，为什么 B 会约掉？ {#定律-2attention-decode-算术强度-2-g-b_kv彻底不吃-batch-红利}
 
 假设各请求独立读取历史 KV，每组查询头只从显存读取一次对应的 K 和 V，只统计 QK 与 AV。即使请求共享前缀存储，能否合并读取仍取决于内核。对一组 GQA，有
 
@@ -133,10 +128,10 @@ theory-roofline-lab
 批量扩大时，计算量和历史读取量同比增加。此时 `B` 和 `S` 在比值中约掉，并不意味着并发对硬件利用率没有影响。
 
 - 标准 **MHA**（BF16，`g=1`）的算术强度为 1 FLOP/B。
-- **GQA-8（BF16, `g=8, b_kv=2`）**：`OI = 8.0 FLOPs/Byte`；升级 **FP8 KV（`b_kv=1`）** 翻倍至 `16.0 FLOPs/Byte`；
+- 若 64 个查询头共享 8 个 KV 头，则 g = 8。BF16 KV 对应 8 FLOP/B，改成每元素 1 B 后为 16 FLOP/B。这里未计比例尺。
 - **MLA** 吸收权重后改变了缓存布局与乘法维度，需要按潜向量和位置分支另算。
 
-### 定律 3：单请求 Decode 的物理速度天花板怎么秒算？
+### 每步读完 64 GB 权重，光搬运要多久？ {#定律-3单请求-decode-的物理速度天花板怎么秒算}
 
 当 `B=1`、上下文短，且每步都从显存读一次全部激活权重时，可以只看权重传输的时间下界。
 
@@ -146,13 +141,13 @@ T_{\text{decode\_min}} \approx \frac{N_{\text{active}} \cdot b_w}{\text{HBM\_BW}
 
 其中 `N_active` 为单步激活参数量，`b_w` 为权重单参数字节数，`HBM_BW` 为显存有效带宽。
 
-以 **32B Dense 模型**跑在单张 **H100（3.35 TB/s）** 为例（Python 精确验算）：
+假设 32B Dense 每步读完裸权重，按单卡 3.35 TB/s 估算。
 
-- **BF16（64 GB）**：`64 / 3350 ≈ 19.10 ms/tok`，在上述假设下约 52 tok/s。
-- **FP8（32 GB）**：`32 / 3350 ≈ 9.55 ms/tok`（物理极限 **~105 tok/s**）；
-- **W4A16（16 GB）**：`16 / 3350 ≈ 4.78 ms/tok`（物理极限 **~209 tok/s**）。
+- BF16 读 64 GB，至少约 19.10 ms。
+- 8 位读 32 GB，至少约 9.55 ms。
+- 4 位读 16 GB，至少约 4.78 ms。
 
-而在同等硬件上，像 `Qwen3.8-Flash-Next`（仅 **6B 激活**）或 `MiniMax-M2.5`（仅 **10B 激活**）这种超稀疏 MoE，单步读权重体量只有 32B Dense 的几分之一，这正是它们轻松跑出 100–200+ tok/s 的硬物理底气。
+多卡时先按每个 rank 真实分片与副本重算，再看 collective 与计算重叠后的关键路径。不能把单卡结果直接除以卡数，也不能用一个 GEMM 的位置预测整场吞吐。
 
 ### 带宽 2 TB/s，为什么读历史 KV 至少要约 1 ms？ {#request-case}
 
@@ -164,7 +159,7 @@ T_{\text{decode\_min}} \approx \frac{N_{\text{active}} \cdot b_w}{\text{HBM\_BW}
 假设峰值 200 TFLOP/s、带宽 2 TB/s（十进制），拐点为 100 FLOP/B。两项下界取大，`max(0.0624, 1.0402) ≈ 1.04 ms`。这里只估算历史注意力，完整 TPOT 还要算其他操作和调度。
 
 ## 参考资料
-文中硬件拐点、线性层算术强度、32B Decode 时延下界及 Attention `2g/b_kv` 算术强度均已在 Python 3.12 实测验算通过。
+- [NVIDIA H100 规格](https://www.nvidia.com/en-us/data-center/h100/) · 对标注结构化稀疏的峰值，表中按一半估算稠密值。
 
 - [Austin et al., How to Scale Your Model: Roofline & Inference](https://jax-ml.github.io/scaling-book/inference/)
 - [Williams et al., Roofline: An Insightful Visual Performance Model for Multicore Architectures](https://dl.acm.org/doi/10.1145/1498765.1498785)

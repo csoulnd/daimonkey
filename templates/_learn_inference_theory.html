@@ -128,44 +128,61 @@
 </figure>
 {% elif kind == 'roofline_lab' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-theory-lab="roofline" aria-label="交互式 Roofline 模型与 Batch 拐点理论计算器">
-  <figcaption>交互实验室：调节硬件、权重精度、Batch 与 GQA 分组，实时观察线性层与 Attention 在 Roofline 上的落点</figcaption>
+  <figcaption>Batch 增大时，GEMM 和历史 KV 各走到哪里？</figcaption>
   <div class="learn-math-control" hidden role="group" aria-label="Roofline 理论参数设置">
     <button type="button" class="is-active" data-rf-hw="h100_bf16">H100 BF16 (989T / 3.35TB/s)</button>
     <button type="button" data-rf-hw="h100_fp8">H100 FP8 (1979T / 3.35TB/s)</button>
-    <button type="button" data-rf-hw="a910b_fp16">昇腾 910B FP16 (320T / 1.6TB/s)</button>
+    <button type="button" data-rf-hw="a910b_fp16">教学档 FP16 (320T / 1.6TB/s)</button>
   </div>
   <div class="learn-theory-sliders" hidden data-rf-sliders>
     <label>Batch Size (B): <strong data-rf-b-val>16</strong>
       <input type="range" min="0" max="9" step="1" value="4" data-rf-b aria-label="Batch Size 档位">
     </label>
-    <label>权重位宽: <strong data-rf-w-val>BF16 (2B)</strong>
+    <label>权重位宽
       <select data-rf-w aria-label="权重精度">
         <option value="2" selected>BF16 (2 B/param)</option>
-        <option value="1">FP8 / INT8 (1 B/param)</option>
+        <option value="1">8 位 (1 B/param)</option>
         <option value="0.5">W4A16 (0.5 B/param)</option>
       </select>
     </label>
-    <label>注意力 KV 复用组 (g): <strong data-rf-g-val>GQA-8 (g=8)</strong>
+    <label>KV 位宽
+      <select data-rf-kv aria-label="KV 每元素字节">
+        <option value="2">16 位 (2 B)</option>
+        <option value="1">8 位 (1 B)</option>
+      </select>
+    </label>
+    <label>复用组 g
       <select data-rf-g aria-label="注意力头分组">
         <option value="1">MHA (g=1, 无复用)</option>
         <option value="8" selected>GQA-8 (g=8)</option>
-        <option value="64">MLA 吸收态 (g≈64)</option>
+        <option value="64">MQA (64 Q / 1 KV)</option>
       </select>
     </label>
   </div>
   <div class="learn-arch-svg">
     <svg viewBox="0 0 820 310" role="img" aria-label="双对数坐标 Roofline 曲线与线性层、Attention Decode 落点实时对比图" data-rf-svg="1">
-      <!-- 坐标网格与轴 -->
+      <style>
+        [data-rf-svg] text {font-size:13px!important}
+        @media(max-width:800px){
+          [data-rf-plot] text {display:none}
+          [data-rf-svg] text {font-size:30px!important}
+          [data-rf-plot] circle {r:11px} [data-rf-plot] circle:first-of-type {r:17px}
+          [data-rf-svg] polyline {stroke-width:5px}
+        }
+      </style>
       <rect x="66" y="22" width="716" height="232" rx="4" fill="var(--bg)" stroke="var(--line)"/>
       <!-- 纵轴与横轴刻度文字 -->
-      <text x="16" y="142" class="fam-mono-dim" transform="rotate(-90 16 142)">有效算力 (TFLOPS, log)</text>
-      <text x="424" y="294" text-anchor="middle" class="fam-mono-dim">算术强度 OI = FLOPs / Byte（对数坐标：1 → 10 → 100 → 1000+）</text>
+      <text x="65" y="22" class="fam-mono-dim">TFLOP/s</text>
+      <text x="424" y="302" text-anchor="middle" class="fam-mono-dim">OI (FLOP/B, log)</text>
       <!-- 横轴标尺 -->
-      <text x="90" y="272" text-anchor="middle" class="fam-mono-dim">1</text>
-      <text x="275" y="272" text-anchor="middle" class="fam-mono-dim">10</text>
-      <text x="460" y="272" text-anchor="middle" class="fam-mono-dim">100</text>
-      <text x="645" y="272" text-anchor="middle" class="fam-mono-dim">1000</text>
-      <!-- 参考网格线 -->
+      <text x="90" y="275" text-anchor="middle" class="fam-mono-dim">1</text>
+      <text x="275" y="275" text-anchor="middle" class="fam-mono-dim">10</text>
+      <text x="460" y="275" text-anchor="middle" class="fam-mono-dim">100</text>
+      <text x="645" y="275" text-anchor="middle" class="fam-mono-dim">1000</text>
+      <text x="61" y="248" text-anchor="end" class="fam-mono-dim">1</text>
+      <text x="61" y="185" text-anchor="end" class="fam-mono-dim">10</text>
+      <text x="61" y="122" text-anchor="end" class="fam-mono-dim">100</text>
+      <text x="61" y="59" text-anchor="end" class="fam-mono-dim">1k</text>
       <line x1="90" y1="22" x2="90" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
       <line x1="275" y1="22" x2="275" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
       <line x1="460" y1="22" x2="460" y2="254" stroke="var(--line)" stroke-dasharray="3,3"/>
@@ -173,25 +190,25 @@
       <!-- 动态绘制层：由 learn-math.js 渲染 Roofline 折线、拐点虚线与两个落点 -->
       <g data-rf-plot="1">
         <!-- 静态默认兜底（H100 BF16, B=16, W=2B, g=8） -->
-        <polyline points="66,246 547,48 782,48" fill="none" stroke="var(--hue-blue)" stroke-width="2.5"/>
-        <line x1="547" y1="48" x2="547" y2="254" stroke="var(--dim)" stroke-dasharray="4,3"/>
-        <text x="554" y="66" class="fam-mono" fill="var(--hue-blue)">拐点 Ridge ≈ 295 FLOPs/B</text>
-        <text x="240" y="130" class="fam-mono-dim">← 访存带宽受限斜坡（Memory-bound）</text>
-        <text x="600" y="38" class="fam-mono-dim">算力受限平台（Compute-bound）</text>
-        <circle cx="313" cy="144" r="7" fill="var(--hue-orange)"/>
-        <text x="325" y="141" class="fam-mono" fill="var(--hue-orange)">线性层 Decode (OI≈16)</text>
-        <circle cx="257" cy="168" r="7" fill="var(--hue-green)"/>
+        <polyline points="66,223 547,59 782,59" fill="none" stroke="var(--hue-blue)" stroke-width="2.5"/>
+        <line x1="547" y1="59" x2="547" y2="254" stroke="var(--dim)" stroke-dasharray="4,3"/>
+        <text x="554" y="91" class="fam-mono" fill="var(--hue-blue)">拐点 Ridge ≈ 295 FLOPs/B</text>
+
+        <text x="560" y="16" class="fam-mono-dim">BF16 · 989 TFLOP/s</text>
+        <circle cx="312" cy="139" r="7" fill="var(--hue-orange)"/>
+        <text x="325" y="128" class="fam-mono" fill="var(--hue-orange)">线性层 Decode (OI≈16)</text>
+        <circle cx="257" cy="158" r="7" fill="var(--hue-green)"/>
         <text x="269" y="182" class="fam-mono" fill="var(--hue-green)">Attention Decode (OI=8，不随 B 增长)</text>
       </g>
     </svg>
   </div>
   <div class="learn-tensor-meta" data-rf-meta>
     <span class="learn-tensor-badge">硬件拐点 Ridge: <code>295.2 FLOPs/B</code></span>
-    <span class="learn-tensor-badge">线性层 OI: <code>~16.0 FLOPs/B</code></span>
-    <span class="learn-tensor-badge">满载拐点 Batch B*: <code>~296</code></span>
+    <span class="learn-tensor-badge">线性层 OI: <code>15.9 FLOPs/B</code></span>
+    <span class="learn-tensor-badge">理论交叉 B*: <code>345</code></span>
     <span class="learn-tensor-badge is-warn">Attention Decode OI: <code>8.0 FLOPs/B（与 B 无关）</code></span>
   </div>
-  <div class="learn-math-calculation" data-rf-note aria-live="polite">当前 B=16 下，线性层和 Attention 均位于斜坡左侧（访存受限）；调大 Batch 可把橙点推向拐点右侧，但绿点（Attention 读 KV）纹丝不动——这正是长上下文解码与 GQA/MLA 的物理根源。</div>
+  <div class="learn-math-calculation" data-rf-note aria-live="polite">B=16，两项均在带宽侧。权重和 KV 精度独立选择，输入输出按 16 位计。</div>
 </figure>
 {% elif kind == 'memory_lab' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-theory-lab="memory" aria-label="交互式 LLM 推理显存全景与最大并发账本计算器">

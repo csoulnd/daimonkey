@@ -14,13 +14,11 @@ version: "v0.3"
 
 # FFN、激活函数、Norm 与残差
 
-如果说 Attention 负责把不同位置 token 的信息汇聚到一起，那么紧随其后的 **FFN（前馈网络 / MLP）** 就是每个 token 独立消化和变换特征的主力——在传统 Dense 大模型中，**FFN 通常占据了全模型约 2/3 的参数量与矩阵乘法算力**。
+在门控 FFN 中，两个形状完全相同的投影，交换顺序却会得到不同结果。再看归一化，把一行所有特征同时加 1，LayerNorm 和 RMSNorm 也会给出不同的响应。
 
-而让 FFN 不至于坍缩成单层线性变换的核心就是**激活函数**，让几十上百层网络能稳定前向传播的核心则是 **Norm（归一化）与残差主干**。
+## 1. 为什么 SiLU 的输出还能是负数？ {#1-激活函数非线性来源与常见类型全览}
 
-## 1. 激活函数：非线性来源与常见类型全览
-
-如果没有非线性激活函数，连续两层矩阵乘法 `(X W₁) W₂ = X (W₁ W₂)` 在数学上等价于单层线性变换，堆再多层也无法表达复杂函数。在标准 Transformer Block 中，最核心的逐元素非线性就发生在 FFN 内部。
+连续两次线性投影可以合成一次。ReLU 将负数截为零，SiLU 用正的 sigmoid 值乘回输入，因此负数仍可通过。门控结构又多了一次与另一条分支的逐元素乘法。
 
 切换下方交互图的 5 种常见激活函数，直观对比公式、典型输入点的输出数值、稀疏性与工程特点：
 
@@ -32,53 +30,54 @@ arch-ffn-act
 
 | 激活 / 门控类型 | 核心公式 | 数值与表达特性 | 推理与量化工程视角 | 代表模型 |
 |---|---|---|---|---|
-| **ReLU** | `max(0, x)` | 负半轴直接截断为 `0`，计算极简；存在负区梯度消失风险 | **天然激活稀疏**（大量输出为 0，利于稀疏加速）；全非负分布偏斜，更适合非对称量化 | 原始 Transformer、早期 OPT |
-| **ReLU²（Squared ReLU）** | `max(0, x)²` | 负半轴为 `0`，正半轴平方放大强特征、梯度平滑 | 稀疏度比 ReLU 更高，计算仍是简单乘加，部分新架构用来兼顾精度与激活稀疏性 | Primer、部分 Nemotron / 稀疏友好模型 |
+| ReLU | max(0, x) | 负半轴归零 | 零值能否省计算取决于稀疏支持 | 原始 Transformer |
+| ReLU² | max(0, x)² | 同一输入的数学零点与 ReLU 相同 | 大正值平方后更易上溢 | Primer |
 | **GELU** | `x · Φ(x)`（常作 tanh 近似） | 负半轴有轻微平滑下凹而非硬截断，曲线处处可微 | 含超越函数（`tanh` / `erf`），需靠 SFU / Vector 单元与算子融合降低开销 | BERT、GPT-2 / GPT-3、部分 ViT |
 | **SiLU / Swish** | `x · σ(x) = x / (1 + e⁻ˣ)` | 形态接近 GELU、平滑非单调，现代门控 FFN 的标准基石 | 依赖指数运算 `exp`，通常不单独落盘而是直接融进门控乘法 | 现代主流门控 FFN 内核 |
-| **SwiGLU / GeGLU（门控家族）** | `down(act(x W_gate) ⊙ (x W_up))` | `SwiGLU` 用 `SiLU`，`GeGLU` 用 `GELU`；一条支路负责非线性“开关门控”，另一条支路保留线性特征相乘 | **现代 LLM 绝对主流**；因多出一条门控矩阵变为 3 矩阵结构，门控输出常带大幅离群值，是激活量化重点关注位置 | **LLaMA / Qwen / DeepSeek / GLM / Gemma** |
+| SwiGLU / GEGLU | down(act(gate) ⊙ up) | 分别用 SiLU、GELU | 量化时检查乘积离群值 | Llama 使用 SwiGLU |
 
-## 2. 门控 FFN 的形状、参数账本与算子融合
+## 2. 两路投影形状一样，为什么不能交换？ {#2-门控-ffn-的形状参数账本与算子融合}
 
-传统 2 矩阵 FFN（`up [D, 4D] → act → down [4D, D]`）总参数量是 `8 D²`。升级为 **SwiGLU 3 矩阵门控 FFN**（`W_gate`、`W_up`、`W_down` 各 `[D, I]` 或 `[I, D]`）后，为保持总参数量依然接近 `8 D²`，现代模型通常把中间维 `I` 设为约 **`(8 / 3) D`**（并向上取整到 128 或 256 的倍数以对齐 Tensor Core / Cube 分块）。
+取 gate = 1、up = 2，乘积 SiLU(1) × 2 ≈ 1.462。交换后 SiLU(2) × 1 ≈ 1.762。上图 SwiGLU 档固定 up = 2，显示的是降维之前的乘积。
 
-注意：**FFN 严格逐 token 独立计算**，token 之间完全不交互，输入 `[T, D]` 经过升维 `[T, I]` 再降维回到 `[T, D]`，序列长度 `T` 始终不变。
+忽略偏置，普通 FFN 的两次投影共 2DI 个参数，SwiGLU 的 gate、up、down 共 3DI。若要与宽度 4D 的普通 FFN 等参数，可取 I ≈ 8D/3。实际宽度和对齐取决于模型配置。
 
-在推理工程中，因为激活函数本身是典型的 **Memory-bound 逐元素算子**，vLLM / SGLang / TensorRT-LLM / MindIE 几乎必做两项经典融合（点击下方交互图标签 ① 查看）：
+Dense FFN 对每行复用同一组权重。MoE 中一个专家只处理分给它的行，再按路由权重汇合。图中 T 是参与本次投影的行数。
 
 ```learn-diagram
 arch-ffn-norm
 ```
 
-1. **合并 `W_gate` 与 `W_up`（`gate_up_proj`）**：把两次 `[T, D] @ [D, I]` 合并成一次 `[T, D] @ [D, 2I]` 大矩阵乘，输入 `x` 只从 HBM 读一次，同时提高矩阵计算单元利用率；
-2. **融合激活与门控乘（`silu_and_mul`）**：把 `[T, 2I]` 拆成前半 `a` 和后半 `b`，在片上寄存器/SRAM 里一次性算出 `SiLU(a) ⊙ b` 写回 `[T, I]`，彻底省掉把 `SiLU(a)` 中间结果落回 HBM 再读出来的额外带宽！
+1. **合并投影**。按行向量约定，[T,D] 乘 [D,2I] 得到两路结果。合并可减少发射次数，不保证 HBM 只读一次输入。
+2. **融合门控**。直接生成 [T,I]，若原路径单独写出再读取 SiLU(gate)，融合可省去这一对中间读写。BF16 下逻辑量为 4TI B。小张量要看启动成本，大张量还要看缓存与分块，不据此承诺加速。
 
 ## 3. Norm（LayerNorm vs RMSNorm）与残差主干
 
-### 3.1 为什么现代 LLM 全面转向 RMSNorm？
+### 3.1 所有特征一起加 1，哪种归一化会抵消它？ {#31-为什么现代-llm-全面转向-rmsnorm}
 
-归一化沿**每个 token 自身的特征轴 `dim = -1`** 计算统计量（绝不跨 token 或跨 batch，否则会泄露未来 token 信息！）：
+对 [T,D] 的每一行，取 μ 为该行均值。LayerNorm 先减均值，再除以带 ε 的总体标准差项。RMSNorm 直接用原值的均方。
 
-- **LayerNorm**：同时减均值、除标准差，再乘缩放 `γ` 加偏置 `β`；需要遍历统计均值与方差两次，还多一份偏置参数；
-- **RMSNorm（Root Mean Square Norm）**：直接省去“去均值”和偏置 `β`，只除以特征向量的均方根再乘缩放 `γ`：
+```math
+\operatorname{LayerNorm}(x)=\frac{x-\mu}{\sqrt{\operatorname{mean}((x-\mu)^2)+\varepsilon}}\odot\gamma+\beta
+```
 
 ```math
 \operatorname{RMSNorm}(x) = \frac{x}{\sqrt{\dfrac{1}{D}\displaystyle\sum_{i=1}^{D} x_i^2 + \varepsilon}} \odot \gamma
 ```
 
-其中 `x` 为单个 token 的 `D` 维特征向量，`ε` 为防止除零的极小常数（如 `10⁻⁶`），`γ` 为可学习的逐通道缩放参数，`⊙` 表示逐元素相乘。
+令 γ = 1、β = 0，仅为手算非退化输入暂取 ε = 0。把 [3,4] 换成 [4,5]，两行减均值后都是 [−0.5,0.5]，LayerNorm 均为 [−1,1]。RMSNorm 的分母从 √12.5 变为 √20.5，方向和结果都改变。
 
-在保持同等精度下，RMSNorm 减少了约 1/3 的归约统计量，且更易与前一步的残差相加融合成单个 **`fused_add_rmsnorm`** kernel（工程里注意内部平方求和通常提升到 **FP32 累加**，避免 BF16/FP16 下平方和溢出或精度损失）。
+实际保留模型的 ε，放在根号内。若 x 全零，正 ε 可避免 0/0。统一放大输入时，ε 的相对影响也会改变。少算均值不意味着固定节省三分之一时间。
 
 ### 3.2 Pre-Norm 残差主干与 QK-Norm
 
-- **Pre-Norm vs Post-Norm**：原始 Transformer 把 Norm 放在残差相加之后（Post-Norm），层数加深后训练极难稳定；现代大模型普遍采用 **Pre-Norm**（`x = x + Sublayer(Norm(x))`），保留了一条从第 1 层直通最后一层的**无损恒等残差通路（Identity Path）**；
-- **QK-Norm**：近年来部分新架构（如 Qwen3、Gemma-2/3 等）在 Attention 投影出 Q 和 K 后、做点积前，对每个头的 Q 和 K 额外施加一次轻量的 RMSNorm，专门防止超深层或长上下文中注意力 logits 暴涨导致的数值不稳定。
+- **Pre-Norm** 为 x + Sub(Norm(x))，残差支路绕过 Norm。Post-Norm 为 Norm(x + Sub(x))。二者相加与归一化的顺序不同。
+- **QK-Norm** 在注意力打分前处理 Q 和 K。例如按头归一化时归约的是头维，区别于主干对整行隐藏特征归一化。
 
 ```python
 import math
 
-# 纯 Python 验证：RMSNorm 沿特征轴独立归一化，且与 SwiGLU 门控输出数值吻合
+# 用非零向量隔离 RMS 分母，并验证门控的次序
 def silu(x):
     return x / (1.0 + math.exp(-x))
 
@@ -90,19 +89,25 @@ x = [1.0, -2.0, 2.0, 0.0]
 y = rmsnorm(x, [1.0, 1.0, 1.0, 1.0], eps=0.0)
 # 均方根 sqrt((1+4+4+0)/4) = 1.5
 assert all(abs(a - b) < 1e-12 for a, b in zip(y, [1/1.5, -2/1.5, 2/1.5, 0.0]))
-assert abs(silu(0.0)) < 1e-12 and silu(-1.0) < 0.0 < silu(1.0)
+assert abs(silu(1.0) * 2 - 1.46211715726) < 1e-10
+assert silu(2.0) > silu(1.0) * 2
 ```
 
 ## 排查 FFN 与 Norm 问题的要点
 
-1. **查归约轴与累加精度**：RMSNorm 必须沿最后一轴 `dim = -1` 做 FP32 平方和累加，且保留 `eps`（常为 `1e-5` 或 `1e-6`）防全零向量除零；
-2. **查权重切分与融合顺序**：采用 `gate_up_proj` 合并权重配合张量并行（TP）时，必须按 `gate` 和 `up` 各自切列再拼接，绝不能把整张 `[D, 2I]` 从正中间一刀切开（否则 Rank 0 全是 gate、Rank 1 全是 up！）；
-3. **查激活量化离群值**：SwiGLU 门控输出（`down_proj` 的输入）经常出现极端离群值，是 `W8A8` 量化掉点的高发区。
+1. **查归约轴与精度**。与 FP32 参考对比，核对平方、求和、缩放和写回各自的 dtype。数学定义不规定每个内核的累加精度。
+2. **查 TP 配对**。若本地要直接做门控，每个 rank 需拿到同一组通道的 gate 与 up。将按支路拼接的 [D,2I] 正中切给两卡会把它们拆散。
+3. **查残差返回值**。以 [VA 的 AscendRMSNorm.forward_oot](https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/layernorm.py#L95-L121) 为例，省略可选偏置后，调用关系如下。
 
-下一篇[MoE：路由、专家与推理影响](/learn/inference/moe)将把单个稠密 FFN 扩展成几十上百个稀疏专家，拆解条件计算与条件记忆的双轴稀疏架构。
+```text
+x             → npu_rms_norm      → y
+x, residual   → Add 与 RMSNorm 融合 → y, residual_new
+```
+
+第二行的两个输入由融合算子内部相加，下一层还需要相加后的残差。自定义扩展开启且设备支持对应能力时才走带 bias 的自定义实现，否则调用 torch_npu.npu_add_rms_norm。可以在[算子分派实验](/learn/inference/operator-dispatch-and-fusion)对照两条路径。
 
 ## 参考资料
-文中纯 Python RMSNorm 与 SiLU 数值验证已在 Python 3.12 实测断言通过。
+- [Ba et al., Layer Normalization](https://arxiv.org/abs/1607.06450)
 
 - [Shazeer, GLU Variants Improve Transformer (SwiGLU / GeGLU)](https://arxiv.org/abs/2002.05202)
 - [Zhang & Sennrich, Root Mean Square Layer Normalization (RMSNorm)](https://arxiv.org/abs/1910.07467)

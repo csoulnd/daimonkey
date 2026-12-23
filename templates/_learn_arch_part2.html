@@ -74,9 +74,9 @@
     <button type="button" role="tab" aria-selected="false" data-act-key="silu">④ SiLU (Swish)</button>
     <button type="button" role="tab" aria-selected="true" class="is-active" data-act-key="swiglu">⑤ SwiGLU（主流门控）</button>
   </div>
-  <div class="learn-quant-grid" data-act-grid role="group" aria-label="激活函数在五个典型输入点的输出值">
-    {% for x, y in [('-2.0', '-0.24'), ('-1.0', '-0.27'), ('0.0', '0.00'), ('1.0', '+0.73'), ('2.0', '+1.76')] %}
-    <div class="learn-quant-card"><small>输入 x</small><b>{{ x }}</b><span class="learn-quant-arrow">↓ SiLU(x)</span><code class="is-part-c">{{ y }}</code><small>× up(x) 门控</small></div>
+  <div class="learn-quant-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr))" data-act-grid role="group" aria-label="激活函数在五个典型输入点的输出值">
+    {% for x, y in [('-2.0', '-0.48'), ('-1.0', '-0.54'), ('0.0', '0.00'), ('1.0', '+1.46'), ('2.0', '+3.52')] %}
+    <div class="learn-quant-card"><small>输入 x</small><b>{{ x }}</b><span class="learn-quant-arrow">↓ 2·SiLU(x)</span><code class="is-part-c">{{ y }}</code><small>up = 2 · 降维前</small></div>
     {% endfor %}
   </div>
   <div class="learn-tensor-meta" data-act-meta>
@@ -85,7 +85,7 @@
     <span class="learn-tensor-badge is-warn">融合算子: <code>gate+up 合并 GEMM + silu_and_mul</code></span>
     <span class="learn-tensor-badge">代表模型: <code>LLaMA / Qwen / DeepSeek / GLM</code></span>
   </div>
-  <div class="learn-math-calculation" data-act-note aria-live="polite">SwiGLU 用一条平滑非线性门控支路（SiLU）逐元素调制另一条线性支路（up），表达力显著优于传统 2 矩阵 FFN，是现代 LLM 绝对主流。</div>
+  <div class="learn-math-calculation" data-act-note aria-live="polite">此处 x 是 gate 投影结果。固定 up = 2，切换 SiLU 与 SwiGLU 比较乘积，之后仍需 down 投影。</div>
 </figure>
 {% elif kind == 'ffn_norm' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="ffn_norm" aria-label="门控 FFN 融合、LayerNorm 对比 RMSNorm 与 Pre-Norm QK-Norm">
@@ -97,11 +97,11 @@
   </div>
   <div class="learn-scheme-flow" data-norm-flow>
     <div class="learn-scheme-box is-part-a"><small>合并投影</small><strong>gate_up_proj</strong><span>把 W_gate 和 W_up 拼成 1 次 [T, D]@[D, 2I] 大 GEMM</span></div>
-    <div class="learn-scheme-box is-part-b"><small>融合激活</small><strong>silu_and_mul</strong><span>片上切半同时算 SiLU(a)⊙b，省 1 次完整 HBM 读写</span></div>
+    <div class="learn-scheme-box is-part-b"><small>融合激活</small><strong>silu_and_mul</strong><span>SiLU(a)⊙b 可避免中间激活写回再读</span></div>
     <div class="learn-scheme-box is-part-c"><small>降维投影</small><strong>down_proj</strong><span>[T, I] @ [I, D] → 回到隐藏维 D</span></div>
     <div class="learn-scheme-box is-part-d"><small>残差融合</small><strong>fused_add_rmsnorm</strong><span>残差相加与下层 RMSNorm 常融进同一个 Kernel</span></div>
   </div>
-  <div class="learn-math-calculation" data-norm-note aria-live="polite">激活函数与 Norm 都是典型 Memory-bound 逐元素算子：vLLM 等框架通过 gate_up 合并、silu_and_mul 与 fused_add_rmsnorm 把 HBM 读写压到最低。</div>
+  <div class="learn-math-calculation" data-norm-note aria-live="polite">Norm 包含特征归约。图中最后一步跨到下一次归一化，融合与否要看残差接口与后端支持。</div>
 </figure>
 {% elif kind == 'moe_route' %}
 <style>

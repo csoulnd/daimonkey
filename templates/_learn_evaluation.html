@@ -178,73 +178,76 @@
 {% elif kind == 'acc_svg' %}
 <figure class="learn-math learn-arch-svg" data-eval-diagram="acc" aria-label="三层精度校验金字塔与逐层余弦相似度二分定位图">
   <figcaption>精度评测与误差归因：L1 Logits 对齐 → L2 分布快筛 → L3 生成回归，以及逐层二分定位异常算子</figcaption>
-  <svg viewBox="0 0 820 445" role="img" aria-label="左栏展示三层递进的精度校验金字塔，右栏展示从 L0 到 L40 逐层余弦相似度曲线在第 24 层断崖下跌从而二分定位异常层的示意图">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:8px">
+  <svg viewBox="6 6 396 412" role="img" aria-label="从 L1 张量对齐到 L3 任务复测">
     <!-- 左栏：三层精度验证金字塔 (x: 12..396) -->
     <rect x="12" y="12" width="384" height="400" rx="10" fill="var(--bg)" stroke="var(--hue-violet)" stroke-width="1.2"/>
-    <text x="26" y="36" class="fam-vendor" fill="var(--hue-violet)">① 三层递进精度验证体系（从快到全）</text>
+    <text style="font-size:15px" x="26" y="36" class="fam-vendor" fill="var(--hue-violet)">① 三层递进精度验证体系（从快到全）</text>
 
     <!-- L3 顶层：端到端生成式任务回归 -->
     <rect x="52" y="54" width="304" height="102" rx="8" fill="var(--hue-violet)" fill-opacity="0.16" stroke="var(--hue-violet)"/>
-    <text x="204" y="76" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">L3 · 生成式端到端任务回归（上线黄金标准）</text>
-    <text x="204" y="96" text-anchor="middle" class="fam-box-s">AIME / LiveCodeBench / RULER / BFCL / SWE-bench</text>
-    <text x="204" y="114" text-anchor="middle" class="fam-box-s">测 Pass@k / Avg@n，抓量化长思考链与格式崩塌</text>
-    <text x="204" y="136" text-anchor="middle" class="fam-mono-dim">耗时：小时级 · 必须严控 Chat Template 与截断</text>
+    <text style="font-size:15px" x="204" y="76" text-anchor="middle" class="fam-box-t" fill="var(--hue-violet)">L3 · 按协议做生成回归</text>
+    <text style="font-size:15px" x="204" y="96" text-anchor="middle" class="fam-box-s">数学 · 代码 · 长文 · 工具调用</text>
+    <text style="font-size:15px" x="204" y="114" text-anchor="middle" class="fam-box-s">区分 pass@k 和 Avg@n</text>
+    <text style="font-size:15px" x="204" y="136" text-anchor="middle" class="fam-mono-dim">逐题配对 · 记录新退化与新修复</text>
 
     <!-- L2 中层：PPL 与 Log-Likelihood 快筛 -->
     <rect x="38" y="168" width="332" height="104" rx="8" fill="var(--hue-blue)" fill-opacity="0.14" stroke="var(--hue-blue)"/>
-    <text x="204" y="190" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">L2 · 困惑度（PPL）与多项选择 Log-Likelihood</text>
-    <text x="204" y="210" text-anchor="middle" class="fam-box-s">WikiText-2 / MMLU-Pro 对数似然（无需采样，零随机方差）</text>
-    <text x="204" y="228" text-anchor="middle" class="fam-box-s">5 分钟拦截权重错位、Scale 加载错误等灾难性 Bug</text>
-    <text x="204" y="250" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">警示：PPL 正常 ≠ 数学/代码/工具调用不掉点！</text>
+    <text style="font-size:15px" x="204" y="190" text-anchor="middle" class="fam-box-t" fill="var(--hue-blue)">L2 · PPL 与选项对数似然</text>
+    <text style="font-size:15px" x="204" y="210" text-anchor="middle" class="fam-box-s">固定输入，无需采样生成</text>
+    <text style="font-size:15px" x="204" y="228" text-anchor="middle" class="fam-box-s">固定分词和 mask，按有效 token 汇总损失</text>
+    <text style="font-size:15px" x="204" y="250" text-anchor="middle" class="fam-mono" fill="var(--hue-orange)">平均损失可能掩盖局部退化</text>
 
     <!-- L1 底层：微观数值与 Logits 对齐 -->
     <rect x="24" y="284" width="360" height="114" rx="8" fill="var(--hue-green)" fill-opacity="0.14" stroke="var(--hue-green)"/>
-    <text x="204" y="306" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">L1 · 逐层隐状态与末位 Logits 微观对齐（最快最准）</text>
-    <text x="204" y="326" text-anchor="middle" class="fam-box-s">同一批固定 Prompt 跑「BF16 基线」vs「量化/新后端/NPU」</text>
-    <text x="204" y="346" text-anchor="middle" class="fam-mono">Cosine Sim (&gt;0.999) · KL 散度 · Top-1/Top-5 一致率</text>
-    <text x="204" y="370" text-anchor="middle" class="fam-box-s">毫秒级暴露融合算子、RoPE 索引、NZ 转置或 KV 写错位</text>
+    <text style="font-size:15px" x="204" y="306" text-anchor="middle" class="fam-box-t" fill="var(--hue-green)">L1 · 固定前缀，比较隐状态与 logits</text>
+    <text style="font-size:15px" x="204" y="326" text-anchor="middle" class="fam-box-s">基线和候选使用相同的输入 token</text>
+    <text style="font-size:15px" x="204" y="346" text-anchor="middle" class="fam-mono">绝对误差 · 余弦 · KL · Top-1</text>
+    <text style="font-size:15px" x="204" y="370" text-anchor="middle" class="fam-box-s">近零参考值看绝对差，非有限值单独检查</text>
 
+  </svg>
+  <svg viewBox="406 6 408 412" role="img" aria-label="第 24 层出现明显偏差的教学示例">
     <!-- 右栏：逐层二分定位诊断曲线 (x: 412..808) -->
     <rect x="412" y="12" width="396" height="400" rx="10" fill="var(--bg)" stroke="var(--hue-cyan)"/>
-    <text x="426" y="36" class="fam-vendor" fill="var(--hue-cyan)">② 精度异常二分定位法（逐层 Cosine Sim 诊断）</text>
-    <text x="426" y="54" class="fam-sub">遇到端到端掉点别盲猜！抓取逐层隐藏态对比基线即可秒定故障层</text>
+    <text style="font-size:15px" x="426" y="36" class="fam-vendor" fill="var(--hue-cyan)">② 逐层比较余弦相似度</text>
+    <text style="font-size:15px" x="426" y="54" class="fam-sub">示意曲线 · 偏差若会抵消，需逐层排查</text>
 
     <!-- 折线图框 (x: 454..790, y: 72..242) -->
     <rect x="454" y="72" width="336" height="170" rx="5" fill="var(--panel)" stroke="var(--line)"/>
-    <!-- 阈值虚线 0.999 -->
+    <!-- 相似度 1.0 -->
     <line x1="454" y1="96" x2="790" y2="96" stroke="var(--hue-green)" stroke-dasharray="4,3"/>
-    <text x="462" y="90" class="fam-mono" fill="var(--hue-green)">安全线 0.999</text>
-    <text x="448" y="99" text-anchor="end" class="fam-mono-dim">1.00</text>
-    <text x="448" y="160" text-anchor="end" class="fam-mono-dim">0.95</text>
-    <text x="448" y="232" text-anchor="end" class="fam-mono-dim">0.80</text>
+    <text style="font-size:15px" x="462" y="90" class="fam-mono" fill="var(--hue-green)">基线示意</text>
+    <text style="font-size:12px" x="448" y="99" text-anchor="end" class="fam-mono-dim">1.00</text>
+    <text style="font-size:12px" x="448" y="166" text-anchor="end" class="fam-mono-dim">0.90</text>
+    <text style="font-size:12px" x="448" y="232" text-anchor="end" class="fam-mono-dim">0.80</text>
 
     <!-- 正常前半段 -> L24 断崖下跌 -->
-    <polyline points="466,94 520,95 574,97 624,99 646,184 700,206 776,222" fill="none" stroke="var(--hue-red)" stroke-width="2.4"/>
+    <polyline points="466,96 520,96 574,97 624,99 646,184 700,206 776,222" fill="none" stroke="var(--hue-red)" stroke-width="2.4"/>
     <circle cx="624" cy="99" r="5" fill="var(--hue-green)"/>
     <circle cx="646" cy="184" r="6" fill="var(--hue-red)"/>
     <line x1="646" y1="72" x2="646" y2="242" stroke="var(--hue-red)" stroke-dasharray="3,2"/>
-    <text x="654" y="132" class="fam-mono" fill="var(--hue-red)">L24 首次断崖！</text>
-    <text x="654" y="148" class="fam-box-s">锁定 L24 内子模块：</text>
-    <text x="654" y="164" class="fam-mono-dim">Attn / MoE / Scale</text>
+    <text style="font-size:15px" x="654" y="132" class="fam-mono" fill="var(--hue-red)">L24 明显偏离</text>
+    <text style="font-size:15px" x="654" y="148" class="fam-box-s">查输入与输出</text>
+    <text style="font-size:15px" x="654" y="164" class="fam-mono-dim">Attn / MoE / Scale</text>
 
     <!-- 横轴层号 -->
-    <text x="466" y="258" text-anchor="middle" class="fam-mono-dim">Emb</text>
-    <text x="546" y="258" text-anchor="middle" class="fam-mono-dim">L10</text>
-    <text x="624" y="258" text-anchor="middle" class="fam-mono-dim">L23</text>
-    <text x="646" y="258" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">L24</text>
-    <text x="776" y="258" text-anchor="middle" class="fam-mono-dim">LMHead</text>
+    <text style="font-size:15px" x="466" y="258" text-anchor="middle" class="fam-mono-dim">Emb</text>
+    <text style="font-size:15px" x="546" y="258" text-anchor="middle" class="fam-mono-dim">L10</text>
+    <text style="font-size:12px" x="622" y="258" text-anchor="middle" class="fam-mono-dim">L23</text>
+    <text style="font-size:12px" x="649" y="258" text-anchor="middle" class="fam-mono" fill="var(--hue-red)">L24</text>
+    <text style="font-size:15px" x="776" y="258" text-anchor="middle" class="fam-mono-dim">LMHead</text>
 
     <!-- 常见假掉点排查清单 -->
     <rect x="426" y="274" width="366" height="124" rx="7" fill="var(--panel2)" stroke="var(--line-strong)"/>
-    <text x="440" y="295" class="fam-box-t" fill="var(--hue-orange)">评测偏差排查清单（先查这 4 项！）</text>
-    <text x="440" y="315" class="fam-box-s">1. Chat Template / System Prompt / 特殊 Token 不一致</text>
-    <text x="440" y="333" class="fam-box-s">2. 思考模型 max_tokens 给太小，思考链被截断没出答案</text>
-    <text x="440" y="351" class="fam-box-s">3. 采样参数不一致，重复次数不足</text>
-    <text x="440" y="369" class="fam-box-s">4. 正则答案抽取器（Judge/Parser）误判等价数学格式</text>
-    <text x="440" y="388" class="fam-mono-dim">主流框架：lm-eval · OpenCompass · EvalScope · LightEval</text>
+    <text style="font-size:15px" x="440" y="295" class="fam-box-t" fill="var(--hue-orange)">评测偏差排查清单（先查这 4 项！）</text>
+    <text style="font-size:15px" x="440" y="315" class="fam-box-s">1. 模板、系统提示与特殊 token</text>
+    <text style="font-size:15px" x="440" y="333" class="fam-box-s">2. 生成长度与截断原因</text>
+    <text style="font-size:15px" x="440" y="351" class="fam-box-s">3. 采样参数不一致，重复次数不足</text>
+    <text style="font-size:15px" x="440" y="369" class="fam-box-s">4. 抽取器是否误判等价答案</text>
+    <text style="font-size:15px" x="440" y="388" class="fam-mono-dim">保留原始输出与判分记录</text>
 
-    <text x="14" y="432" class="fam-legend">定位口诀：先排除模板/截断/采样假掉点 ➔ 再用 L1 逐层比对定位差异 ➔ 最后用 L3 真实任务回归签收。</text>
   </svg>
+  </div>
 </figure>
 {% elif kind == 'datasets_svg' %}
 <figure class="learn-math learn-arch-svg" data-eval-diagram="datasets" aria-label="2026 五大主流评测数据集地图与推理变更最小必测矩阵">

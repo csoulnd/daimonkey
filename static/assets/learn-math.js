@@ -2024,11 +2024,13 @@
 
   document.querySelectorAll('[data-arch2-diagram="ffn_act"]').forEach(function (figure) {
     var acts = {
-      relu: { label: "ReLU(x)", sub: "负区全 0（高稀疏）", vals: [["-2.0","0.00"],["-1.0","0.00"],["0.0","0.00"],["1.0","+1.00"],["2.0","+2.00"]], badges: [["公式: ","max(0, x)"],["稀疏性: ","负半轴全 0（天然稀疏）"],["量化特性: ","全非负偏斜 → 非对称量化更优","is-warn"],["代表: ","原始 Transformer / OPT"]], note: "ReLU 计算最简单、天然制造大量 0 激活，但负区梯度恒 0；输出全非负使对称量化浪费一半刻度。" },
-      relu2: { label: "ReLU²(x)", sub: "更强稀疏 + 放大强特征", vals: [["-2.0","0.00"],["-1.0","0.00"],["0.0","0.00"],["1.0","+1.00"],["2.0","+4.00"]], badges: [["公式: ","max(0, x)²"],["稀疏性: ","极高（弱正值压小、负值归零）"],["算子成本: ","无超越函数（仅比较与平方）"],["代表: ","Primer / 部分稀疏友好模型"]], note: "ReLU² 兼顾了 ReLU 的高稀疏无超越函数优势与更平滑的一阶导数，但在大数值端增长更快，需防 FP16 溢出。" },
+      relu: { label: "ReLU(x)", sub: "负区全 0（高稀疏）", vals: [["-2.0","0.00"],["-1.0","0.00"],["0.0","0.00"],["1.0","+1.00"],["2.0","+2.00"]], badges: [["公式: ","max(0, x)"],["稀疏性: ","负半轴全 0（天然稀疏）"],["量化特性: ","全非负偏斜 → 可比较非对称量化","is-warn"],["代表: ","原始 Transformer / OPT"]], note: "ReLU 计算最简单、把非正输入置零，但负区梯度恒 0；输出全非负使对称量化浪费一半刻度。" },
+      relu2: { label: "ReLU²(x)", sub: "零点同 ReLU", vals: [["-2.0","0.00"],["-1.0","0.00"],["0.0","0.00"],["1.0","+1.00"],["2.0","+4.00"]], badges: [["公式: ","max(0, x)²"],["稀疏性: ","正值平方，零点不变"],["算子成本: ","无超越函数（仅比较与平方）"],["代表: ","Primer / 部分稀疏友好模型"]], note: "ReLU² 兼顾了 ReLU 的高稀疏无超越函数优势与更平滑的一阶导数，但在大数值端增长更快，需防 FP16 溢出。" },
       gelu: { label: "GELU(x)", sub: "负区平滑微凹", vals: [["-2.0","-0.05"],["-1.0","-0.16"],["0.0","0.00"],["1.0","+0.84"],["2.0","+1.95"]], badges: [["公式: ","x · Φ(x)（常用 tanh 近似）"],["稀疏性: ","低（负区保留小幅非零）"],["算子成本: ","含超越函数（依赖 SFU/Vector 融合）"],["代表: ","BERT / GPT-2 / GPT-3"]], note: "GELU 按输入大小平滑加权通过，避免了 ReLU 在 0 点的硬折角，曾是 GPT-2/GPT-3 时代绝对主力。" },
-      silu: { label: "SiLU(x)", sub: "x · sigmoid(x)", vals: [["-2.0","-0.24"],["-1.0","-0.27"],["0.0","0.00"],["1.0","+0.73"],["2.0","+1.76"]], badges: [["公式: ","x / (1 + e⁻ˣ)"],["形态: ","平滑非单调（x≈−1.28 处达谷底）"],["工程用法: ","几乎总是与 gate×up 融合成 silu_and_mul"],["代表: ","现代 SwiGLU 内部激活"]], note: "SiLU（Swish）形态与 GELU 高度相似且计算更简洁，是现代门控 FFN（SwiGLU）的核心激活核。" },
-      swiglu: { label: "SiLU(x)", sub: "× up(x) 门控", vals: [["-2.0","-0.24"],["-1.0","-0.27"],["0.0","0.00"],["1.0","+0.73"],["2.0","+1.76"]], badges: [["公式: ","down(SiLU(xW_gate) ⊙ (xW_up))"],["矩阵数: ","3 矩阵（中间维常取 ≈ 8/3 D）"],["融合算子: ","gate+up 合并 GEMM + silu_and_mul","is-warn"],["代表模型: ","LLaMA / Qwen / DeepSeek / GLM"]], note: "SwiGLU 用一条平滑非线性门控支路（SiLU）逐元素调制另一条线性支路（up），表达力显著优于传统 2 矩阵 FFN，是现代 LLM 绝对主流。" }
+      silu: { label: "SiLU(x)", sub: "x · sigmoid(x)", vals: [["-2.0","-0.24"],["-1.0","-0.27"],["0.0","0.00"],["1.0","+0.73"],["2.0","+1.76"]], badges: [["公式: ","x / (1 + e⁻ˣ)"],["形态: ","平滑非单调（x≈−1.28 处达谷底）"],["工程用法: ","可与门控乘法融合"],["代表: ","现代 SwiGLU 内部激活"]], note: "SiLU（Swish）形态与 GELU 高度相似且计算更简洁，是现代门控 FFN（SwiGLU）的核心激活核。" },
+      swiglu: { label: "2·SiLU(x)", sub: "up = 2 · 降维前", vals: [-2,-1,0,1,2].map(function (x) {
+        return [x.toFixed(1), (x > 0 ? "+" : "") + (2*x/(1+Math.exp(-x))).toFixed(2)];
+      }), badges: [["公式: ","down(SiLU(xW_gate) ⊙ (xW_up))"],["矩阵数: ","3 矩阵（中间维常取 ≈ 8/3 D）"],["融合算子: ","gate+up 合并 GEMM + silu_and_mul","is-warn"],["代表模型: ","LLaMA / Qwen / DeepSeek / GLM"]], note: "此处 x 是 gate 投影结果。固定 up = 2，切换 SiLU 与 SwiGLU 比较乘积，之后仍需 down 投影。" }
     };
     var tabs = figure.querySelectorAll("[data-act-key]");
     var grid = figure.querySelector("[data-act-grid]");
@@ -2061,15 +2063,15 @@
   document.querySelectorAll('[data-arch2-diagram="ffn_norm"]').forEach(function (figure) {
     var modes = {
       fuse: {
-        boxes: [["合并投影","gate_up_proj","把 W_gate 和 W_up 拼成 1 次 [T,D]@[D,2I] 大 GEMM","is-part-a"],["融合激活","silu_and_mul","片上切半同时算 SiLU(a)⊙b，省 1 次完整 HBM 读写","is-part-b"],["降维投影","down_proj","[T, I] @ [I, D] → 回到隐藏维 D","is-part-c"],["残差融合","fused_add_rmsnorm","残差相加与下层 RMSNorm 常融进同一个 Kernel","is-part-d"]],
-        note: "激活函数与 Norm 都是典型 Memory-bound 逐元素算子：vLLM 等框架通过 gate_up 合并、silu_and_mul 与 fused_add_rmsnorm 把 HBM 读写压到最低。"
+        boxes: [["合并投影","gate_up_proj","把 W_gate 和 W_up 拼成 1 次 [T,D]@[D,2I] 大 GEMM","is-part-a"],["融合激活","silu_and_mul","SiLU(a)⊙b 可避免中间激活写回再读","is-part-b"],["降维投影","down_proj","[T, I] @ [I, D] → 回到隐藏维 D","is-part-c"],["残差融合","fused_add_rmsnorm","残差相加与下层 RMSNorm 常融进同一个 Kernel","is-part-d"]],
+        note: "Norm 包含特征归约。图中最后一步跨到下一次归一化，融合与否要看残差接口与后端支持。"
       },
       rms: {
-        boxes: [["LayerNorm","减均值 + 除标准差","需统计均值与方差两次，多一组偏置参数 β","is-part-b"],["RMSNorm（主流）","只除均方根 √(mean(x²)+ε)","省去减均值与偏置 β，约减 1/3 归约开销","is-part-a"],["归约轴铁律","沿末轴 dim = −1","每 token 独立统计，绝不跨 token 防泄露未来","is-part-c"],["精度护栏","FP32 内部累加","平方和在 FP32 中累加防 BF16/FP16 溢出","is-part-d"]],
-        note: "现代 LLM 几乎全面使用 RMSNorm：精度不输 LayerNorm，算子更简单且极易与前序残差相加融合成单 Kernel。"
+        boxes: [["输入 x","[3,4] → [4,5]","同一行的每项都加 1","is-part-a"],["LayerNorm","[−1,1] → [−1,1]","两次标准差均为 0.5","is-part-b"],["RMSNorm · 原行","[0.849, 1.131]","[3,4] ÷ √12.5","is-part-c"],["RMSNorm · 平移","[0.883, 1.104]","[4,5] ÷ √20.5","is-part-d"]],
+        note: "为手算取 γ = 1、β = ε = 0。减均值会抵消平移，直接除以均方根则保留差异。实际运行使用配置的 ε。"
       },
       qknorm: {
-        boxes: [["Pre-Norm 主干","x = x + Sub(Norm(x))","保留贯穿首尾的无损恒等残差通路","is-part-a"],["Post-Norm（旧）","x = Norm(x + Sub(x))","深层梯度易爆炸或消失，训练难收敛","is-part-b"],["QK-Norm（新趋势）","Norm(Q) · Norm(K)ᵀ","在点积前对 Q/K 按头做轻量 RMSNorm","is-part-c"],["核心收益","防止注意力 Logits 暴涨","提升超深层、低精度与长上下文数值稳定性","is-part-d"]],
+        boxes: [["Pre-Norm 主干","x = x + Sub(Norm(x))","残差绕过子层与归一化","is-part-a"],["Post-Norm（旧）","x = Norm(x + Sub(x))","相加后的整行再做归一化","is-part-b"],["QK-Norm（新趋势）","Norm(Q) · Norm(K)ᵀ","在点积前对 Q/K 按头做轻量 RMSNorm","is-part-c"],["核心收益","调节 Q、K 的尺度","提升超深层、低精度与长上下文数值稳定性","is-part-d"]],
         note: "Pre-Norm 稳定了主干残差流，而 QK-Norm（如 Qwen3 / Gemma）进一步管住了注意力打分自身的数值爆炸风险。"
       }
     };
@@ -2225,6 +2227,7 @@
     var bInput = figure.querySelector("[data-rf-b]");
     var wSelect = figure.querySelector("[data-rf-w]");
     var gSelect = figure.querySelector("[data-rf-g]");
+    var kvSelect = figure.querySelector("[data-rf-kv]");
     var bVal = figure.querySelector("[data-rf-b-val]");
     var wVal = figure.querySelector("[data-rf-w-val]");
     var gVal = figure.querySelector("[data-rf-g-val]");
@@ -2238,7 +2241,7 @@
     var hws = {
       h100_bf16: { name: "H100 BF16", peak: 989, bw: 3.35 },
       h100_fp8: { name: "H100 FP8", peak: 1979, bw: 3.35 },
-      a910b_fp16: { name: "昇腾 910B FP16", peak: 320, bw: 1.60 }
+      a910b_fp16: { name: "教学档 FP16", peak: 320, bw: 1.60 }
     };
     var curHw = "h100_bf16";
 
@@ -2264,17 +2267,17 @@
       var g = parseFloat(gSelect.value);
       var ridge = hw.peak / hw.bw;
       var D = 4096;
-      var bAct = bwBytes === 1 ? 1 : 2;
+      var bAct = 2;
       var oiLin = (2 * B * D * D) / (bwBytes * D * D + 2 * B * D * bAct);
       var tfLin = Math.min(hw.peak, oiLin * hw.bw);
-      var bKv = bwBytes === 1 ? 1 : 2;
+      var bKv = kvSelect ? Number(kvSelect.value) : 2;
       var oiAtt = (2 * g) / bKv;
       var tfAtt = Math.min(hw.peak, oiAtt * hw.bw);
-      var bStar = Math.ceil((ridge * bwBytes) / 2);
+      var bStar = Math.ceil(ridge * bwBytes * D / (2 * D - 2 * bAct * ridge));
 
       if (bVal) bVal.textContent = String(B);
-      if (wVal) wVal.textContent = bwBytes === 2 ? "BF16 (2B)" : (bwBytes === 1 ? "FP8 (1B)" : "W4A16 (0.5B)");
-      if (gVal) gVal.textContent = g === 1 ? "MHA (g=1)" : (g === 8 ? "GQA-8 (g=8)" : "MLA 吸收 (g≈64)");
+      if (wVal) wVal.textContent = bwBytes === 2 ? "BF16 (2B)" : (bwBytes === 1 ? "8 位 (1B)" : "W4A16 (0.5B)");
+      if (gVal) gVal.textContent = g === 1 ? "MHA (g=1)" : (g === 8 ? "GQA-8 (g=8)" : "MQA (g=64)");
 
       plot.textContent = "";
       var x0 = 66;
@@ -2291,45 +2294,47 @@
         x1: xR.toFixed(1), y1: yR.toFixed(1), x2: xR.toFixed(1), y2: "254",
         stroke: "var(--dim)", "stroke-dasharray": "4,3"
       }));
-      var rAnchor = xR > 580 ? "end" : "start";
-      var rTextX = xR > 580 ? xR - 8 : xR + 8;
+      var rAnchor = "start";
+      var rTextX = xR + 8;
       plot.appendChild(svgEl("text", {
-        x: rTextX.toFixed(1), y: (yR + 18).toFixed(1), "text-anchor": rAnchor,
+        x: rTextX.toFixed(1), y: (yR + 32).toFixed(1), "text-anchor": rAnchor,
         "class": "fam-mono", fill: "var(--hue-blue)"
-      }, "拐点 Ridge ≈ " + ridge.toFixed(0) + " FLOPs/B"));
+      }, "R ≈ " + ridge.toFixed(0)));
       plot.appendChild(svgEl("text", {
-        x: "774", y: Math.max(36, yR - 8).toFixed(1), "text-anchor": "end", "class": "fam-mono-dim"
+        x: "774", y: "16", "text-anchor": "end", "class": "fam-mono-dim"
       }, hw.name + " 峰值 " + hw.peak + " TFLOPS"));
 
       var xL = xOf(oiLin), yL = yOf(tfLin);
-      plot.appendChild(svgEl("circle", { cx: xL.toFixed(1), cy: yL.toFixed(1), r: "7", fill: "var(--hue-orange)" }));
-      var lAnchor = xL > 540 ? "end" : "start";
-      var lX = xL > 540 ? xL - 12 : xL + 12;
+      plot.appendChild(svgEl("circle", { cx: xL.toFixed(1), cy: yL.toFixed(1), r: "10", fill: "var(--hue-orange)" }));
+      var lAnchor = xL > 390 ? "end" : "start";
+      var lX = xL > 390 ? xL - 12 : xL + 12;
       plot.appendChild(svgEl("text", {
         x: lX.toFixed(1), y: Math.max(38, yL - 10).toFixed(1), "text-anchor": lAnchor,
         "class": "fam-mono", fill: "var(--hue-orange)"
-      }, "线性层 (B=" + B + ", OI≈" + oiLin.toFixed(1) + ")"));
+      }, "GEMM · " + oiLin.toFixed(1)));
 
       var xA = xOf(oiAtt), yA = yOf(tfAtt);
       plot.appendChild(svgEl("circle", { cx: xA.toFixed(1), cy: yA.toFixed(1), r: "7", fill: "var(--hue-green)" }));
       var aAnchor = xA > 520 ? "end" : "start";
       var aX = xA > 520 ? xA - 12 : xA + 12;
       plot.appendChild(svgEl("text", {
-        x: aX.toFixed(1), y: Math.min(246, yA + 18).toFixed(1), "text-anchor": aAnchor,
+        x: aX.toFixed(1), y: Math.min(246, yA + 24).toFixed(1), "text-anchor": aAnchor,
         "class": "fam-mono", fill: "var(--hue-green)"
-      }, "Attention Decode (OI=" + oiAtt.toFixed(1) + ")"));
+      }, "KV · " + oiAtt.toFixed(1)));
 
       if (meta) {
         meta.textContent = "";
         addBadge(meta, "硬件拐点 Ridge: ", ridge.toFixed(1) + " FLOPs/B");
-        addBadge(meta, "线性层 OI: ", oiLin.toFixed(1) + " (" + (oiLin >= ridge ? "算力受限" : "访存受限") + ")");
-        addBadge(meta, "线性满载拐点 B*: ", "~" + bStar);
-        addBadge(meta, "Attention OI: ", oiAtt.toFixed(1) + " FLOPs/B（与 B 无关）", "is-warn");
+        addBadge(meta, "橙 · 线性层 OI: ", oiLin.toFixed(1) + " (" + (oiLin >= ridge ? "算力受限" : "访存受限") + ")");
+        addBadge(meta, "理论交叉 B*: ", String(bStar));
+        addBadge(meta, "绿 · Attention OI: ", oiAtt.toFixed(1) + " FLOPs/B（与 B 无关）", "is-warn");
       }
       if (note) {
-        note.textContent = oiLin >= ridge
-          ? "B=" + B + " 时线性层已跨过 " + hw.name + " 拐点（进入 Compute-bound，有效算力逼近 " + hw.peak + " TFLOPS）；但 Attention Decode 仍停留在 OI=" + oiAtt.toFixed(1) + "，受 KV 带宽钳制。"
-          : "当前 B=" + B + " 下，线性层处于斜坡左侧（仅用约 " + Math.round((tfLin / hw.peak) * 100) + "% 峰值算力）；继续调大 Batch（至 B*≈" + bStar + "）或压低权重位宽可把橙点推向拐点，而绿点只受 g 与 KV 精度控制。";
+        var usecMath = 2 * B * D * D / (hw.peak * 1e6);
+        var usecRead = (bwBytes * D * D + 4 * B * D) / (hw.bw * 1e6);
+        note.textContent = "GEMM · 计算 " + usecMath.toFixed(3) + " μs，搬运 " + usecRead.toFixed(3) +
+          " μs。理想下界取较大值 " + Math.max(usecMath, usecRead).toFixed(3) +
+          " μs。固定参考峰值，未计格式转换。Attention 单独按 2 × " + g + " ÷ " + bKv + " 估算 OI。";
       }
     }
 
@@ -2345,6 +2350,7 @@
     bInput.addEventListener("input", render);
     wSelect.addEventListener("change", render);
     gSelect.addEventListener("change", render);
+    if (kvSelect) kvSelect.addEventListener("change", render);
     render();
   });
 
