@@ -21,7 +21,7 @@ Attention 是 Transformer 内部唯一跨 token 交换信息的模块，也是�
 
 ## 1. 自注意力的两次矩阵乘与因果掩码顺序
 
-对单个注意力头，设 Query 形状 `[Sq, d]`、历史 Key `[Sk, d]`、历史 Value `[Sk, dv]`：
+对单个注意力头，设 Query 形状 `[Sq, d]`、含当前块的 Key `[Sk, d]`、含当前块的 Value `[Sk, dv]`：
 
 ```math
 S = \frac{Q K^{\top}}{\sqrt{d}} + M_{\text{causal}}, \qquad
@@ -34,7 +34,27 @@ O = H V
 两条必须记牢的推理细节：
 
 - **掩码一定在 Softmax 之前施加**：先设 `−∞` 再算 Softmax，屏蔽位才严格变为 `0`，剩余可见位置的权重之和才等于 `1`；若先 Softmax 再清零，概率和不再为 `1`；
-- **Prefill vs Decode 的形状分裂**：Prefill 时 `Sq = Sk = S`，分数矩阵是 `[S, S]` 的下三角；Decode 时每步只新进 `1` 个 token（`Sq = 1`），它天然位于序列最末位、能看见全部历史 `Sk` 个 KV，分数向量仅为 `[1, Sk]`。
+- **同一公式，不同行数**。从头做稠密因果 Prefill，分数形状为 `[S,S]`。若已有 3 个历史位置，本次追加两个已知输入，只需两个新查询，形状为 `[2,5]`。普通单步 Decode 只提交一行，若历史有 4 个位置，则形状为 `[1,5]`。
+
+### 两个新查询一起算，前一个会偷看后一个吗？
+
+看绝对位置。缓存中已有 t0–t2 的 K/V，这次只投影 t3、t4。按 `key_pos ≤ query_pos` 对齐，第一行可见 4 位，第二行可见 5 位。试着只把 V₄ 从 5 改成 10，再切换查询观察哪一行改变。
+
+<div id="attn-rows" class="learn-math attnrows">
+<strong>Q × Kᵀ → Causal Mask → Softmax → Output</strong>
+<div class="both">
+<div class="controls">只改 Value，Q 和 K 固定。</div>
+<div>
+<div class="masks" aria-label="两行因果可见性"><div class="mask3"><b>Q3</b><span class="old">t0 ✓</span><span class="old">t1 ✓</span><span class="old">t2 ✓</span><span class="fresh">t3 ✓</span><span class="off">t4 ×</span></div><div class="mask4"><b>Q4</b><span class="old">t0 ✓</span><span class="old">t1 ✓</span><span class="old">t2 ✓</span><span class="fresh">t3 ✓</span><span class="fresh">t4 ✓</span></div></div>
+<div class="calc"></div>
+<div class="out">Q₃ 的最后一项被遮住，V₄ 对这行贡献为零。</div>
+<div class="sum"></div>
+</div>
+</div>
+<span>教学单头，Q 为 [2,2]，K 为 [5,2]，V 为 [5,1]。K/V 前三行来自缓存。逐项展示逻辑运算，内核可以跳过掩码项，显示值四舍五入。</span>
+</div>
+
+[Transformer §3.2](https://arxiv.org/html/1706.03762v7#S3.SS2) 给出缩放点积公式。[FlashAttention 2.1 的例子](https://github.com/Dao-AILab/flash-attention#21-change-behavior-of-causal-flag) 采用这种右下对齐。换接口时要核对非方阵的掩码约定。
 
 ## 2. MHA、GQA、MQA 与 MLA：四代 KV 压缩机制对比
 
@@ -84,7 +104,7 @@ MHA/GQA/MLA 压缩的是**单个 token 的 KV 维数（纵向压缩）**，但�
 - **混合注意力（Hybrid Attention）**：把极低复杂度的**线性注意力（Linear Attention / Gated DeltaNet / Mamba 状态空间）**或滑动窗口层与少量全注意力层交替堆叠，把大部分层的缓存从线性增长压成固定状态大小；
 - **学习型动态稀疏注意力（如 DeepSeek Lightning Indexer / DSA）**：在 MLA 之上加一层极轻量的索引打分器，先粗筛出 Top-K 最相关历史位置再执行主注意力——这部分将在本卷收官篇[长上下文结构](/learn/inference/long-context-structure)中专题拆解。
 
-*(至于为什么 GPU/NPU 算稠密注意力时绝不把完整的 `[Sq, Sk]` 分数矩阵落回 HBM，而是靠片上分块在线计算 Softmax，将在算子卷《FlashAttention》深入展开。)*
+*(至于为什么 融合内核算稠密注意力时可以不把完整的 `[Sq, Sk]` 分数矩阵落回 HBM，而是靠片上分块在线计算 Softmax，将在算子卷《FlashAttention》深入展开。)*
 
 ```python
 # 纯 Python 验证 MLA 矩阵吸收代数等价性：(q @ W_uk^T) @ c_kv^T == q @ (c_kv @ W_uk)^T

@@ -1,4 +1,24 @@
 {% if kind == 'attn_kv' %}
+<style>
+.attnrows{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.attnrows .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.attnrows .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.attnrows button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.attnrows button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.attnrows button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.attnrows .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.attnrows small{display:block;font-size:13px}
+@media(max-width:760px){.attnrows .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.attnrows .masks>div,.attnrows .arow{display:grid;grid-template-columns:1.25fr repeat(5,minmax(0,1fr));text-align:center;gap:2px;font-size:clamp(11px,1.4vw,14px);margin:4px 0}
+.attnrows .masks>div{padding:4px 0;border:2px solid transparent}
+.attnrows .masks .active{border-color:var(--hue-blue);border-radius:6px}
+.attnrows .old{background:var(--hue-green-line)}
+.attnrows .fresh{background:var(--hue-blue-line)}
+.attnrows .off{background:var(--hue-orange-line)}
+.attnrows .arow{border-bottom:1px solid var(--line);padding:5px 0}
+.attnrows .arow b{text-align:left}
+@media(max-width:440px){.attnrows .arow{grid-template-columns:repeat(5,minmax(0,1fr));font-size:12px}.attnrows .arow b{grid-column:1/-1}}
+</style>
 <figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="attn_kv" aria-label="MHA、GQA、MQA 与 MLA 四代注意力 KV 压缩机制交互对照">
   <figcaption>注意力四代演进：MHA → GQA → MQA → MLA 如何逐级压低 KV Cache</figcaption>
   <div class="learn-math-control" hidden role="tablist" aria-label="切换注意力变体">

@@ -1620,6 +1620,59 @@
     render("mrope");
   });
 
+  document.querySelectorAll("#attn-rows").forEach(function (lab) {
+    const keys = [[1,0],[0,1],[1,1],[0,0],[2,2]];
+    const controls = lab.querySelector(".controls");
+    const hint = el("small","",controls.textContent);
+    const control = el("button","","改为 V₄ = 10");
+    control.type = "button";
+    control.dataset.perturb = "";
+    controls.replaceChildren();
+    ["Q₃ · [1, 0]", "Q₄ · [0, 1]"].forEach((text,i)=>{
+      const btn=el("button","",text);
+      btn.type="button";
+      btn.dataset.row=String(i+3);
+      controls.appendChild(btn);
+      lab.querySelector(".mask"+(i+3)).dataset.mask=String(i+3);
+    });
+    controls.append(control,hint);
+    lab.querySelector(".out").setAttribute("aria-live","polite");
+    const calc = lab.querySelector(".calc");
+    let pos = 3, changed = false;
+    function line(label, values) {
+      const row = el("div","arow");
+      row.appendChild(el("b","",label));
+      values.forEach((v,i) => row.appendChild(el("span",i>pos?"off":"",String(v))));
+      calc.appendChild(row);
+    }
+    function render() {
+      lab.querySelectorAll("[data-row]").forEach(b => b.setAttribute("aria-pressed",+b.dataset.row===pos));
+      lab.querySelectorAll("[data-mask]").forEach(b => b.classList.toggle("active",+b.dataset.mask===pos));
+      control.setAttribute("aria-pressed",changed);
+      control.textContent = changed ? "恢复 V₄ = 5" : "改为 V₄ = 10";
+      const values = [1,2,3,4,changed?10:5];
+      const dots = keys.map(key => key[pos-3]);
+      const scaled = dots.map(x => x / Math.sqrt(2));
+      const masked = scaled.map((x,i) => i>pos ? -Infinity : x);
+      const sum = xs => xs.reduce((a,b)=>a+b,0);
+      const denom = sum(masked.map(Math.exp));
+      const weights = masked.map(x=>Math.exp(x)/denom);
+      const terms = weights.map((w,i)=>w*values[i]);
+      const show = xs => xs.map(x=>x===-Infinity?"−∞":x.toFixed(3));
+      calc.replaceChildren();
+      line("K",keys.map(k=>"["+k+"]")); line("V",values);
+      line("Q·K",dots); line("÷ √2",show(scaled)); line("Mask",show(masked));
+      line("Softmax",show(weights)); line("w × V",show(terms));
+      lab.querySelector(".out").textContent = "O" + pos + " = " + sum(terms).toFixed(6) + " · " +
+        (pos===3 ? "t4 在未来，exp(−∞) = 0，改 V₄ 不影响此行。" : "t4 可见，V₄ 增加 5 使输出增加 " + (5*weights[4]).toFixed(6) + "。");
+      lab.querySelector(".sum").textContent = "Softmax 分母 Σ exp(Mask 后分数) = "+denom.toFixed(4)+"，权重和 = "+sum(weights).toFixed(4)+"。输出按未舍入的末行求和。";
+    }
+    control.onclick = () => { changed=!changed; render(); };
+    lab.querySelectorAll("[data-row]").forEach(b=>b.onclick=()=>{pos=+b.dataset.row; render();});
+    render();
+    lab.querySelector(".controls").hidden=false;
+  });
+
   document.querySelectorAll('[data-arch2-diagram="attn_kv"]').forEach(function (figure) {
     var modes = {
       mha: {
