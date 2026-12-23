@@ -9,11 +9,11 @@
 .gm button:hover,.gm button[aria-pressed=true]{background:var(--panel2);border-color:var(--blue);color:var(--blue)}
 .gm :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .gm button:disabled{opacity:.45;cursor:default}
-.gm .gbody{display:grid;grid-template-columns:184px minmax(0,1fr);gap:16px;align-items:start}
+.gm .gbody{display:grid;grid-template-columns:224px minmax(0,1fr);gap:16px;align-items:start}
 .gm .gside{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel2)}
-.gm .gtiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:8px 0}
-.gm .gtiles button{min-height:36px;padding:0;font:12px/1.2 monospace;border-radius:4px;border-color:var(--line);border-bottom:3px solid var(--green)}
-.gm .gtiles button.reuse{border-bottom:3px dotted var(--gold)}
+.gm .gtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;margin:8px 0}
+.gm .gtiles button{min-height:36px;padding:0;font:12px/1.2 monospace;border-radius:4px;border-color:var(--line);border-left:3px solid var(--green)}
+.gm .gtiles button.reuse{border-left:3px dotted var(--gold)}
 .gm .gtiles button.origin{outline:2px solid var(--gold)}
 .gm .gtiles button[aria-pressed=true]{color:var(--panel);background:var(--blue);border-color:var(--blue);font-weight:700}
 .gm .gside small,.gm .gn small{display:block;font-size:12px;line-height:1.5}
@@ -56,10 +56,10 @@
 .gm .gtiles button{min-height:36px;font-size:11px}
 .gm .gside{padding:8px}
 .gm .gnav button,.gm .gnav select{min-height:44px;min-width:44px}
-.gm .gtiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.gm .gtiles{grid-template-columns:minmax(0,1fr)}
 .gm .gtiles button{min-height:40px}
 .gm .gside{display:flex;flex-direction:column}
-.gm .gnav{order:-1;margin:0 0 6px}
+.gm .gnav{margin:0 0 6px}
 .gm .gside b,.gm .gside small{display:inline}
 .gm .gside b{margin-right:5px}
 .gm .gflow{padding:0 8px;gap:16px 4px}
@@ -69,6 +69,15 @@
 .gm .gbar{gap:8px}
 .gm .gbar button{padding:6px}
 }
+.gm .gtiles button{min-height:44px;font:13px/1.35 system-ui;text-align:left;padding:5px 9px}
+.gm .gret{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.gm .gside button,.gm .gside select{min-height:44px}
+.gm [data-expand]{display:none}
+@container (max-width:610px){
+.gm [data-expand]{display:block;width:100%;margin-top:5px}
+.gm [data-expand][aria-expanded=false]+#g-list{display:none}
+.gm .gside [data-current]{display:block}
+}
 </style>
 <div class="gbar">
 <div class="gline" role="group" aria-label="保持层号切换模型"><button type="button" data-model="5">GLM-5</button><button type="button" data-model="5.3">GLM-5.3</button></div>
@@ -76,14 +85,18 @@
 </div>
 <div class="gbody">
 <div class="gside">
-<b>Embedding ↓ 78 层</b><small>零基编号 · 按结构分段</small>
+<b data-current aria-live="polite"></b><small>Embedding ↓ · 零基编号</small>
+<small>Go to layer · L0–77</small>
+<div class="gnav"><button type="button" data-move="-1" aria-label="上一层">−</button><select aria-label="Go to layer · 选择层号"></select><button type="button" data-move="1" aria-label="下一层">＋</button></div>
+<div class="gret"><button type="button" data-source>查看索引来源</button><button type="button" data-back>返回上一视角</button></div>
+<button type="button" data-expand aria-expanded="false" aria-controls="g-list">展开结构段与层号</button>
+<div id="g-list">
 <div data-segments role="group" aria-label="切换结构段"></div>
 <div class="gcycles" hidden><button type="button" aria-label="上一组">‹</button><small></small><button type="button" aria-label="下一组">›</button></div>
 <div class="gtiles" role="group" aria-label="选择主干层，方向键移动"></div>
 <small><span style="color:var(--green)">实线 自选</span>　<span style="color:var(--gold)">点线 复用</span></small>
-<small>Go to layer · L0–77</small>
-<div class="gnav"><button type="button" data-move="-1" aria-label="上一层">−</button><select aria-label="Go to layer · 选择层号"></select><button type="button" data-move="1" aria-label="下一层">＋</button></div>
-<b>↓ Norm → LM Head</b><small>6144 → 154880 个 logits</small>
+
+<b>↓ Norm → LM Head</b><small>6144 → 154880 个 logits</small></div>
 </div>
 <div>
 <div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-pick="">全层</button></div>
@@ -98,7 +111,7 @@
 </div>
 </div>
 <div class="gtext" role="status" aria-atomic="true"><strong>单个 token · 解码</strong><span>6144 → 注意力与残差 → 前馈与残差 → 6144</span>每层都要更新自己的 KV。GLM-5.3 的部分层只沿用位置编号。</div>
-<div class="gline" style="margin-top:9px"><button type="button" data-source>查看索引来源</button><button type="button" data-back>返回上一视角</button><button type="button" data-net aria-pressed="false">模拟跨卡 EP</button></div>
+<div class="gline" style="margin-top:9px"><button type="button" data-net aria-pressed="false">模拟跨卡 EP</button></div>
 <div class="gcaption">单 token 逻辑形状，省略批维。以 8192 个可见位置为例，包含当前位置。主干外的 MTP 预测分支未展开。</div>
 <noscript>主干 L0–L2 用稠密前馈层，L3–L77 用 MoE。GLM-5.3 的 L3–L5 使用 L2 的选择，L6 重新选。交互需 JavaScript。</noscript>
 </figure>
@@ -108,9 +121,9 @@
 <figcaption>同样选中 0 和 2，为什么读出的结果不同？</figcaption>
 <div>教学缩例 · 固定查询、键和索引，只看一个头的一个 V 分量。假设两处权重各为 ½。点一个 L3 数值让它增加 4，观察加权结果。</div>
 <style>
-.gm .vrow{display:grid;grid-template-columns:3em repeat(4,minmax(0,1fr));gap:5px;align-items:center;text-align:center;margin-top:8px}
+.gm .vrow{display:grid;grid-template-columns:3em minmax(0,1fr);gap:5px;align-items:center;text-align:center;margin-top:8px}
 .gm .vrow button{padding:6px 0;min-height:42px}
-.gm .vrow .use{color:var(--hue-green);border-bottom:3px solid currentColor}
+.gm .vrow .use{color:var(--hue-green);border-left:3px solid currentColor}
 .gm .vrow button[aria-pressed=true]{background:var(--hue-blue-line);outline:2px solid var(--hue-blue)}
 .gm .vtotal{display:block;padding:10px;background:var(--panel2);margin:10px 0;border-radius:8px}
 </style>

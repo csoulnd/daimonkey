@@ -13,6 +13,12 @@
  }
  function choose(i){set({layer:Math.max(0,Math.min(77,i))})}
  for(let i=0;i<78;i++)select.add(new Option('L'+i,i));
+ const toggle=$('[data-expand]');
+ toggle.onclick=()=>{
+   const open=toggle.getAttribute('aria-expanded')==='false';
+   toggle.setAttribute('aria-expanded',String(open));
+   toggle.textContent=open?'收起结构段与层号':'展开结构段与层号';
+ };
  const segments=$('[data-segments]'),cycles=$('.gcycles');
  function navigate(n,model){
    const mixed=model==='5.3',periodic=mixed&&n>=6;
@@ -34,11 +40,11 @@
      cycles.firstElementChild.disabled=group===0;cycles.lastElementChild.disabled=group===17;
      cycles.firstElementChild.onclick=()=>choose(n-4);cycles.lastElementChild.onclick=()=>choose(n+4);
    }
-   const ids=periodic?[start,start+1,start+2,start+3]:mixed?(n<3?[0,1,2,3]:[2,3,4,5]):[0,2,3,77];
+   const ids=periodic?[start,start+1,start+2,start+3]:mixed?(n<3?[0,1,2]:[3,4,5]):[0,2,3,77];
    if(!ids.includes(n))ids[1]=n;
    grid.replaceChildren();
    for(const i of ids.sort((a,b)=>a-b)){
-     const b=document.createElement('button');b.type='button';b.textContent='L'+i;b.dataset.layer=i;
+     const b=document.createElement('button');b.type='button';b.textContent='L'+i+' · '+(i<3?'Dense':'MoE')+' · '+(origin(i)===i?'Full':'Shared');b.tabIndex=i===n?0:-1;b.dataset.layer=i;
      b.setAttribute('aria-pressed',i===n);
      b.classList.toggle('reuse',origin(i)!==i);b.classList.toggle('origin',origin(n)!==n&&i===origin(n));
      b.title='L'+i+' · '+(i<3?'Dense':'MoE')+' · '+(origin(i)===i?'Full Indexer':'Shared Index ← L'+origin(i));
@@ -48,7 +54,7 @@
    if(hadSegment)segments.querySelector('[aria-pressed=true]').focus({preventScroll:true});
  }
  grid.onkeydown=e=>{
-   const jump={ArrowUp:-4,ArrowDown:4,ArrowLeft:-1,ArrowRight:1,Home:-78,End:78}[e.key];
+   const jump={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1,Home:-78,End:78}[e.key];
    if(jump){e.preventDefault();choose(Number(e.target.dataset.layer)+jump)}
  };
  select.onchange=()=>choose(+select.value);
@@ -56,8 +62,8 @@
  all('[data-move]').forEach(b=>b.onclick=()=>choose(view.layer+Number(b.dataset.move)));
  all('[data-node]').forEach(b=>b.onclick=()=>set({pick:view.pick===b.dataset.node?'':b.dataset.node}));
  all('[data-pick]').forEach(b=>b.onclick=()=>set(b.dataset.pick==='i'?{pick:'i',model:'5.3',layer:view.layer<3?3:view.layer%4===2?view.layer+1:view.layer}:{pick:b.dataset.pick}));
- $('[data-back]').onclick=()=>{if(history.length){view=history.pop();render()}};
- $('[data-source]').onclick=()=>set({layer:origin(view.layer),pick:'i'});
+ $('[data-back]').onclick=()=>{if(history.length){view=history.pop();render();if(!$('[data-source]').disabled)$('[data-source]').focus({preventScroll:true});else if(!history.length)select.focus({preventScroll:true})}};
+ $('[data-source]').onclick=()=>{set({layer:origin(view.layer)});$('[data-back]').focus({preventScroll:true})};
  $('[data-net]').onclick=()=>set({ep:!view.ep,pick:'ff'});
  function draw(){
    let base=graph.getBoundingClientRect();
@@ -96,10 +102,15 @@
    y:['Residual → '+next,'输出 6144','这一层留下了什么？','h + FFN 输出 → [6144] → '+next,'隐藏向量向前传，本层缓存供以后生成使用。'+(model==='5.3'&&src>=2&&n<src+3?'本次查询还把 '+S+' 的位置编号传给下一层。':'下一层不需要沿用这份编号。')]
   };
   $('.gpos').textContent='L'+n+' · '+(moe?'MoE':'Dense')+' · '+(share?'Shared Index ← '+S:'Full Indexer');
+  $('[data-current]').textContent='L'+n+' · '+(n+1)+'/78 · '+(moe?'MoE':'Dense')+' · '+(share?'Shared':'Full');
+  const last=history[history.length-1];
+  $('[data-back]').textContent=last&&last.layer!==n?'Back to L'+last.layer:'返回上一视角';
   select.value=n;
   all('[data-model]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===model));
   all('[data-move]').forEach(b=>b.disabled=n+Number(b.dataset.move)<0||n+Number(b.dataset.move)>77);
+  const activeControl=document.activeElement;
   navigate(n,model);
+  if(activeControl?.disabled&&$('.gside').contains(activeControl))select.focus({preventScroll:true});
   edges=[['x','q'],['x','kv'],['q','att'],['i','att'],['kv','att'],['att','sum'],['x','sum','left'],['sum','ff'],['sum','y','right'],['ff','y']];
   if(!share)edges.push(['x','i']);else edges[3][2]='share';
   for(const [id,b] of Object.entries(nodes)){
