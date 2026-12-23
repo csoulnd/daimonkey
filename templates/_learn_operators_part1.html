@@ -28,7 +28,7 @@
     <line x1="210" y1="86" x2="210" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
     <line x1="610" y1="86" x2="610" y2="112" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
     <rect x="12" y="114" width="796" height="36" rx="7" fill="var(--panel2)" stroke="var(--hue-violet)"/>
-    <text x="410" y="136" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">CustomOp.register + Platform 动态路由（current_platform ➔ forward_cuda / forward_oot 昇腾插件覆写）</text>
+    <text x="410" y="136" text-anchor="middle" class="fam-mono" fill="var(--hue-violet)">CustomOp 初始化 · 按配置和平台绑定 forward_native / forward_cuda / forward_oot</text>
 
     <line x1="210" y1="150" x2="210" y2="174" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
     <line x1="610" y1="150" x2="610" y2="174" stroke="var(--dim)" stroke-width="1.5" marker-end="url(#op1-arr)"/>
@@ -59,7 +59,7 @@
 
     <rect x="430" y="216" width="364" height="58" rx="6" fill="var(--panel)" stroke="var(--hue-violet)"/>
     <text x="442" y="236" class="fam-box-t">融合哲学：CANN 粗粒度超级融合大算子 + csrc/ 补前沿</text>
-    <text x="442" y="254" class="fam-box-s">• 达芬奇 Cube/Vector 物理分离 ➔ 核内粗粒度流水吞吐更高</text>
+    <text x="442" y="254" class="fam-box-s">• 达芬奇 Cube/Vector 物理分离 ➔ 可组织核内流水</text>
     <text x="442" y="268" class="fam-mono-dim">• AscendForwardContext 显式编排 + ACL Graph 降派发开销</text>
 
     <rect x="430" y="284" width="364" height="66" rx="6" fill="var(--panel)" stroke="var(--line-strong)"/>
@@ -69,11 +69,54 @@
 
     <rect x="430" y="360" width="364" height="50" rx="6" fill="var(--panel2)" stroke="var(--line)"/>
     <text x="442" y="380" class="fam-mono" fill="var(--hue-violet)">数据与布局：INT8/INT4 动态量化 · 分形 NZ 私有布局</text>
-    <text x="442" y="398" class="fam-box-s">加载期权重转 NZ 对齐 Cube 矩阵块，消除在线格式转置</text>
+    <text x="442" y="398" class="fam-box-s">部分权重可在加载期转 NZ，运行期仍需核对布局</text>
 
     <text x="14" y="445" class="fam-legend">核心洞察：理解了双栈「自动小核融合 vs 粗粒度超级大算子」与「连续/Marlin vs 分形 NZ」两大差异，就抓住了跨平台推理优化的命门。</text>
   </svg>
 </figure>
+<section id="norm-dispatch" class="normlab" data-math-interactive hidden>
+<style>
+.normlab{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.normlab .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.normlab .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.normlab button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.normlab button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.normlab button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.normlab .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.normlab small{display:block;font-size:13px}
+@media(max-width:760px){.normlab .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.normlab .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.normlab .memory{border-color:var(--hue-green)}
+.normlab .choice{border-color:var(--hue-orange)}
+.normlab .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.normlab .controls label{min-width:0}
+.normlab [hidden]{display:none}
+.normlab small{color:var(--dim)}
+.normlab{font-size:14px;scroll-margin-top:84px}
+.normlab .controls select{margin:0;box-sizing:border-box;font-size:14px}
+.normlab .branch{padding:7px 10px;border-left:3px solid var(--line-strong);color:var(--dim);margin-top:4px}
+.normlab .branch[aria-current=true]{color:var(--ink);border-color:var(--hue-orange);background:var(--panel2);font-weight:600}
+.normlab .branch[aria-current=true]::before{content:"命中 · "}
+.normlab .branch[aria-current=false]::before{content:"跳过 · "}
+.normlab .out b{display:block}
+</style>
+<b>RMSNorm → AscendRMSNorm → forward_oot</b>
+<div class="both"><div class="controls">
+<label>Residual<select data-nr><option value="1">有残差</option><option value="0">无残差</option></select></label>
+<label>Device<select data-nd><option>A3</option><option>A6</option></select></label>
+<label>VA 扩展<select data-ne><option value="1">可用</option><option value="0">关闭</option></select></label>
+<label>Bias<select data-nb><option value="1">已加载 +0.5</option><option value="0">无参数</option></select></label>
+<label>BF16 行数<select data-nt><option>16</option><option>1</option></select></label>
+<button type="button" data-nreset>还原示例</button>
+</div><div>
+<div class="unit"><b>Input · X [T, 4096]</b><div data-nwhy></div></div>
+<div class="branch" data-path="plain">torch_npu.npu_rms_norm</div>
+<div class="branch" data-path="custom">_C_ascend.npu_add_rms_norm_bias</div>
+<div class="branch" data-path="native">torch_npu.npu_add_rms_norm</div>
+<div class="unit choice" data-nbias></div>
+<div class="out" aria-live="polite"><b data-nret></b><div data-ncalc></div><div data-nbytes></div></div>
+<small>教学输入 · 每行重复 [1,1,1,1]，残差重复 [0,0,0,2]，γ=1，ε=10⁻⁶。展示前四项的实数近似，未模拟 BF16 舍入。只计显式后加偏置对 y 的逻辑读写，未计缓存、参数或其他输出。</small>
+</div></div></section>
 {% elif kind == 'elem_fuse_svg' %}
 <figure class="learn-math learn-arch-svg" data-op-diagram="elem_fuse" aria-label="逐元素、归一化与位置编码融合前后 HBM 访存对比图">
   <figcaption>轻量算子融合威力：为什么不到 5% FLOPs 的 Memory-bound 核在 Decode 阶段必须紧融合？</figcaption>

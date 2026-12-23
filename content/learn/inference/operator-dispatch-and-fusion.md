@@ -15,7 +15,7 @@ version: "v0.1"
 
 # 算子全景、后端分发与双栈融合范式
 
-接着[分段捕图](/learn/inference/compilation-execution)的 244 行混批看一次前向。图可以重放，图里的矩阵乘究竟由哪个内核执行，还要看形状、数据类型与设备。
+同一行 RMSNorm，为什么有时一次调用就带上偏置，有时还要单独加一次？[图重放](/learn/inference/compilation-execution)可以减少派发开销，具体走哪条路径，还要看算子注册和调用条件。
 
 以 QKV 投影为例。先用[线性代数](/learn/inference/linear-algebra)确认行列，再用[数值格式](/learn/inference/numeric-formats)区分存储与累加精度，最后对照[硬件层级](/learn/inference/hardware-basics)检查搬运和计算。下表按这条顺序定位算子族。
 
@@ -29,23 +29,23 @@ op-dispatch-svg
 
 翻开 `vllm/model_executor/layers/` 与 `vllm_ascend/ops/`，你会发现生产级推理框架并不是零散核函数的堆砌，而是围绕 **六大算子族** 井然有序地组织起来的：
 
-1. **逐元素、归一化与位置编码融合族**（`RMSNorm + Residual`、`SwiGLU`、`RoPE / mRoPE`）：FLOPs 占比不到 5%，却是 Decode 阶段消除小核 Launch 与 HBM 往返的必争之地；
+1. **逐元素、归一化与位置编码融合族**（`RMSNorm + Residual`、`SwiGLU`、`RoPE / mRoPE`）：可通过融合减少小核启动与中间张量读写；
 2. **稠密与量化矩阵乘族**（`FP8` / `INT8` / `W4A16` / `FP4` Linear）：Prefill 拼峰值算力、Decode 拼权重带宽，占据全网最核心的矩阵计算份额；
 3. **KV 写入与标准 Attention 后端族**（`reshape_and_cache` + `FlashAttention` / `FlashInfer` / 昇腾 `FIA`）：承接 PagedAttention BlockTable 与 Chunked Prefill 混批；
 4. **新型序列混合算子族**（`MLA`、`Lightning Indexer` 动态稀疏、`GDN / Mamba` 线性状态与 `Context Parallel` 归约）：直接支撑 DeepSeek-V4、Qwen3.8、GLM-5.3 与混元 HY4 等 2026 主力底座；
 5. **MoE 全链路算子族**（`Router → Permute/Align → EP Dispatch → Grouped GEMM → EP Combine/Unpermute`）：决定百亿/万亿级稀疏大模型的真实端到端吞吐；
-6. **通信融合原语与采样/投机验证族**（`custom_all_reduce` / 昇腾 `MC2` 通算融合、大词表免排序采样与零同步 `RejectionSampler`）：守住多卡扩展与生成尾部的延迟下限。
+6. **通信融合原语与采样/投机验证族**（`custom_all_reduce` / 昇腾 `MC2` 通算融合、大词表采样与设备端 `RejectionSampler`）：守住多卡扩展与生成尾部的延迟下限。
 
 ## 2. 一套模型代码如何同时驱动 CUDA 与昇腾？`CustomOp` 动态分发
 
-如果每支持一款新芯片就把 `deepseek.py`、`qwen.py`、`glm.py` 重写一遍，开源生态早崩溃了。vLLM 通过 **`CustomOp` 抽象与平台路由** 优雅解耦了模型定义与硬件后端：
+以普通 RMSNorm 为例，分清两个时点，才能知道该去哪里找分支。
 
-- **声明与注册（`vllm/_custom_ops.py` & `CustomOp`）**：模型层代码（如 `RMSNorm`、`SiluAndMul`、`RotaryEmbedding`、`FusedMoE`）不直接硬编码 CUDA 内核，而是继承 `CustomOp`，在 `forward()` 中按 `current_platform` 动态分发到 `forward_cuda()`、`forward_hip()` 或 **`forward_oot()`（Out-Of-Tree 第三方插件）**；
-- **昇腾零侵入接管（`vllm_ascend/ops/`）**：`vllm-ascend` 加载时通过 `@CustomOp.register_oot` 自动覆写同名算子，将调用精准路由到底层的 **`torch_npu`（CANN `aclnn` 官方算子库）**，对于最新模型前沿特性（如 `mRoPE`、`quant_lightning_indexer_v2`、`recurrent_gated_delta_rule`）则路由到自带的 **`vllm_ascend/csrc/` AscendC 自定义核**！
+- **构造时选实现**。core 的 RMSNorm 继承 CustomOp。VA 通过 register_oot 注册 AscendRMSNorm，实例化时按类名查表。CustomOp 初始化时用 dispatch_forward 绑定调用方法。启用该算子且平台为 OOT 时走 forward_oot，禁用时选 forward_native（可编译）。
+- **执行时看参数**。进入 AscendRMSNorm 后，有没有 residual、VA 扩展是否可用、设备是否支持特定操作，才决定下一次调用。即使选中了插件类，也可能使用 torch_npu 的原生接口。
 
 ## 3. NVIDIA 与昇腾双栈的两大底层哲学差异
 
-对照阅读后续六篇时，请始终带着以下两条双栈对照的“总纲”，几乎所有代码实现差异都能瞬间看懂：
+下面是常见实现取向。两端都可以组合编译器和手写融合核，具体以算子的分派条件为准。
 
 ### 3.1 融合粒度哲学：自动小核拼装 vs 粗粒度超级算子
 
@@ -57,10 +57,33 @@ op-dispatch-svg
 | 维度 | NVIDIA GPU（`vllm`） | 华为昇腾 NPU（`vllm-ascend`） |
 |---|---|---|
 | **主流生产低精度** | **FP8（Per-Token / Block-128）**、W4A16（Marlin）、**NVFP4 / MXFP4** | **INT8（`W8A8_DYNAMIC`）**、`W4A8_DYNAMIC`、`W4A4`、`W4A16` |
-| **硬件友好权重排布** | 连续行/列主序、TMA 对齐、**Marlin 位交错打包** | 达芬奇硬件原生 **分形 NZ 布局**（加载期一次性完成转换） |
+| **硬件友好权重排布** | 连续行/列主序、TMA 对齐、**Marlin 位交错打包** | 达芬奇硬件原生 **分形 NZ 布局**（部分路径加载时转换） |
 | **图执行与融合入口** | `torch.compile` + Piecewise CUDA Graph | CANN 大算子 + `AscendForwardContext` + ACL Graph |
 
-立好了全景地图和双栈总纲，接下来我们从最容易被低估却天天拖慢 Decode 的第一族算子开始——[逐元素、归一化与位置编码融合算子](/learn/inference/elementwise-norm-position-ops)。
+## 4. 关闭自定义扩展，残差融合还在吗？ {#norm-source}
+
+固定 VA cf80a9ee / core f990bbe3，沿已启用的普通 AscendRMSNorm 走一次。先选 A3，再换 A6，最后关掉 residual。留意哪个调用消失了，哪个输出也跟着消失。
+
+下面是 forward_oot 的简化转写，省略权重、ε 和未使用的统计量。带残差时，回传的 s 仍需留给后续层。
+
+```python
+if residual is None:
+    y = rms_norm(x)
+    return y + bias if bias_loaded else y
+if enable_custom_op() and supports_add_rms_norm_bias:
+    y, _, s = npu_add_rms_norm_bias(x, residual, bias)
+else:
+    y, _, s = npu_add_rms_norm(x, residual)
+    if bias is not None:
+        y.add_(bias)
+return y, s
+```
+
+core 的算子开关与 VA 的扩展检查分属两层。前者若同时显式启用和禁用同名算子，执行 enabled() 检查时会报 ValueError。后者在 batch invariant 模式下返回 False，原生入口还可能被替换。这里的分支先看能力，不能据此假设调用报错后框架会自动重试。
+
+在这个 Python 分支里，行数、dtype 和 ACL Graph 模式都没有直接参与判断。合法形状与精度仍受底层实现约束。要判断真实收益，应固定输入和输出精度，对比实际启动、访存和耗时。下一篇继续拆解[归一化与位置编码融合](/learn/inference/elementwise-norm-position-ops)。
+
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/layers/layernorm.py#L35-L97">core · RMSNorm 与原生入口</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/custom_op.py#L106-L135">core · 类替换和方法绑定</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/custom_op.py#L172-L205">core · 平台分发</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/custom_op.py#L269-L290">core · 配置冲突</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/utils.py#L1194-L1265">VA · 类映射与注册</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/utils.py#L799-L828">VA · 扩展检查</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/device/hardware_profile.py#L418-L452">VA · A3 能力集</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/device/hardware_profile.py#L635-L668">VA · A6 能力集</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/ops/layernorm.py#L68-L121">VA · 偏置加载和 forward_oot</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/tests/ut/ops/test_layernorm.py#L333-L379">VA · mock 测试核对原生与自定义调用</a></li></ul></details>
 
 ## 参考资料
 - [vLLM CustomOp & Platform Plugin Design](https://github.com/vllm-project/vllm)

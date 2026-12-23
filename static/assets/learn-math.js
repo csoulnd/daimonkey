@@ -610,6 +610,33 @@
     render();
   });
 
+  document.querySelectorAll("#norm-dispatch").forEach(root=>{
+    const node=k=>root.querySelector("[data-n"+k+"]");
+    const inputs=root.querySelectorAll("select");
+    function draw(){
+      const residual=+node("r").value,cap=node("d").value==="A3",ext=+node("e").value;
+      const bias=+node("b").value,rows=+node("t").value;
+      const path=!residual?"plain":ext&&cap?"custom":"native";
+      const post=bias&&path!=="custom";
+      node("why").textContent=!residual?"无 residual，直接走单输入接口。":
+        !ext?"扩展检查为 False，保留原生 Add + RMSNorm。":
+        cap?"A3 支持 ADD_RMS_NORM_BIAS_OP，扩展可用。":"A6 缺少 ADD_RMS_NORM_BIAS_OP，保留原生 Add + RMSNorm。";
+      root.querySelectorAll("[data-path]").forEach(el=>el.setAttribute("aria-current",el.dataset.path===path));
+      node("bias").textContent=!bias?"无 bias，无需相加。":post?"↓ Bias · 再调用 y.add_(bias)":"↓ Bias · 在同一接口内传入偏置";
+      const s=residual?[1,1,1,3]:[1,1,1,1],mean=s.reduce((acc,x)=>acc+x*x,0)/s.length;
+      const y=s.map(x=>(x/Math.sqrt(mean+1e-6)+bias*0.5).toFixed(5));
+      node("ret").textContent="Output · "+(residual?"(y, s)":"y")+" · 每个张量 ["+rows+", 4096]";
+      node("calc").textContent=(residual?"s = x + r":"s = x")+" = ["+s.join(", ")+"…]，均方 "+mean+"。y = s / √("+mean+" + ε)"+(bias?" + 0.5":"")+" ≈ ["+y.join(", ")+"…]";
+      const kb=rows*4096*2/1024;
+      node("bytes").textContent="单张量 "+kb+" KiB。"+(post?"后加偏置读、写 y 各一次，共 "+(2*kb)+" KiB。":"独立后加偏置的额外读写为 0 KiB。");
+    }
+    inputs.forEach(el=>el.onchange=draw);
+    node("reset").onclick=()=>{inputs.forEach(el=>el.selectedIndex=0);draw();};
+    const title=document.getElementById("norm-source");
+    if(title?.nextElementSibling?.matches("p"))title.nextElementSibling.after(root);
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#dcp-merge").forEach(root=>{
     const el=k=>root.querySelector("[data-"+k+"]"),buttons=root.querySelectorAll("[data-dcp]");
     const fmt=x=>String(+x.toFixed(4)),list=v=>"["+v.map(fmt).join(", ")+"]";
