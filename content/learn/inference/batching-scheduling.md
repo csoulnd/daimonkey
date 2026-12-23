@@ -92,7 +92,30 @@ T_{\text{kv\_transfer}}(S) \;\ll\; T_{\text{prefill\_interference}}
 在真实多实例集群中，调度器还必须联动下一篇的显存管理：
 
 - **Prefix-Aware Routing（前缀感知路由）**：面对多轮对话或共享超长 System Prompt 的 Agent 请求，网关层不能简单轮询（Round-Robin），而应把相同前缀哈希的请求优先路由到**已经缓存了对应 Prefix KV 的节点**，直接省去整段 Prefill；
-- **抢占与恢复（Preemption：Recompute vs Swap）**：当正在跑的并发请求突然集体写出超长思考链、把物理 KV 块耗尽时，调度器必须果断暂停优先级最低（通常最后进入）的请求以防死锁——要么直接释放其 KV、空出显存后再**重算（Recompute）**，要么把它的 KV 异步换出到主机 DRAM、稍后**换入（Swap）**。在现代高算力芯片上，短上下文通常 Recompute 更快，超长上下文则倾向异步 Swap/Offload。
+### 还剩三个 token 的预算，为什么 B 不能继续？ {#resume-kv-topic}
+
+Token 预算限制本轮可算的位置数，KV 分配还要看每个请求能否拿到所需块。下面固定普通全注意力、同步 FCFS、无前缀命中、无共享、无投机预留或外部存储，块可立即归还。A 比 B 先入队，两者都已在运行。A 本轮采到 EOS，B 每次采到非终止 token。
+
+**恢复时重建的是计算状态。** B 的 4 个已知 token 包括 3 个已计算位置和上次生成、还没前向的末词。恢复时前三个重算，最后一个首次算，旧词不会再发一次。若有命中可复用的前缀，实际重算量可能更小。释放引用不必清零物理页，有在途写入还可能延迟归还。
+
+### 谁清理状态，谁重新接收请求？ {#resume-source}
+
+固定 core f990bbe3 / VA cf80a9ee。以下是本例的简化分支，省略优先级、异步与连接器逻辑。
+
+```text
+Scheduler.schedule → A 的 allocate_slots 失败
+  ↓ FCFS 取 running 队尾，确认块可释放
+_preempt_request(B) → 归还块，进度清零
+  ↓ PREEMPTED → 放回 waiting 队首
+preempted_req_ids → Runner 移除请求槽
+  ↓ 后续轮次重新查前缀、分配块
+scheduled_new_reqs → Runner 重建 B 的状态
+```
+
+本次发生抢占，调度器跳过等待队列的常规准入。B 恢复时与首次进入的 WAITING 请求一样按完整请求下发，再回到 RUNNING。VA 的 NPUModelRunner.update_requests 在无块复制时直接转给 core 实现。图中“已算”按完成的前向计，调度器的 num_computed_tokens 可预先推进。
+
+Swap 或外部 offload 需要额外的搬运与恢复机制，这条抢占路径没有依据上下文长度自动切换到 CPU 换出。
+<details><summary>核对源码 · VA cf80a9ee / core f990bbe3</summary><ul><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L999-L1030">core · 分配与牺牲请求选择</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L1081-L1092">core · FCFS 抢占</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L1189-L1195">core · 等待队列准入</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L1794-L1813">core · 恢复下发</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L2074-L2120">core · 抢占与重新排队</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/core/sched/scheduler.py#L3683-L3694">core · 延迟释放条件</a></li><li><a href="https://github.com/vllm-project/vllm-ascend/blob/cf80a9eeafe0a81ef7404af6f3b253b1ecef4cbb/vllm_ascend/worker/v2/model_runner.py#L955-L965">VA · 更新入口</a></li><li><a href="https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/v1/worker/gpu/model_runner.py#L1377-L1409">core · 删除与重建</a></li></ul></details>
 
 调度器每一步分配和回收的物理页，背后都由显存管理器精准掌控——下一篇[显存与 KV 管理：PagedAttention、Prefix Cache 与混合状态](/learn/inference/kv-memory-management)将彻底拆开这套“GPU 虚拟内存系统”。
 

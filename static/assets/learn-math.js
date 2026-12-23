@@ -693,6 +693,33 @@
     draw();root.hidden=false;
   });
 
+  document.querySelectorAll("#resume-kv").forEach(root=>{
+    const el=k=>root.querySelector("[data-"+k+"]"),set=(k,v)=>el(k).textContent=v;
+    const target=document.getElementById("resume-kv-topic");
+    if(target)target.after(root);
+    let step=1;
+    const buttons=root.querySelectorAll("[data-phase]");
+    function draw(){
+      const size=+el("pool").value,pre=size===3,paused=pre&&(step===1||step===2);
+      const a=step===0?2:step===1?3:0,b=paused?0:step===3&&!pre?2:1;
+      buttons.forEach(btn=>btn.setAttribute("aria-pressed",+btn.dataset.phase===step));
+      set("reqa",step<2?"A · RUNNING · 已算 / 已知 8 / 9":"A · 结束 · 已算 9，EOS 无需再写 KV");
+      const state=paused?"PREEMPTED · 0 / 4":step===3&&!pre?"RUNNING · 5 / 6":step===3||step===2?"RUNNING · 4 / 5":"RUNNING · 3 / 4";
+      set("reqb","B · "+state);
+      el("blocks").innerHTML=Array.from({length:size},(_,i)=>i<a?"<b>A</b>":i<a+b?"<b class=own>B</b>":"<span>空</span>").join("");
+      const used=step===0?0:step===3?(pre?4:1):pre?1:2;
+      set("budgetline","空闲 "+(size-a-b)+" 块 · "+(step===3?"下轮":"本轮")+"预算 "+used+" / 4 · 余 "+(4-used));
+      set("explain",[
+        "A 的两块刚好写满。B 的一块还空一格，但不能借给 A。",
+        pre?"A 需要第 3 块。先抢占队尾 B，释放其块，再给 A。剩余 3 个预算不再准入 B。":"A 直接获得空闲块，B 在自己的尾块追加。两者各排入 1 个位置。",
+        pre?"A 完成后释放 3 块。B 仍在等待队列，保留 4 个 token ID，无本地 KV。":"A 释放 3 块，B 保留 4 个 KV，刚生成第 5 个 token。",
+        pre?"B 回到 RUNNING。重算 3 个位置，首次计算第 4 个，新增 1 个输出。":"B 不用重算。第 5 个位置首次写入第二块，再生成 1 个 token。"
+      ][step]);
+    }
+    el("pool").onchange=draw;buttons.forEach(btn=>btn.onclick=()=>{step=+btn.dataset.phase;draw();});
+    draw();root.hidden=false;
+  });
+
   document.querySelectorAll("#norm-dispatch").forEach(root=>{
     const node=k=>root.querySelector("[data-n"+k+"]");
     const inputs=root.querySelectorAll("select");

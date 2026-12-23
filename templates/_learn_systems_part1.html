@@ -320,6 +320,38 @@
   </details>
 
 </section>
+<section class="resumeq" id="resume-kv" data-math-interactive hidden>
+<style>
+.resumeq{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.resumeq .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.resumeq .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.resumeq button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.resumeq button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.resumeq button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.resumeq .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.resumeq small{display:block;font-size:13px}
+@media(max-width:760px){.resumeq .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.resumeq .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.resumeq .memory{border-color:var(--hue-green)}
+.resumeq .choice{border-color:var(--hue-orange)}
+.resumeq .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.resumeq .controls label{min-width:0}
+.resumeq [hidden]{display:none}
+.resumeq small{color:var(--dim)}
+.resumeq{font-size:14px;scroll-margin-top:84px}
+.resumeq .controls :is(select,input){margin:0;box-sizing:border-box;font-size:14px}.resumeq .pages{display:flex;gap:5px}.resumeq .pages>*{padding:9px 0;text-align:center;flex:1;border:1px dashed var(--line-strong)}.resumeq .pages b{border:2px solid var(--hue-blue)}.resumeq .pages b.own{border-color:var(--hue-green)}</style>
+<b>Token Budget × KV Blocks</b><small>教学缩例 · 每轮预算 4，块长 4。可分配池已扣除保留块。A 和 B 各有一个已知末词等待前向。</small>
+<div class="both"><div class="controls">
+<label>可分配块总数<select data-pool><option>3</option><option>4</option></select></label>
+<button data-phase="0">Running · 初始</button><button data-phase="1">Schedule · 分配</button>
+<button data-phase="2">Finish · A 结束</button><button data-phase="3">Next · 下轮结束</button>
+</div><div>
+<div class="unit" data-reqa></div><div class="unit memory" data-reqb></div>
+<div class="pages" data-blocks></div>
+<small>每格一个块，按持有者汇总，非物理地址。已算 / 已知仅追踪活跃请求。</small>
+<div class="unit choice" data-budgetline></div><div class="out" data-explain aria-live="polite"></div>
+</div></div>
+</section>
 {% elif kind == 'paged_kv' %}
 <figure class="learn-math learn-arch-svg" data-sys-diagram="paged_kv" aria-label="PagedAttention 分页映射、Prefix Caching 共享与混合状态管理架构图">
   <figcaption>KV Cache 与混合状态内存治理：逻辑块 ➔ 物理页按需映射、前缀哈希共享（CoW）与 GDN 定长状态槽位</figcaption>
