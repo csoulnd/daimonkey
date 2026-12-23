@@ -37,7 +37,7 @@ arch-tok-bpe
 
 API 里传给服务端的是结构化消息数组（`system`、`user`、`assistant`、`tool` + `tools` 工具列表），而送进模型的是**一条平铺的一维 Token ID 序列**。把前者按模型预训练/后训练约定的格式拼成后者，就是 **Chat Template**（通常保存在 `tokenizer_config.json` 的 Jinja 模板中）。
 
-在下方交互图中切换 **① 多轮对话**、**② Agent Tool Call**、**③ 深度思考（`<think>`）**，并点击右上角按钮模拟改动 System 中的 1 个空格，观察 **Prefix Cache** 如何瞬间失效：
+切换下图的三种消息协议，再模拟一次改变首块 Token ID 的空格改动，观察与原请求可共用的前缀如何变化。
 
 ```learn-diagram
 arch-tok-template
@@ -63,10 +63,10 @@ arch-tok-template
 
 Agent 应用有一个显著特点：**System Prompt + 几十个 MCP / Tool Definitions 往往长达数千到上万 tokens**，且同一会话的多轮工具调用里前面大部分历史完全相同。
 
-推理引擎的 **Automatic Prefix Caching（前缀 KV 缓存复用）** 按 **Token ID 序列的块哈希（例如每 16 个 token 一块）** 查找命中：
+<strong id="prefix-match">多一个空格，一定会丢掉整段缓存吗？</strong> 先比较 [Chat Template](https://huggingface.co/docs/transformers/chat_templating) 渲染、分词后的 Token ID。空格被模板清理、最终序列相同时，这处改动不影响匹配。
 
-- **必须逐 Token 严格一致**：只要 System Prompt 里塞了动态变化的时间戳（如 `当前时间：10:15:32`）、或者每次请求传给模板的 `tools` 列表顺序不稳定、或者多了一个尾随空格，**从分歧点开始的第一个块起，后面上万个 token 的 Prefix KV Cache 会 100% 全部失效**，每轮被迫重做昂贵的 Prefill！
-- **Agent 工程最佳实践**：把静态内容（System 指令 + 排序固定的 Tool 定义）永远放在最前面，把会变的上下文（实时时间、当前轮次状态）放进最后一条 `user` 消息里。
+- **按完整块比较**。[vLLM 前缀缓存](https://docs.vllm.ai/en/latest/design/prefix_caching/) 的块键包含父块哈希、本块 Token ID 和适用的额外标识。每块 4 个 token 时，若第 6 个 ID 首次不同，只有前 4 个能沿用原序列的完整块。能否命中还取决于块是否仍在缓存、LoRA、缓存盐等条件。原块仍可供原序列使用。
+- **先守住消息语义**。在协议允许且含义不变时，稳定模板版本、工具顺序与 schema 序列化。时间和状态按角色与时序放在应有位置，别为了命中把系统约束挪进用户消息，或打乱工具调用与返回的配对。
 
 ## 4. 停止条件、Padding 与截断边界
 
@@ -92,8 +92,9 @@ turn1 = sys_and_tools + [901, 902, 903, 904]
 turn2_stable = sys_and_tools + [999, 998, 997, 996]
 turn2_changed_first = [101, 202, 9999, 404, 505, 606, 707, 808] + [999, 998, 997, 996]
 
+assert prefix_hit_tokens(turn1, turn1[:5] + [9999] + turn1[6:]) == 4
 assert prefix_hit_tokens(turn1, turn2_stable) == 8        # 前两块完全命中
-assert prefix_hit_tokens(turn1, turn2_changed_first) == 0 # 开头改 1 个 token，整段失效！
+assert prefix_hit_tokens(turn1, turn2_changed_first) == 0 # 开头改 1 个 token，与原序列无共同完整块
 ```
 
 ## 排查 Tokenizer 与 Agent 协议问题的清单

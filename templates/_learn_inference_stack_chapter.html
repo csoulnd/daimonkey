@@ -36,7 +36,7 @@
     <div class="learn-scheme-flow" data-gpu-tiers role="group" aria-label="点击切换 GPU 编程层级">
       <button type="button" class="learn-scheme-box learn-tier-btn is-part-d" data-tier="grid"><small>第 1 级</small><strong>Grid（网格）</strong><span>整次 Kernel Launch 的全部线程</span></button>
       <button type="button" class="learn-scheme-box learn-tier-btn is-part-a is-selected" data-tier="block"><small>第 2 级</small><strong>Block / CTA（线程块）</strong><span>调度到单个 SM · 共享 SRAM</span></button>
-      <button type="button" class="learn-scheme-box learn-tier-btn is-part-b" data-tier="warp"><small>第 3 级</small><strong>Warp（32 线程束）</strong><span>硬件调度最小单位 · SIMT 锁步</span></button>
+      <button type="button" class="learn-scheme-box learn-tier-btn is-part-b" data-tier="warp"><small>第 3 级</small><strong>Warp（32 线程束）</strong><span>驻留与就绪 · SIMT 发射</span></button>
       <button type="button" class="learn-scheme-box learn-tier-btn is-part-c" data-tier="thread"><small>第 4 级</small><strong>Thread（单线程）</strong><span>私有寄存器 · 独立逻辑坐标</span></button>
     </div>
     <div class="learn-tensor-meta" data-tier-meta>
@@ -52,7 +52,7 @@
     <div class="learn-math-control" role="group" aria-label="选择执行模型对照">
       <button type="button" class="is-active" data-simt-mode="simd">SIMD（CPU AVX / NPU Vector）</button>
       <button type="button" data-simt-mode="simt_ok">SIMT 无分支（Warp 满载）</button>
-      <button type="button" data-simt-mode="simt_div">SIMT 分支发散（串行两拍！）</button>
+      <button type="button" data-simt-mode="simt_div">SIMT 分支发散（两条路径）</button>
     </div>
     <div class="learn-simt-lanes" data-simt-lanes role="group" aria-label="8 通道并行执行示意">
       {% for i in range(8) %}
@@ -62,7 +62,7 @@
     <div class="learn-tensor-meta" data-simt-meta>
       <span class="learn-tensor-badge">编程视角: <code>显式向量指令（1 条指令打包 N 槽）</code></span>
       <span class="learn-tensor-badge">控制流: <code>单一 PC · 显式向量掩码</code></span>
-      <span class="learn-tensor-badge">通道利用率: <code>100%（1 拍完成）</code></span>
+      <span class="learn-tensor-badge">通道利用率: <code>8/8（示意）</code></span>
     </div>
     <div class="learn-math-calculation" data-simt-note aria-live="polite">SIMD：单条宽向量指令同时对打包好的连续数组槽位做相同运算，向量宽度直接暴露给编译器/程序员。</div>
   </div>
@@ -81,7 +81,7 @@
     <div class="learn-scheme-box is-part-b"><small>步骤 3</small><strong>Inductor 算子融合</strong><span>把多个逐元素/Norm 合并为单次 HBM 读写</span></div>
     <div class="learn-scheme-box is-part-c"><small>步骤 4</small><strong>生成融合 Kernel</strong><span>编译输出 Triton / C++ 机器码并缓存</span></div>
   </div>
-  <div class="learn-timeline" data-exec-timeline role="group" aria-label="Host CPU 与 Device GPU/NPU 执行时间轴">
+  <div class="learn-timeline" style="overflow-x:auto" tabindex="0" data-exec-timeline role="group" aria-label="Host CPU 与 Device GPU/NPU 执行时间轴">
     <div class="learn-tl-row">
       <span class="learn-tl-label">Host CPU 发射</span>
       <div class="learn-tl-track">

@@ -1033,7 +1033,7 @@
       },
       warp: {
         badges: [["对应硬件: ", "SM Warp Scheduler（固定 32 线程）"], ["通信方式: ", "Warp Shuffle 寄存器直连"], ["访存优化: ", "32 线程相邻地址自动合并访存"], ["核心风险: ", "分支发散（Warp Divergence）", "is-warn"]],
-        note: "Warp（32 线程束）是 GPU 真正的硬件执行单元：SM 在几十个驻留 Warp 间单周期零开销切换，用大量并发 Warp 掩盖 HBM 访存延迟。"
+        note: "驻留 Warp 的上下文已在片上。若 A 等待数据，调度器可选就绪的 B。若 B 也在等数据且没有其他可发射指令，仍会停顿。"
       },
       thread: {
         badges: [["对应硬件: ", "单个计算通道（Lane）"], ["独占存储: ", "私有高速 Register（寄存器）"], ["坐标寻址: ", "blockIdx × blockDim + threadIdx"], ["编程视角: ", "写单线程标量逻辑"]],
@@ -1044,23 +1044,23 @@
     var simtModes = {
       simd: {
         lanes: [0,1,2,3,4,5,6,7].map(function (i) { return ["Lane " + i, "v[" + i + "]×2", "is-part-a"]; }),
-        badges: [["编程视角: ", "显式向量指令（1 指令打包 N 槽）"], ["控制流: ", "单一 PC · 显式向量掩码"], ["通道利用率: ", "100%（1 拍完成）"]],
+        badges: [["编程视角: ", "显式向量指令（1 指令打包 N 槽）"], ["控制流: ", "单一 PC · 显式向量掩码"], ["通道利用率: ", "100%（8/8 示意）"]],
         note: "SIMD（如 CPU AVX / NPU Vector）：单条宽向量指令同时对打包好的连续数组槽位做相同运算，向量宽度直接暴露给编译器/程序员。"
       },
       simt_ok: {
         lanes: [0,1,2,3,4,5,6,7].map(function (i) { return ["T" + i, "x[" + i + "]×2", "is-part-a"]; }),
-        badges: [["编程视角: ", "单线程逻辑（硬件打包为 Warp）"], ["分支状态: ", "所有线程走同一路径"], ["Warp 利用率: ", "100%（1 拍完成）"]],
+        badges: [["编程视角: ", "单线程逻辑（硬件打包为 Warp）"], ["分支状态: ", "所有线程走同一路径"], ["Warp 利用率: ", "100%（8/8 示意）"]],
         note: "SIMT 无分支发散：Warp 内全部线程（此处以 8 线程示意 32 线程 Warp）执行相同指令，所有通道满载，访存地址连续还能触发合并访存。"
       },
       simt_div: {
         lanes: [
-          ["T0 · 第1拍", "if 路径", "is-part-a"], ["T1 · 第1拍", "if 路径", "is-part-a"],
-          ["T2 · 第1拍", "if 路径", "is-part-a"], ["T3 · 第1拍", "if 路径", "is-part-a"],
-          ["T4 · 第2拍", "else (第1拍空转)", "is-part-b"], ["T5 · 第2拍", "else (第1拍空转)", "is-part-b"],
-          ["T6 · 第2拍", "else (第1拍空转)", "is-part-b"], ["T7 · 第2拍", "else (第1拍空转)", "is-part-b"]
+          ["T0 · 路径 A", "if 路径", "is-part-a"], ["T1 · 路径 A", "if 路径", "is-part-a"],
+          ["T2 · 路径 A", "if 路径", "is-part-a"], ["T3 · 路径 A", "if 路径", "is-part-a"],
+          ["T4 · 路径 B", "else (路径 A空转)", "is-part-b"], ["T5 · 路径 B", "else (路径 A空转)", "is-part-b"],
+          ["T6 · 路径 B", "else (路径 A空转)", "is-part-b"], ["T7 · 路径 B", "else (路径 A空转)", "is-part-b"]
         ],
-        badges: [["分支状态: ", "同 Warp 内 if / else 分裂", "is-warn"], ["硬件执行: ", "第 1 拍算蓝 + 屏蔽橙；第 2 拍算橙 + 屏蔽蓝", "is-warn"], ["有效吞吐: ", "50%（耗时翻倍！）", "is-err"]],
-        note: "SIMT 分支发散（Warp Divergence）：同一 Warp 里一半走 if、一半走 else 时，硬件只能两轮串行执行并用掩码关闭另一半线程，吞吐瞬间减半！"
+        badges: [["分支状态: ", "同 Warp 内 if / else 分裂", "is-warn"], ["路径: ", "蓝、橙各 4 个活跃通道", "is-warn"], ["等长路径活跃比例: ", "8 / (2 × 8) = 50%", "is-err"]],
+        note: "用 8 个通道示意两条等长路径。每条路径只有一半通道参与，图中的两轮表示路径，不能由此推断实际周期数或吞吐减半。"
       }
     };
 
@@ -1197,7 +1197,7 @@
           inner: "Special Tokens + 角色边界",
           state: "CPU 侧处理 · 决定 Prefix Cache 命中", warn: false,
           chap: "Tokenizer 与 Chat Template",
-          note: "Prefill 阶段先按 Chat Template 把 System Prompt、工具定义与历史对话序列化为整数序列；哪怕前缀改动一个空格，都会让已有 Prefix KV Cache 失效。"
+          note: "Prefill 阶段先按 Chat Template 把 System Prompt、工具定义与历史对话序列化为整数序列；比较实际 Token ID 和缓存键，才能判断可复用的完整块。"
         },
         emb: {
           io: "IDs [B, 512] → Hidden [B, 512, D]",
@@ -1391,7 +1391,7 @@
       chat: {
         tokens: [["<|im_start|>system","is-part-d"],["你是技术助手","is-part-a"],["<|im_end|>","is-part-d"],["<|im_start|>user","is-part-d"],["解释一下 KV Cache","is-part-c"],["<|im_end|>","is-part-d"],["<|im_start|>assistant","is-part-d"],["KV Cache 缓存历史 K/V…","is-part-b"],["<|im_end|>","is-part-d"]],
         meta: [["Prefix Cache 命中: ","System + 历史对话轮次"],["解析器: ","普通流式文本解码"],["停止条件: ","命中 <|im_end|> 结束"]],
-        note: "普通多轮对话：角色特殊标记划分每一轮边界；多轮续写时前面所有已算轮次都可命中 Prefix KV Cache。"
+        note: "普通多轮对话：角色特殊标记划分每一轮边界；完整块仍在缓存且键匹配时，可复用对应前缀。"
       },
       agent: {
         tokens: [["<|im_start|>system","is-part-d"],["你是推理助手 + tools=[search, calc]","is-part-a"],["<|im_end|>","is-part-d"],["<|im_start|>user","is-part-d"],["查一下 HBM3e 带宽","is-part-c"],["<|im_end|>","is-part-d"],["<|im_start|>assistant","is-part-d"],["<tool_call>","is-part-d"],['{"name":"search","args":{"q":"HBM3e"}}',"is-part-b"],["</tool_call>","is-part-d"],["<|im_end|>","is-part-d"]],
@@ -1427,9 +1427,9 @@
       });
       meta.textContent = "";
       if (broken) {
-        addBadge(meta, "Prefix Cache 命中: ", "0%（首块哈希不匹配，整段重算 Prefill！）", "is-err");
-        addBadge(meta, "后果: ", "System + 上万 Token 工具定义每轮重算，TTFT 暴涨", "is-warn");
-        note.textContent = "Prefix Cache 失效警报：改动 System 前缀里哪怕 1 个空格、时间戳或工具顺序，都会让从分歧块起的后续所有 KV 缓存全部作废！";
+        addBadge(meta, "与原序列共用: ", "0 个完整块（首块 ID 改变）", "is-err");
+        addBadge(meta, "原缓存: ", "仍可供原序列使用", "is-warn");
+        note.textContent = "本例首块已不同，后续块的父哈希也随之改变。若只改到第二块，第一块仍可匹配。";
       } else {
         m.meta.forEach(function (b) { addBadge(meta, b[0], b[1], ""); });
         note.textContent = m.note;

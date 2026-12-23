@@ -5,7 +5,7 @@
     <button type="button" role="tab" aria-selected="false" data-tpl-mode="chat">① 多轮对话</button>
     <button type="button" role="tab" aria-selected="true" class="is-active" data-tpl-mode="agent">② Agent Tool Call</button>
     <button type="button" role="tab" aria-selected="false" data-tpl-mode="think">③ 深度思考 (&lt;think&gt;)</button>
-    <button type="button" data-tpl-break aria-pressed="false">⚡ 模拟改 1 个系统空格（看 Prefix 失效）</button>
+    <button type="button" data-tpl-break aria-pressed="false">⚡ 模拟改 1 个系统空格（首块 ID 改变）</button>
   </div>
   <div class="learn-tensor-legend" aria-hidden="true">
     <span><i class="learn-tensor-swatch is-part-d"></i>特殊控制 Token（角色 / Tool / 停止）</span>
@@ -32,7 +32,7 @@
     <span class="learn-tensor-badge">停止条件: <code>命中 &lt;|im_end|&gt; 交回外部执行工具</code></span>
   </div>
   <div class="learn-math-calculation" data-tpl-note aria-live="polite">Agent 工具调用本质是模板协议：System 段注入工具 Schema，模型吐出 &lt;tool_call&gt; 后停止，宿主执行工具再拼回 &lt;tool_response&gt; 继续续写。</div>
-  <div class="learn-math-caption">点右上“模拟改 1 个系统空格”观察：Prefix KV Cache 按严格前缀 Token ID 匹配，哪怕前面多 1 个空格或工具顺序变动，后续整段缓存全部失效！</div>
+  <div class="learn-math-caption">假设只有原请求的完整块在缓存中。这里的空格改变首块 Token ID，若渲染和分词结果不变，匹配也不变。</div>
 </figure>
 {% elif kind == 'tok_bpe' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-arch1-diagram="tok_bpe" aria-label="BPE 子词切分与不同文本类型的 Token 效率对照">

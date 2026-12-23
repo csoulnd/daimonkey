@@ -77,7 +77,7 @@ arch-transformer-flow
 arch-skeleton-compare
 ```
 
-当前通用大语言模型几乎全部收敛到 **Causal Decoder-only**，因为单主干结构统一、预训练效率高，且因果下三角掩码天然保证“历史 token 的 Key/Value 永远不会被后续 token 改写”，让 KV Cache 追加和 Prefix Cache 跨请求复用成为可能。
+<strong id="causal-history">追加一个 token，为什么可以沿用历史 KV？</strong> 在标准 Causal Decoder-only 推理中，只要权重、前缀输入、位置编码与可见性规则保持不变，历史位置逐层都看不到新增 token，因此无须重算它们的 K/V。跨请求复用还要确认适配器、多模态输入等状态相容，并满足缓存隔离规则。
 
 ## 5. 本卷八篇如何衔接（含现代 LLM 新结构落点）
 
