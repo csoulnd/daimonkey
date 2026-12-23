@@ -1831,55 +1831,55 @@
     render("fuse");
   });
 
-  document.querySelectorAll('[data-arch2-diagram="moe_route"]').forEach(function (figure) {
-    var modes = {
-      bal: {
-        nodes: [
-          ["共享专家（Always-on）","Shared Expert","全部 8 token 必经（承接通用知识）","is-active-node"],
-          ["路由专家 0","Expert 0（4 token）","t0 t2 t4 t6（均衡满载）","is-active-node"],
-          ["路由专家 1","Expert 1（4 token）","t0 t1 t5 t7（均衡满载）","is-active-node"],
-          ["路由专家 2","Expert 2（4 token）","t1 t3 t4 t7（均衡满载）","is-active-node"],
-          ["路由专家 3","Expert 3（4 token）","t2 t3 t5 t6（均衡满载）","is-active-node"],
-          ["All-to-All Combine","加权回写残差","各卡同步完成，几乎无等待空泡","is-active-node"]
-        ],
-        meta: [["总路由任务量: ","8 × Top-2 = 16 token-slots",""],["最慢专家负载: ","4 tokens（理想均衡 1.0×）",""],["吞吐状态: ","各卡同时收工，硬件利用率最高",""]],
-        note: "理想均衡场景：每个路由专家都恰好处理 4 个 token，EP 跨卡 Combine 同步几乎没有木桶等待！"
-      },
-      skew: {
-        nodes: [
-          ["共享专家（Always-on）","Shared Expert","全部 8 token 必经（承接通用知识）","is-active-node"],
-          ["路由专家 0 · 热点！","Expert 0（7 token）","t0 t1 t2 t3 t4 t5 t6 — 全组等它算完！","is-hot-node"],
-          ["路由专家 1","Expert 1（4 token）","t0 t2 t4 t7","is-active-node"],
-          ["路由专家 2","Expert 2（3 token）","t1 t5 t7","is-active-node"],
-          ["路由专家 3 · 偏冷","Expert 3（2 token）","t3 t6（早早算完空转等待）","is-idle"],
-          ["All-to-All Combine","加权回写残差","按 Router 权重加权合并回 [T, D]","is-active-node"]
-        ],
-        meta: [["总路由任务量: ","8 × Top-2 = 16 token-slots",""],["最慢专家负载: ","7 tokens（均衡时的 1.75×）","is-warn"],["关键瓶颈: ","EP 跨卡 All-to-All 通信 + 热点排队",""]],
-        note: "总计算量虽然一样，但在专家并行（EP）下 Combine 必须等最慢的那张热点卡算完——这就是为什么 MoE 既要看激活参数，更要盯专家负载均衡！"
-      }
+  document.querySelectorAll("#moe-load").forEach(function (lab) {
+    const cases = {
+      bal: ["01","01","23","23","01","01","23","23"],
+      skew: ["01","01","02","03","01","01","12","13"],
+      pair: Array(8).fill("02")
     };
-    var tabs = figure.querySelectorAll("[data-moe-mode]");
-    var grid = figure.querySelector("[data-moe-grid]");
-    var meta = figure.querySelector("[data-moe-meta]");
-    var note = figure.querySelector("[data-moe-note]");
-    var ctrl = figure.querySelector(".learn-math-control");
-    if (!tabs.length || !grid) return;
-    function render(k) {
-      var m = modes[k];
-      setTabs(tabs, "data-moe-mode", k);
-      grid.textContent = "";
-      m.nodes.forEach(function (n) {
-        var nd = el("div", "learn-hw-node " + n[3]);
-        nd.appendChild(el("small", "", n[0])); nd.appendChild(el("strong", "", n[1])); nd.appendChild(el("span", "", n[2]));
-        grid.appendChild(nd);
+    const rank = e => Math.floor(e/2);
+    const origin = i => Math.floor(i/4);
+    const modes = lab.querySelectorAll("[data-moe-mode]");
+    const tokens = lab.querySelectorAll("[data-token]");
+    let mode="bal", focus=2;
+    function render() {
+      const routes = cases[mode].map(pair=>Array.from(pair,Number));
+      const counts = [0,0,0,0];
+      let remote=0, targets=0;
+      modes.forEach(b=>b.setAttribute("aria-pressed",b.dataset.moeMode===mode));
+      routes.forEach((pair,i)=>{
+        const dest = new Set();
+        pair.forEach(e=>{
+          counts[e]++;
+          if(rank(e)!==origin(i)){ remote++; dest.add(rank(e)); }
+        });
+        targets+=dest.size;
+        tokens[i].setAttribute("aria-pressed",i===focus);
+        tokens[i].querySelector("small").textContent="E"+pair.join("·E");
       });
-      meta.textContent = "";
-      m.meta.forEach(function (bg) { addBadge(meta, bg[0], bg[1], bg[2]); });
-      note.textContent = m.note;
+      const active=routes[focus];
+      const totals=[counts[0]+counts[1],counts[2]+counts[3]];
+      const peak=Math.max(...totals);
+      lab.querySelector("[data-trace]").textContent="t"+focus+" 从卡 "+origin(focus)+" → "+active.map(e=>"E"+e+"（卡 "+rank(e)+"）").join(" + ");
+      lab.querySelector("[data-union]").textContent="Expert Union · "+counts.filter(Boolean).length+" / 4";
+      lab.querySelectorAll(".load").forEach((row,e)=>{
+        row.classList.toggle("selected",active.includes(e));
+        row.querySelector("i").style.width=counts[e]*100/routes.length+"%";
+        row.querySelector("span").textContent=counts[e];
+      });
+      lab.querySelectorAll(".rank").forEach((row,r)=>{
+        row.classList.toggle("hot",totals[r]>totals[1-r]);
+        row.querySelector("[data-total]").textContent=counts[r*2]+" + "+counts[r*2+1]+" = "+totals[r]+" 个任务";
+      });
+      lab.querySelector("[data-result]").textContent="最重卡 "+peak+" 个任务 / 均值 8 = "+(peak/8)+"×。"+{
+        bal:"每位专家和两张卡都均衡。",skew:"四位专家都工作，卡 0 却承担了四分之三的任务。",pair:"E1、E3 闲置，但两张卡的任务数相等。"
+      }[mode];
+      lab.querySelector("[data-remote]").textContent="跨卡专家任务 "+remote+" 个 → 按 token 与远端卡去重后 "+targets+" 对（仅统计 Dispatch 方向）。";
     }
-    if (ctrl) ctrl.hidden = false;
-    tabs.forEach(function (b) { b.addEventListener("click", function () { render(b.getAttribute("data-moe-mode")); }); });
-    render("skew");
+    modes.forEach(b=>b.onclick=()=>{mode=b.dataset.moeMode;render();});
+    tokens.forEach(b=>b.onclick=()=>{focus=+b.dataset.token;render();});
+    render();
+    lab.querySelector(".controls").hidden=false;
   });
 
   document.querySelectorAll('[data-arch2-diagram="moe_engram"]').forEach(function (figure) {

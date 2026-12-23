@@ -104,26 +104,50 @@
   <div class="learn-math-calculation" data-norm-note aria-live="polite">激活函数与 Norm 都是典型 Memory-bound 逐元素算子：vLLM 等框架通过 gate_up 合并、silu_and_mul 与 fused_add_rmsnorm 把 HBM 读写压到最低。</div>
 </figure>
 {% elif kind == 'moe_route' %}
-<figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="moe_route" aria-label="MoE 路由负载均衡与长尾木桶效应交互演示">
-  <figcaption>MoE 路由与木桶效应：同样 8 个 token（Top-2），负载不均如何拖垮最慢专家</figcaption>
-  <div class="learn-math-control" hidden role="tablist" aria-label="切换 MoE 路由负载场景">
-    <button type="button" role="tab" aria-selected="false" data-moe-mode="bal">① 理想均衡路由（每专家 4 token）</button>
-    <button type="button" role="tab" aria-selected="true" class="is-active" data-moe-mode="skew">② 热点偏斜路由（木桶长尾！）</button>
+<style>
+.moeload{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.moeload .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.moeload .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.moeload button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.moeload button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.moeload button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.moeload .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.moeload small{display:block;font-size:13px}
+@media(max-width:760px){.moeload .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.moeload .routes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0}
+.moeload .routes button{padding:4px 0;font-size:13px}
+.moeload .rank{margin:10px 0;border-left:3px solid var(--hue-blue);padding-left:8px}
+.moeload .rank.hot{border-color:var(--hue-orange)}
+.moeload .load{display:grid;grid-template-columns:2em 1fr 2em;gap:6px;align-items:center}
+.moeload .load i{background:var(--hue-blue-line);border-radius:5px;height:12px}
+.moeload .load.selected i{background:var(--hue-green)}
+.moeload .load.selected b{color:var(--hue-green)}
+@media(max-width:410px){.moeload .routes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<figure class="learn-math learn-tensor moeload" id="moe-load" data-math-interactive data-arch2-diagram="moe_route">
+  <figcaption>Router → Expert → Rank · 同样 16 个任务，哪张卡更忙？</figcaption>
+  <small>教学假设，8 个 token 各选两个不同专家。t0–t3 来自卡 0，t4–t7 来自卡 1。固定放置，无丢弃、无副本，只统计路由专家。</small>
+  <div class="both">
+    <div class="controls" hidden>
+      <button type="button" data-moe-mode="bal">均衡 · 全覆盖</button>
+      <button type="button" data-moe-mode="skew">热点 · 全覆盖</button>
+      <button type="button" data-moe-mode="pair">均衡 · 仅两个</button>
+    </div>
+    <div>
+      <strong>Top-2 · 选一个 token 追踪去向</strong>
+      <div class="routes">{% for i in range(8) %}<button type="button" data-token="{{ i }}">t{{ i }}<small></small></button>{% endfor %}</div>
+      <div data-trace aria-live="polite"></div>
+      <div data-union></div>
+      {% for r in range(2) %}
+      <div class="rank"><strong>Rank {{ r }} · <span data-total></span></strong>
+        {% for e in [r*2,r*2+1] %}<div class="load"><b>E{{ e }}</b><i></i><span></span></div>{% endfor %}
+      </div>
+      {% endfor %}
+      <div class="out" data-result aria-live="polite">均衡组每位专家 4 个任务，两卡各 8 个。</div>
+      <small data-remote></small>
+    </div>
   </div>
-  <div class="learn-hw-grid" data-moe-grid>
-    <div class="learn-hw-node is-active-node"><small>共享专家（Always-on）</small><strong>Shared Expert</strong><span>全部 8 token 必经（承接通用知识）</span></div>
-    <div class="learn-hw-node is-hot-node"><small>路由专家 0 · 热点！</small><strong>Expert 0（7 token）</strong><span>t0 t1 t2 t3 t4 t5 t6 — 全组等它算完！</span></div>
-    <div class="learn-hw-node is-active-node"><small>路由专家 1</small><strong>Expert 1（4 token）</strong><span>t0 t2 t4 t7</span></div>
-    <div class="learn-hw-node is-active-node"><small>路由专家 2</small><strong>Expert 2（3 token）</strong><span>t1 t5 t7</span></div>
-    <div class="learn-hw-node is-idle"><small>路由专家 3 · 偏冷</small><strong>Expert 3（2 token）</strong><span>t3 t6（早早算完空转等待）</span></div>
-    <div class="learn-hw-node is-active-node"><small>All-to-All Combine</small><strong>加权回写残差</strong><span>按 Router 权重加权合并回 [T, D]</span></div>
-  </div>
-  <div class="learn-tensor-meta" data-moe-meta>
-    <span class="learn-tensor-badge">总路由任务量: <code>8 × Top-2 = 16 token-slots</code></span>
-    <span class="learn-tensor-badge is-warn">最慢专家负载: <code>7 tokens（均衡时的 1.75×）</code></span>
-    <span class="learn-tensor-badge">关键瓶颈: <code>EP 跨卡 All-to-All 通信 + 热点排队</code></span>
-  </div>
-  <div class="learn-math-calculation" data-moe-note aria-live="polite">总计算量虽然一样，但在专家并行（EP）下 Combine 必须等最慢的那张热点卡算完——这就是为什么 MoE 既要看激活参数，更要盯专家负载均衡！</div>
+  <small>绿色条对应当前 token 的两个专家，条长为各专家在整批中的任务数，满格为 8。最重卡任务数只在等成本、同等设备的假设下用作负载代理，不能据此推算耗时或吞吐。</small>
 </figure>
 {% elif kind == 'moe_engram' %}
 <figure class="learn-math learn-tensor" data-math-interactive data-arch2-diagram="moe_engram" aria-label="MoE 条件计算与 DeepSeek Engram 条件记忆双轴稀疏对照">
