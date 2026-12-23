@@ -12,15 +12,25 @@
 {% for i in range(78) %}<i data-tick="{{ i }}" class="{{'full' if not shared or i<3 or i%4==2 else 'borrow'}} {{'dense' if i<3 else 'moe'}}"></i>{% endfor %}
 </div>
 <div class="legend"><span>■ Full {{21 if shared else 78}}{% if shared %}　□ Shared 57{% endif %}</span><span>▰ Dense 3　<b>▰ MoE 75</b></span></div>
-<div class="bp-lanes">
-{% for i,j,kind,ix in ([(0,2,'Dense','Full'),(3,5,'MoE','Shared'),(6,77,'MoE','1 Full + 3 Shared')] if shared else [(0,2,'Dense','Full'),(3,77,'MoE','Full')]) %}
+<div class="stages">
+{% for i,j,kind,ix in ([(0,2,'Dense','Full'),(3,5,'MoE','Shared ← L2'),(6,77,'MoE','Full + 3 Shared')] if shared else [(0,2,'Dense','Full'),(3,77,'MoE','Full')]) %}
 <button type="button" data-jump="{{2 if i==0 else i}}" data-lo="{{i}}" data-hi="{{j}}">
-<b>L{{i}}–{{j}}</b><span>MLA · DSA <small>{{ix}}</small></span><em>→</em><span>{{kind}}<small>{{'12,288' if i==0 else '8 / 256 + 1'}}</small></span><b>× {{j-i+1}}</b></button>
+<b>L{{i}}–{{j}}</b>
+<span class="slices" aria-hidden="true">{% for x in range(4 if i==6 else 1 if i==3 and not shared else 3) %}<i class="{{'solid' if not shared or i==0 or (i==6 and x==0) else 'hollow'}}"></i>{% endfor %}</span>
+<small>{{ix}}</small><small class="dtype">{{"Dense · 12288" if i==0 else "MoE · 8/256 + 1"}}</small><strong>{{'18 × 4' if i==6 else (j-i+1)}} 层</strong>
+</button>
 {% endfor %}
-</div></div>
+</div>
+<div class="zoomline" aria-hidden="true"></div>
+<div class="unitview">
+<b data-zoom></b>
+<span>RMSNorm</span><span class="msa">MLA · DSA</span><em>⊕</em>
+<span>RMSNorm</span><span class="mlp" data-ffn></span><em>⊕</em>
+</div>
+</div>
 <div class="bus">RMSNorm　→　LM Head　→　Logits <code>[B,T,154880]</code></div>
 </figure>
-<p class="between">上图每一列代表一层，上轨标记索引来源，下轨标记前馈类型。选择层组查看代表层，也可以直接指定层号。参数量按官方型号表，主干之外的 MTP 分支未展开。</p>
+<p class="between">双轨刻度每一列代表一层，上轨标记索引来源，下轨标记前馈类型。下方叠片示意各组的重复单元。选择层组查看代表层，也可以直接指定层号。参数量按官方型号表，主干之外的 MTP 分支未展开。</p>
 <figure class="learn-math gm" id="glm-detail">
 <figcaption><b>02　{{name}}</b>　/　Decoder Layer</figcaption>
 <style>
@@ -200,13 +210,6 @@
 #glm-lab .legend{color:var(--gold);margin:6px 0 10px}
 #glm-lab .legend span+span{color:var(--green)}
 #glm-lab .legend b{color:var(--blue)}
-#glm-lab .bp-lanes{display:grid;gap:4px}
-#glm-lab .bp-lanes button{display:grid;grid-template-columns:15% 1fr 7% 1fr 12%;align-items:center;color:var(--ink);background:var(--paper);border:1px solid var(--hair);padding:3px;min-height:48px;cursor:pointer;font:600 13px system-ui}
-#glm-lab .bp-lanes small{display:block;font:12px/1.35 system-ui}
-#glm-lab .bp-lanes span{background:color-mix(in srgb,var(--blue) 7%,var(--paper));padding:3px}
-#glm-lab .bp-lanes span+em+span{background:color-mix(in srgb,var(--green) 8%,var(--paper))}
-#glm-lab .bp-lanes button:is(:hover,[aria-pressed=true]){border-color:var(--blue);box-shadow:inset 3px 0 var(--blue)}
-#glm-lab .bp-lanes em{font-style:normal;font-size:16px}
 #glm-lab .gflow{gap:19px 9px;padding:0 18px}
 #glm-lab .gn.wide{margin:0 13%;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 12px;min-height:44px}
 #glm-lab .gn.wide small{margin:0;text-align:right}
@@ -217,11 +220,132 @@
 #glm-lab>.gline{padding-bottom:8px}
 @container(max-width:610px){
  #glm-lab .die{margin:18px 4px;padding:7px 4px}
- #glm-lab .bp-lanes button{font-size:12px;grid-template-columns:16% 1fr 6% 1fr 14%}
  #glm-lab .gflow{gap:20px 4px;padding:0 9px}
  #glm-lab .gn.wide{margin:0 5%;padding:6px 8px}
  #glm-lab .gn.wide small{max-width:48%}
  #glm-lab .gn{min-height:44px}
+}
+#glm-lab .die{background:var(--paper);padding:12px 16px;border:1px solid var(--hair);border-radius:3px}
+#glm-lab .tracks{background:var(--rail);gap:1px}
+#glm-lab .tracks i:before{height:18px}
+#glm-lab .tracks i:after{height:25px;background-image:repeating-linear-gradient(0deg,transparent 0 4px,var(--paper) 4px 5px)}
+#glm-lab .tracks i.on{outline-width:2px}
+#glm-lab .tracks i.on:before{box-shadow:inset 0 0 0 2px var(--ink)}
+#glm-lab .stages{display:flex;align-items:stretch;gap:22px;padding:5px 0 10px}
+#glm-lab .stages button{position:relative;flex:1;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:6px 4px;padding:10px;background:var(--rail);text-align:left;cursor:pointer;font:600 13px system-ui}
+#glm-lab .stages button+button:before{content:'→';position:absolute;left:-22px;width:21px;top:calc(50% - 10px);color:var(--dim);text-align:center;font-size:17px}
+#glm-lab .stages button:is(:hover,[aria-pressed=true]){border-color:var(--blue);box-shadow:inset 0 -3px var(--blue);color:var(--blue)}
+#glm-lab .stages small{grid-column:1/-1;font-size:12px;font-weight:500}
+#glm-lab .stages strong{grid-area:1/2;text-align:right;font:12px monospace}
+#glm-lab .slices{display:flex;gap:4px;grid-column:1/-1}
+#glm-lab .slices i{flex:1;height:31px;border:1px solid var(--hair);background:var(--paper);padding:3px;display:grid;gap:3px}
+#glm-lab .slices i:before,#glm-lab .slices i:after{content:"";background:var(--gold)}
+#glm-lab .slices i.hollow:before{background:none;border:1px dashed var(--gold)}
+#glm-lab .slices i:after{background:repeating-linear-gradient(90deg,var(--blue) 0 3px,transparent 3px 5px)}
+#glm-lab [data-jump="2"] .slices i:after{background:var(--green)}
+#glm-lab .zoomline{height:11px;width:100%;border-top:1px solid var(--hair);position:relative}
+#glm-lab .zoomline:after{content:"";position:absolute;left:var(--at);top:-4px;width:6px;height:6px;background:var(--blue);transform:translateX(-50%) rotate(45deg)}
+#glm-lab .unitview{display:flex;align-items:center;justify-content:space-between;gap:4px;font:12px ui-monospace,Consolas,monospace;background:linear-gradient(var(--dim),var(--dim)) center/100% 1px no-repeat}
+#glm-lab .unitview>*{background:var(--paper);padding:7px 6px;border:1px solid var(--hair)}
+#glm-lab .unitview b{color:var(--blue);border:0}
+#glm-lab .unitview em{font:21px/1 system-ui;border:0;padding:1px}
+#glm-lab .unitview .msa{border-color:var(--gold)}
+#glm-lab .unitview .mlp{border-color:var(--green)}
+#glm-lab .gflow{background:none;grid-template-columns:repeat(6,minmax(0,1fr));row-gap:17px;column-gap:9px;padding-inline:19px;margin:12px 0}
+#glm-lab .gflow button.gn{scroll-margin-block:84px;grid-column:span 2;background:var(--paper);border:1px solid var(--hair);border-radius:4px;box-shadow:none;min-height:42px;line-height:1.3;padding:5px 3px;position:relative;align-self:stretch}
+#glm-lab .gflow .gn.wide{grid-column:1/-1;justify-self:center;margin:0;width:66%;justify-content:space-evenly;gap:5px}
+#glm-lab .gflow .gn.norm{width:46%;background:var(--rail);border:0;border-inline:3px double var(--hair)}
+#glm-lab .gflow .gn.tensor{background:none;border:none;gap:9px;width:76%;color:var(--blue)}
+#glm-lab .gn.tensor .ribbon{display:block;flex:1;height:16px;background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 6px);opacity:.8;order:1;transform:skew(-12deg)}
+#glm-lab .tensor small{order:2}
+#glm-lab .gflow .gn.add{width:40px;height:40px;min-height:40px;border:1.8px solid var(--dim);border-radius:50%;background:var(--paper);color:var(--ink)}
+#glm-lab .add span{font:23px/1 monospace}
+#glm-lab .gflow .add small{display:none}
+
+#glm-lab .gflow .gn.bank{border:1px solid var(--green);border-radius:8px 8px 3px 3px;box-shadow:0 3px var(--paper),0 4px var(--green);color:var(--green)}
+#glm-lab .slots,#glm-lab .expertbank{display:flex;gap:2px;margin:5px auto 0;width:86%;height:11px}
+#glm-lab .slots i,#glm-lab .expertbank i{flex:1;border:1px solid var(--green);background:color-mix(in srgb,var(--green) 12%,var(--paper))}
+#glm-lab .slots i:last-child{background:var(--green)}
+#glm-lab .matrix{display:block;background:repeating-linear-gradient(90deg,var(--blue) 0 6px,transparent 6px 8px);width:68%;height:10px;margin:6px auto 0}
+#glm-lab .gflow .gn.index{border-color:var(--gold);color:var(--gold)}
+#glm-lab .gflow .gn.index.mem{border-style:dashed}
+#glm-lab .idbus{display:block;color:var(--gold);font:12px/1.2 monospace;margin-top:3px}
+#glm-lab .gflow .gn.core{width:88%;border:1px solid var(--dim);border-block-width:2px;flex-wrap:wrap;background:var(--rail)}
+#glm-lab .formula{font:12px/1.6 monospace;flex-basis:100%;color:var(--ink);padding-top:4px;border-top:1px solid var(--hair)}
+#glm-lab .gflow .gn.linear{width:57%}
+#glm-lab .gflow .gn.experts{grid-column:span 3;border-color:var(--purple);color:var(--purple)}
+#glm-lab .expertbank i{background:var(--purple);border:0}
+#glm-lab .gflow .gn.feed{width:78%;flex-wrap:wrap}
+#glm-lab .fork{width:50px;height:12px;background:repeating-linear-gradient(90deg,var(--purple) 0 3px,transparent 3px 5px) left/40px 100% no-repeat;border-right:6px solid var(--green)}
+#glm-lab .gflow .gn.net{border:1px dashed var(--purple)}
+#glm-lab .gflow .gn.linked{border-color:var(--tone);color:var(--tone)}
+#glm-lab .gflow .gn.muted{color:var(--dim);opacity:.84}
+#glm-lab .gflow .gn:is(:hover,[aria-pressed=true]){color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,var(--paper));outline:2px solid var(--tone);outline-offset:1px}
+#glm-lab .gflow .gn:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+@container(max-width:610px){
+ #glm-lab .stages{gap:10px}
+ #glm-lab .stages button{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;font-size:12px;padding:6px 2px;text-align:center}
+ #glm-lab .stages strong{text-align:center;order:3}
+ #glm-lab .stages button+button:before{left:-11px;width:10px;font-size:12px}
+ #glm-lab .slices{gap:2px}
+ #glm-lab .slices i{padding:2px}
+ #glm-lab .die{padding:7px 4px}
+ #glm-lab .unitview{display:grid;grid-template-columns:1fr 1fr auto;gap:5px;text-align:center;background:none}
+ #glm-lab .unitview b{grid-column:1/-1}
+ #glm-lab .gflow{padding-inline:11px;column-gap:5px;row-gap:20px}
+ #glm-lab .gflow .gn.wide:not(.add){width:87%}
+ #glm-lab .gflow .gn.norm{max-width:170px}
+ #glm-lab .gflow button.gn{min-height:44px;font-size:12px}
+ #glm-lab .gflow .gn.add{width:44px;height:44px}
+ #glm-lab .gflow .gn small{font-size:12px;line-height:1.3}
+ #glm-lab .fork{display:none}
+}
+#glm-lab .die{border:none}
+#glm-lab .stages{padding:15px 0 13px;gap:24px}
+#glm-lab .stages button{background:none;border:0;border-radius:0;border-top:2px solid var(--hair);padding:8px;gap:3px 4px}
+#glm-lab .stages button[aria-pressed=true]{background:var(--rail);border-color:var(--blue);box-shadow:none}
+#glm-lab .stages .slices{display:grid;grid-template-columns:1fr;gap:0;padding:3px 10% 7px;height:62px;align-items:center}
+#glm-lab .stages .slices i{display:grid;grid-template-columns:1fr 1.4fr;grid-template-rows:1fr;height:23px;width:93%;padding:3px;gap:4px;transform:skew(-27deg);box-shadow:2px 2px 0 var(--hair)}
+#glm-lab .stages .slices i+i{margin-top:-13px;margin-left:4%}
+#glm-lab .stages .slices i:nth-child(3){margin-left:8%}
+#glm-lab .stages .slices i:nth-child(4){margin-left:12%}
+#glm-lab .stages .slices i.hollow:before{background:var(--paper)}
+#glm-lab .stages .dtype{font:12px/1.4 monospace;color:var(--ink)}
+#glm-lab .tracks i:after{height:14px}
+#glm-lab .tracks i.moe:after{background:color-mix(in srgb,var(--blue) 67%,var(--paper))}
+#glm-lab .tracks i:before{height:11px}
+#glm-lab .tracks i.on{outline-offset:2px}
+#glm-lab .unitview{gap:0}
+#glm-lab .unitview span:before{content:'▸';position:absolute;left:-10px;color:var(--dim);background:var(--paper)}
+#glm-lab .unitview span{position:relative}
+#glm-lab .gflow .gn.muted{opacity:1;box-shadow:none}
+#glm-lab .gflow .gn.tensor{padding-inline:8px;box-shadow:none}
+#glm-lab .gn.tensor .ribbon{background:repeating-linear-gradient(90deg,var(--blue) 0 2px,transparent 2px 5px);height:11px;transform:none}
+#glm-lab .gflow .gn.linear{background:var(--rail);border:none;border-inline:3px solid var(--dim)}
+#glm-lab .gflow .gn.core{background:color-mix(in srgb,var(--blue) 8%,var(--paper));color:var(--ink);border-color:var(--dim);width:83%;border-radius:14px}
+#glm-lab .gflow .gn.core :is(small,.formula){color:inherit}
+#glm-lab .gflow .gn.core[aria-pressed=true]{outline-color:var(--blue);border-color:var(--blue)}
+#glm-lab .gflow .gn.bank{background:color-mix(in srgb,var(--green) 6%,var(--paper));box-shadow:0 2px var(--paper),0 3px var(--green),0 5px var(--paper),0 6px var(--green)}
+#glm-lab .gflow .gn.experts{--tone:var(--purple);border-color:var(--purple)}
+#glm-lab .gflow .gn[data-node=always]{--tone:var(--green);color:var(--green);border-color:var(--green)}
+#glm-lab .gflow .gn.add{font-weight:700;border-color:var(--ink);color:var(--ink)}
+#glm-lab .gflow .gn.add span{font:24px/1 system-ui}
+#glm-lab .gflow .gn.index{--tone:var(--gold)}
+#glm-lab .gflow .gn.bank{--tone:var(--green)}
+@container(max-width:610px){
+ #glm-lab .stages{gap:10px;padding:6px 0}
+ #glm-lab .stages button{padding:6px 1px}
+ #glm-lab .stages .dtype{font-family:system-ui}
+ #glm-lab .stages button+button:before{top:34%}
+ #glm-lab .unitview{gap:5px 18px}
+ #glm-lab .unitview em{position:relative}
+ #glm-lab .unitview em:before{content:"→";position:absolute;font:12px monospace;left:-14px;top:5px}
+ #glm-lab .unitview span:before{left:-14px;content:"→"}
+ #glm-lab .unitview span:nth-child(3n+2):before{content:none}
+ #glm-lab .gflow{column-gap:9px;padding-inline:10px}
+ #glm-lab .gflow button.gn{padding:5px 1px;overflow-wrap:anywhere}
+ #glm-lab .gflow .gn.bank{border-radius:4px}
+ #glm-lab .gflow .gn.core{border-radius:12px}
 }
 </style>
 <div class="gbody">
@@ -241,11 +365,20 @@
 </div>
 <div>
 <div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-pick="">清除选择</button></div>
-<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--dim)">算子</span><span style="color:var(--green)">KV</span><span style="color:var(--gold)">位置索引</span><span style="color:var(--purple)">跨卡时通信</span></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--dim)">算子</span><span style="color:var(--green)">KV</span><span style="color:var(--gold)">位置索引</span><span style="color:var(--purple)">专家分支 / EP</span></div>
 <div class="gflow">
 <svg aria-hidden="true"></svg>
-{% for key,cls in [('x','wide'),('norm','op wide'),('q',''),('i','op'),('kv','mem'),('att','op wide'),('sum','op wide'),('norm2','op wide'),('ff','op wide'),('y','wide')] %}
-<button type="button" class="gn {{ cls }}" data-node="{{key}}"><span></span><small></small></button>
+{% for key,cls in [('x','tensor wide'),('norm','op wide norm'),('q','query'),('i','op index'),('kv','mem bank'),('att','op wide core'),('proj','op wide linear'),('sum','wide add'),('norm2','op wide norm'),('ff','op wide feed'),('route','op experts'),('always','op experts'),('combine','op wide merge'),('add2','wide add'),('y','tensor wide')] %}
+<button type="button" class="gn {{ cls }}" data-node="{{key}}">
+{% if key in ['x','y'] %}<i class="ribbon" aria-hidden="true"></i>{% endif %}
+<span></span><small></small>
+{% if key=='kv' %}<i class="slots" aria-hidden="true">{% for j in range(8) %}<i></i>{% endfor %}</i>
+{% elif key=='i' %}<i class="idbus" aria-hidden="true"></i>
+{% elif key=='q' %}<i class="matrix" aria-hidden="true"></i>
+{% elif key=='att' %}<i class="formula" hidden>QKᵀ · scale → mask → Softmax → × V</i>
+{% elif key=='route' %}<i class="expertbank" aria-hidden="true">{% for j in range(8) %}<i></i>{% endfor %}</i>
+{% elif key=='ff' %}<i class="fork" aria-hidden="true"></i>
+{% endif %}</button>
 {% endfor %}
 </div>
 </div></div></figure>
@@ -257,7 +390,7 @@
 {% endif %}
 <div class="gtext" data-cad="INSPECTOR" role="status" aria-atomic="true"><strong>单个 token · 解码</strong><span>6144 → 注意力与残差 → 前馈与残差 → 6144</span>每层都要更新自己的 KV。{% if shared %}GLM-5.3 的部分层只沿用位置编号。{% endif %}</div>
 <div class="gline" data-epbar style="margin-top:9px"><button type="button" data-net aria-pressed="false">模拟跨卡 EP</button><a href="#glm-overview">返回总览 ↑</a></div>
-<div class="gcaption">单 token 逻辑形状，省略批维。{% if shared %}以 8192 个可见位置为例，包含当前位置。{% else %}可见长度含当前位置，无额外掩码。{% endif %}主干外的 MTP 预测分支未展开。Logits 按全序列逻辑形状标注，生成时可只投影所需行。</div>
+<div class="gcaption">条纹与缓存格仅示意数据类型，数量以标注为准。单 token 逻辑形状，省略批维。{% if shared %}以 8192 个可见位置为例，包含当前位置。{% else %}可见长度含当前位置，无额外掩码。{% endif %}主干外的 MTP 预测分支未展开。Logits 按全序列逻辑形状标注，生成时可只投影所需行。</div>
 <noscript>主干 L0–L2 用稠密前馈层，L3–L77 用 MoE。{% if shared %}GLM-5.3 的 L3–L5 使用 L2 的选择，L6 重新选。{% endif %}交互需 JavaScript。</noscript>
 {% if shared %}
 <details class="gm-compare"><summary>KV 实验　/　同样选中 0 和 2，为什么读出的结果不同？</summary>
