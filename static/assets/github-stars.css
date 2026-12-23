@@ -1,0 +1,11 @@
+#github-stars.gh-sheet{margin:18px 0;padding:18px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--panel);scroll-margin-top:100px;overflow-wrap:anywhere;font-size:14px}
+.gh-sheet p{line-height:1.65;margin:9px 0}
+.gh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:18px}
+.gh-grid h3{font-size:15px;margin:8px 0}
+.gh-grid a{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:6px;padding:7px 0;min-height:44px;border-top:1px solid var(--line)}
+.gh-grid b,.gh-grid small{font:600 13px var(--mono);color:var(--ink)}
+.gh-grid small{color:var(--dim)}
+.gh-grid summary{cursor:pointer;color:var(--acc);padding:12px 0}
+.gh-grid :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pv-channel #github-stars:empty{display:none}
+.pv-channel #github-stars{font-size:13px;color:var(--dim)}

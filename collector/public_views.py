@@ -51,6 +51,36 @@ def board(page):
     return date[1], len(rows), top
 
 
+def stars_links(path, page):
+    """Add a stable entry point without changing any historical table values."""
+    groups = {'index.html':'home', 'dir/harness.html':'both',
+              'rankings/harness_core.html':'core', 'rankings/harness_eco.html':'eco'}
+    group = groups.get(path)
+    if not group:
+        return page
+    if 'id="github-stars"' not in page:
+        if group == 'home':
+            marker = '<div class="pv-rule">'
+            block = '<div id="github-stars"></div>'
+            page = page.replace('榜单快照 <b>', '原榜快照 <b>').replace('榜单卡列出网页顺序中的前三项', '智能体卡优先列出独立 GitHub Stars 快照，其他榜单卡列出网页顺序中的前三项')
+        else:
+            marker = '<div class="metric-card dir-board">' if group == 'both' else '<p class="board-subtitle">'
+            block = (f'<section id="github-stars" class="gh-sheet" data-group="{group}">'
+                     '<a href="/api/v1/github-stars.json">GitHub Stars 独立快照</a></section>'
+                     '<h2>历史榜单与原始指标</h2>')
+        if marker not in page:
+            raise ValueError('Missing board mount: '+path)
+        page = page.replace(marker, block+marker, 1)
+    page = page.replace('榜单快照超过', '原榜快照超过').replace('class="asof">榜单快照 ', 'class="asof">原榜快照 ')
+    page = re.sub(r'<!--gh-->.*?<!--/gh-->', '', page, flags=re.S)
+    def asset(ext):
+        name = 'github-stars.' + ext
+        rev = hashlib.sha256((ROOT / 'static/assets' / name).read_bytes()).hexdigest()[:12]
+        return '/assets/' + name + '?v=' + rev
+    tags = f'<link rel="stylesheet" href="{asset("css")}"><script defer src="{asset("js")}"></script>'
+    return page.replace('</head>', '<!--gh-->'+tags+'<!--/gh--></head>')
+
+
 def render(root):
     from .sitegen import fmt_dt
     from jinja2 import Environment, FileSystemLoader
@@ -138,7 +168,7 @@ def render(root):
             tags += f'<link rel="stylesheet" href="{asset(prefix+".css")}"><script defer src="{asset(prefix+".js")}"></script>'
         page = page.replace('</head>', '<!--pv-->'+tags+'<!--/pv--></head>')
         page = re.sub(r'/assets/search.js\?v=[\w.-]+', asset('search.js'), page)
-        result[path] = page.encode()
+        result[path] = stars_links(path, page).encode()
     return result
 
 

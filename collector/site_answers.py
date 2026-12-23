@@ -64,6 +64,21 @@ def channel_answer(key, query):
             if title and meta:
                 items.append(f"· {clean(meta[1])} · {clean(meta[2])} · {clean(title[1])[:100]}")
         return f"{label}新闻 · 本页摘录\n" + "\n".join(items[:3] or ["暂无可核对条目。"]) + f"\n/dir/{key}/news"
+    if key == "harness" and "历史" not in query:
+        edition = PUBLIC / "api/v1/github-stars.json"
+        if edition.is_file():
+            data = json.loads(edition.read_text())
+            snapshot = data.get("snapshot")
+            if snapshot:
+                eco = "生态" in query
+                group = "eco" if eco else "core"
+                rows = [x for x in snapshot["rows"] if x["group"] == group]
+                if len(rows) == (21 if eco else 14):
+                    title = "生态项目" if eco else "核心产品"
+                    items = [f"#{i} {x['repo']} · {x['stars']:,}" for i,x in enumerate(rows[:3],1)]
+                    note = " · 最近检查未完成，沿用上次快照" if data["check"].get("reason") else ""
+                    return (f"智能体{title} · GitHub Stars · {snapshot['end']} · {len(rows)} 个公开仓库{note}\n"
+                            + "\n".join(items) + "\n/dir/harness#github-stars")
     from .public_views import board as read_board
     stamp, _, top = read_board((PUBLIC / "dir" / (key + ".html")).read_text())
     items = [f"#{r['rank']} {clean(r['name'])}" for r in top]
