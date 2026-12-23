@@ -2599,12 +2599,12 @@
           ]
         },
         m3: {
-          tab: "③ M3 / M3.1-Flash (428B/22B · MSA 稀疏多模态)",
+          tab: "③ M3 (428B/22B · MSA 稀疏多模态)",
           macroTitle: "MiniMax-M3 · 原生多模态稀疏",
           macroSub: "600M 视觉 + MSA 稀疏 + 128 选 4",
           stack: [
             ["~600M 原生视觉编码器", "图文视频统一交错输入", "violet"],
-            ["自研 MSA 稀疏注意力", "破 1M 窗口 · 较 M2 快 9–15×!", "cyan"],
+            ["自研 MSA 稀疏注意力", "L3–59 · 含当前块共至多 16 块", "cyan"],
             ["128 专家 Top-4 MoE", "428B 总参 / 22–23B 激活", "orange"],
             ["M3 共享专家", "兼顾旗舰精度与低成本 API", "green"],
             ["LM Head 输出", "Computer-Use 与 1M Agent", "blue"]
@@ -2615,18 +2615,11 @@
             { t: "① ~600M 原生视觉编码器 + 文本嵌入", s: "图像、视频帧与文本统一映射进语言主干", shape: "Img/Vid/Txt ➔ [T, D]", hw: "视觉 ViT 编码 + Gather", spec: "原生多模态 · Computer-Use",
               side: ["600M 视觉前端", "隔离批处理防阻塞语言 Decode", "violet"],
               note: "M3 从零步原生支持图文视频交错输入，直接面向桌面 Computer-Use 与多模态长上下文 Agent。" },
-            { t: "② RMSNorm + MSA 稀疏投影", s: "生成多头查询与稀疏块检索特征", shape: "[T, D] ➔ Q, K, V + 稀疏索引", hw: "FP8 / W8A8 高速投影", spec: "原生 1M 上下文支持",
-              note: "告别 M1 纯线性折中与 M2 200K 上限，M3 转向自研稀疏注意力路线。" },
-            { t: "③ 自研 MSA（MiniMax Sparse Attention）", s: "动态跳过冗余长程块，保留精确 Softmax 检索", shape: "1M 稀疏块精算 ➔ [T, D]", hw: "极限 1M 较 M2 快 9–15×！", spec: "兼得 1M 速度与多跳精度",
-              side: ["MSA 稀疏核", "必须启用原生核防回退稠密", "cyan"],
-              note: "MSA 稀疏注意力保留了 Softmax 的精准长程匹配优势，同时把 1M 极限长度的计算和 KV 搬运压缩了整整一个数量级！" },
-            { t: "④ 残差回汇与归一化", s: "O-proj + AddRMSNorm", shape: "[T, D] ➔ [T, D]", hw: "机内 NVLink / HCCS 融合", spec: "单机 8 卡 80G/96G 稳跑",
-              note: "FP8 下 428B 总权重约 430 GB，单机 8 卡从容驻留，无需跨机即可提供完整的 1M 多模态推理服务。" },
-            { t: "⑤ 128 专家 Top-4 MoE（~22B 激活）", s: "低 Top-k（仅选 4 个专家）减少路由与通信碎片", shape: "[T, D] ➔ 22B Grouped GEMM", hw: "低 Top-4 压低 All-to-All 流量", spec: "428B 总参 · 128 选 4",
-              side: ["Top-4 极简路由", "跨卡分发字节数比 Top-8 减半", "green"],
-              note: "128 选 4 的紧凑专家路由不仅把激活稳定在 ~22–23B，而且天然把 EP 跨卡 All-to-All 分发通信量砍半！" },
-            { t: "⑥ LM Head ➔ M3 / M3.1-Flash 分档输出", s: "一套稀疏底座覆盖旗舰复杂编码与高并发 API", shape: "[B, D] ➔ [B, V]", hw: "免排序采样 + Piecewise Graph", spec: "线性 → 极简 → 稀疏完美收敛",
-              note: "三代钟摆最终收敛到「原生多模态 + 自研 MSA 稀疏 + 紧凑 128 选 4 MoE」，走出了一条教科书级的推理工程演进路径。" }
+            { t:"② RMSNorm + Projection",s:"Q / K / V",shape:"64 Q · 4 KV · d=128",hw:"按层投影",spec:"GQA",note:"MSA 层另外生成索引查询与键。"},
+            { t:"③ Attention",s:"按层选择读取范围",shape:"[T,D]",hw:"Attention",spec:"Full / MSA",note:"在上方追踪选块。"},
+            { t:"④ 残差回汇与归一化",s:"O-proj + AddRMSNorm",shape:"[T,D]",hw:"输出投影",spec:"残差",note:"聚合各头输出，回到主干。"},
+            { t:"⑤ 128 专家 Top-4 MoE",s:"路由到 4 个专家",shape:"[T,D]",hw:"Grouped GEMM",spec:"128 选 4",note:"跨卡流量取决于路由分布、专家放置与通信策略。"},
+            { t:"⑥ LM Head",s:"词表投影",shape:"[B,D] → [B,V]",hw:"Matmul",spec:"M3",note:"输出词表 logits，再按策略采样。"}
           ]
         }
       }
@@ -3063,14 +3056,14 @@
         detail="跨过 Q5 → Q6，KV 头随之切换。显存按 M2.5 单请求单层、K 和 V 各 128 维、每元素 2 字节估算。换头不增加缓存，拉长上下文才增加。";
       } else {
         var msa=n>=3;
-        var blocks=length/128;
-        mode=msa?"MSA":"全注意力";
-        index=msa?2:1;
+        var blocks=Math.ceil(length/128);
+        mode=msa?"MSA":"全注意力";index=msa?2:1;
         labels=["L0–2 · 全注意力","L3 起 · MSA"];
-        items=[["完整前缀块",blocks],["选块配置",msa?"Top-16":"全部"],["每块位置",128]];
-        side=msa?"按 128 位分块":"全前缀读取";
+        items=[["可见块",blocks],["读取块",msa?Math.min(blocks,16):blocks],["块容量",128]];
+        side=msa?"当前块 + 至多 15 个历史块":"全前缀读取";
         rule=msa?"MSA · 16 块预算":"无稀疏筛选";
-        detail=msa?"前缀分成 "+blocks+" 块。对比 1K 和 64K，候选块增加，Top-K 配置保持 16。示意省略局部块合并与实际打分，不能据此估算 KV 占用。":"前 3 层不启用 MSA。切到 L3，观察读取范围如何由逐位访问变成按块选择。";
+        detail=msa?"同组共享候选结果，各头独立计算注意力。":"前 3 层直接读取全部可见位置。";
+        if(msaLab)drawMSA(n);
       }
       steps[2]={t:"③ "+mode,s:rule,shape:side,hw:rule,spec:probe.name,side:["当前路径",side,"cyan"],note:detail};
       if (curModel==="hy4p" || curModel==="hy4f") {
@@ -3111,6 +3104,50 @@
       write("boundary",n===0?"L0 走 Dense FFN，不执行专家路由。":"路由专家的 1536 维输入来自 x 的降维投影，与查表向量分开。");
     }
 
+    const msaLab=figure.querySelector("#m3-blocks");
+    let tracked=0,raised=-1;
+    function mf(k){return msaLab.querySelector("[data-m-"+k+"]");}
+    function resetMSA(){
+      pathLayer=3;length=2049;tracked=0;raised=-1;mf("head").value=0;
+    }
+    function initMSA(){
+      options.hidden=true;options.style.display="none";msaLab.hidden=false;
+      mf("range").appendChild(range);
+      const update=()=>{curStep=2;render();};
+      msaLab.querySelectorAll("[data-m-layer]").forEach(b=>b.onclick=()=>{pathLayer=+b.dataset.mLayer;update();});
+      mf("count").onchange=e=>{length=+e.target.value;tracked=0;raised=-1;update();};
+      mf("head").oninput=()=>{raised=-1;update();};
+      mf("pick").oninput=e=>{tracked=+e.target.value;drawMSA(pathLayer);};
+      mf("boost").onclick=()=>{raised=raised===tracked?-1:tracked;drawMSA(pathLayer);};
+      mf("reset").onclick=()=>{resetMSA();update();};
+      resetMSA();
+    }
+    function drawMSA(n){
+      const sparse=n>=3,h=+mf("head").value,g=Math.floor(h/16),last=Math.floor((length-1)/128),tail=length-last*128;
+      const score=b=>b===last?-1:b===raised?last+1:g%2?last-b:b+1;
+      const history=Array.from({length:last},(_,b)=>b).sort((x,y)=>score(y)-score(x));
+      const active=new Set([last,...history.slice(0,sparse?15:last)]);
+      const local=tracked===last,read=active.has(tracked);
+      mf("count").value=length;mf("pick").max=last;mf("pick").value=tracked;
+      msaLab.querySelectorAll("[data-m-layer]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.mLayer===n));
+      mf("title").textContent="L"+n+" · "+(sparse?"MSA":"Full")+" · Q"+h+" → KV"+g;
+      mf("cache").textContent="KV Cache · 历史 "+(length-1)+" 位 + 当前 t="+(length-1)+" → "+(last+1)+" 块，末块 "+tail+" 位。";
+      mf("index").hidden=!sparse;mf("boost").disabled=!sparse||local;
+      mf("boost").textContent=raised===tracked?"撤销提分":"提高本块分数";
+      mf("rule").textContent="4 个 Index Q 共用 Index K。G"+g+" 的 Q"+(16*g)+"–"+(16*g+15)+" 共用选块。对每块可见位置取 max(qᵢ·kⱼ / √128)。历史 B号的示例分为 "+(g%2?last+" − B":"B + 1")+"，当前块占一个名额。"+(raised<0?"":" B"+raised+" 已提至 "+(last+1)+"。");
+      const grid=mf("grid"),start=Math.max(0,Math.min(tracked-8,last-16));
+      grid.replaceChildren();
+      for(let b=start;b<=Math.min(last,start+16);b++){
+        const tile=document.createElement("button");
+        tile.dataset.block=b;tile.dataset.read=active.has(b);tile.dataset.local=b===last;
+        tile.setAttribute("aria-pressed",b===tracked);
+        tile.innerHTML="B"+b+"<small>"+(sparse?score(b)+" · ":"")+(b===last?"当前":active.has(b)?"读":"跳")+"</small>";
+        tile.onclick=()=>{tracked=b;drawMSA(n);grid.querySelector('[aria-pressed=true]').focus({preventScroll:true});};
+        grid.appendChild(tile);
+      }
+      mf("detail").textContent="B"+tracked+" · 位置 "+(128*tracked)+"–"+Math.min(length-1,128*tracked+127)+" → "+(!sparse?"Full 全读":local?"当前块强制保留，只读因果可见部分":"历史排名 "+(history.indexOf(tracked)+1)+(read?"，进入选集":"，仍在缓存，本次跳过"));
+      mf("result").textContent=(active.size-1)+" × 128 + "+tail+" = "+((active.size-1)*128+tail)+" 位。Q"+h+" 对这些位置独立计算 Softmax 并加权 V。"+(sparse?"索引分数不参与这次加权。":"本层不做索引筛选。");
+    }
     const stateLab=figure.querySelector("#q35-state");
     let prefixSize=4, stepNo=1, missingState=false;
     function qField(name){return stateLab.querySelector("[data-q-"+name+"]");}
@@ -3323,6 +3360,7 @@
       if (isV4 && cacheView) connectCache();
       if(stateLab)initQ();
       if(memoryLab)initMemory();
+      if(msaLab)initMSA();
     }
     function attentionView(base) {
       var steps = base.steps.map(function (s) {return Object.assign({},s);});
@@ -3621,6 +3659,7 @@
     if (nextBtn) nextBtn.addEventListener("click", function () { if (curStep < fam.models[curModel].steps.length - 1) { curStep++; render(); } });
     if (resetBtn) resetBtn.addEventListener("click", function () {
       if (probe || isV4 || isQ) { pickedBlock=0; pathLayer = initial; length = 8192; }
+      if(msaLab)resetMSA();
       if(memoryLab){hField("ids").value="5";hField("score").value="4";}
       if(stateLab){prefixSize=4;stepNo=1;missingState=false;length=5;}
       if(isV4){length=pro?128:2052;tracePos=126;lineNo=0;lowered=false;}

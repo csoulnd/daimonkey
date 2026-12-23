@@ -51,20 +51,21 @@ fam-mm-m25
 
 ### 2.3 MiniMax-M3：用 `MSA` 稀疏注意力兼得 1M 上下文与原生多模态
 
-当上下文需求进一步跨过 200K 迈向 **1M** 且引入图文视频交错（Computer-Use Agent）时，M2 的 Full GQA 撞上了不可回避的 `O(L²)` 算力墙。**MiniMax-M3** 给出的解法是：
+**多写一个 token，主注意力为什么反而少读 127 个位置？** 看 MiniMax-M3 文本主干的一个 query。前 3 层做全注意力，L3–59 才走 MSA（零基）。
 
-- **MSA（MiniMax Sparse Attention）**：自研稀疏注意力机制，替代纯稠密注意力扫描，把 1M 长度的 Prefill 与 Decode 耗时压低 **9×–15×**，且保留了比纯线性注意力更稳的长程精确召回；
-- **428B / 128 专家 Top-4（~22–23B 激活）**：采用偏中粗粒度的 Top-4 路由，相比动辄 Top-8/16 的超细粒度路由，减少了一定的 Grouped GEMM 碎片与跨卡 Dispatch 扇出；
-- **原生多模态 + M3.1-Flash 路由档**：内置约 600M 视觉编码器直接处理图文视频交错序列，同时提供面向高并发低成本路由的 **M3.1-Flash** 变体。
+- **MSA** 把可见位置按 128 个一块分组。每组查询头选至多 16 块，当前块必选且占一个名额。2048 个位置刚好装满，追加一个位置就得让出一整个历史块。
+- **MoE** 在前馈层从 128 个路由专家选 4 个。这和注意力选块是两次独立选择，跨卡流量还取决于专家放置和通信合并。
+- **多模态** 输入进入语言主干后，按序列位置观察选块。下图只对应 MiniMax-M3，不外推到 M3.1-Flash。
 
 ```learn-diagram
 fam-mm-m3
 ```
+<details><summary>核对 M3 的层型、打分公式和强制选块</summary><a href="https://huggingface.co/MiniMaxAI/MiniMax-M3/blob/main/config.json#L102-L234">模型配置</a> · <a href="https://arxiv.org/html/2606.13392v1#S3.SS1">技术报告 §3.1，式 6–8</a> · <a href="https://github.com/MiniMax-AI/MSA/blob/main/tests/smoke/test_sparse_topk_forced.py#L23-L56">官方强制选块测试</a></details>
 
 ## 3. 推理显存与瓶颈账本
 
 - **M2.5 / M2.7（229B / 10B，FP8）**：权重约 ~230 GB，单机 4–8 卡极易部署；因为走标准 GQA，长上下文（150K+）时需重点核算 KV Cache 占比（可叠加 FP8 KV 量化）；
-- **M3（428B / 22–23B）**：FP8 权重约 ~430 GB，单机 8 卡 80G/96G 可从容驻留并留出充足 KV 池；借助 MSA 稀疏访问，1M 上下文不再被二次方 Prefill 算力锁死。
+- **M3（428B / 22–23B）**：按每参数 1 字节粗算，权重约 428 GB。当前 query 没选中的历史仍可能被后续 query 选中。判断能否部署 1M 上下文还需核算全量缓存、索引、工作区和并发。
 
 ## 4. 推理部署与算子适配清单
 

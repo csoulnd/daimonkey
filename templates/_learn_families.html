@@ -232,6 +232,50 @@
 </div></div>
 <small>哈希乘数、模数、ID 和门控数值均为教学假设，切层沿用同一组示例以便比较。实际各层乘数和头表长依实现而定，哈希可能碰撞。改变地址时不推测实际返回值或专家选择。</small>
 </section>
+{% endif %}{% if model == 'm3' %}
+<section class="msalab" id="m3-blocks" hidden>
+<style>
+.msalab{overflow-wrap:anywhere;text-align:left;line-height:1.6;font-variant-numeric:tabular-nums}
+.msalab .both{display:grid;grid-template-columns:minmax(125px,1fr) minmax(0,3fr);gap:16px;margin:16px 0}
+.msalab .controls:not([hidden]){display:grid;align-content:start;gap:7px}
+.msalab button{font:inherit;color:var(--ink);border:1px solid var(--line-strong);border-radius:7px;background:var(--bg);min-height:44px;cursor:pointer;padding:5px;font-size:14px}
+.msalab button[aria-pressed=true]{border-color:var(--hue-blue);background:var(--hue-blue-line);font-weight:700}
+.msalab button:focus-visible{outline:3px solid var(--hue-orange);outline-offset:2px}
+.msalab .out{border-left:3px solid var(--hue-green);padding:7px 10px;background:var(--bg);margin:12px 0}
+.msalab small{display:block;font-size:13px}
+@media(max-width:760px){.msalab .both{grid-template-columns:minmax(0,1fr);gap:10px}}
+.msalab .unit{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);margin:6px 0}
+.msalab .memory{border-color:var(--hue-green)}
+.msalab .choice{border-color:var(--hue-orange)}
+.msalab .controls :is(select,input){width:100%;min-width:0;min-height:44px;background:var(--panel);color:var(--ink);font:inherit;accent-color:var(--hue-blue)}
+.msalab .controls label{min-width:0}
+.msalab [hidden]{display:none}
+.msalab small{color:var(--dim)}
+.msalab{font-size:14px;scroll-margin-top:84px}
+.msalab .controls :is(select,input){margin:0;box-sizing:border-box}
+.msalab .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:5px;margin:8px 0}
+.msalab .tiles button[data-read=true]{border-bottom:4px solid var(--hue-green)}
+.msalab .tiles button[data-local=true]{border-bottom-color:var(--hue-orange)}
+.msalab .tiles button{line-height:1.35}
+</style>
+<b>MSA · 缓存里有，当前 query 就会读吗？</b>
+<div class="both"><div class="controls">
+<label data-m-range>Layer · L0–59</label>
+<button data-m-layer="2">L2 · Full</button><button data-m-layer="3">L3 · MSA</button>
+<label>可见位置 N<select data-m-count>{% for n in [1024,2048,2049,2051,2176,8192,65536] %}<option>{{ n }}</option>{% endfor %}</select></label>
+<label>Query head<input type="range" min="0" max="63" value="0" data-m-head></label>
+<label>追踪 Block<input type="range" min="0" value="0" data-m-pick></label>
+<button data-m-boost>提高本块分数</button><button data-m-reset>还原示例</button>
+</div><div>
+<div class="unit"><b data-m-title></b><br><span data-m-cache></span></div>
+<div class="unit choice" data-m-index><b>↓ Indexer → Block Max → Top-16</b>
+<div data-m-rule></div><small>假设分数用于演算。每个历史块仅首位为正，其余为 0，当前块均为 −1。可提高一个历史块的首位分数。</small></div>
+<div class="tiles" data-m-grid></div>
+<small>点块查看 · 绿边读取，橙边当前，灰边跳过，蓝底为追踪目标。长序列仅展开目标附近 17 块。</small>
+<div class="unit memory" data-m-detail></div>
+<div class="out" aria-live="polite"><b>↓ Main Attention</b><div data-m-result></div></div>
+<small>仅计单个查询头可见的主 KV 位置。索引计算另计，未选块保留。这里不估算物理读量或时延。</small>
+</div></div></section>
 {% endif %}{% if model == 'qwen35' %}
 <section class="q35state" id="q35-state" hidden>
 <style>
