@@ -64,3 +64,44 @@
 {% endfor %}
 <small>逻辑位置示意，未展示设备填充与通信细节。试改预算，比较总轮数和完成时的位置数。</small>
 </section>
+
+<section id="request-objects" class="mechanism-routes" aria-label="请求处理对象关系">
+<style>
+#request-objects{display:block;overflow-wrap:anywhere;font-size:.93rem;line-height:1.5}
+#request-objects fieldset{border:1px solid var(--line);border-radius:9px;margin:4px 0;min-width:0;padding:7px}
+#request-objects .io-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:6px}
+#request-objects legend{font-weight:650}
+#request-objects label{display:flex;align-items:center;border-radius:6px;padding:6px;gap:5px;cursor:pointer;background:var(--panel);border:1px solid var(--line);min-height:44px;min-width:0}
+#request-objects input{flex:none;accent-color:var(--acc)}
+#request-objects label:has(:checked){border-color:var(--acc);color:var(--acc)}
+#request-objects label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+#request-objects .io-wire{text-align:center;color:var(--acc);font-size:.86rem}
+#request-objects .io-card{display:none;border-left:3px solid var(--acc);background:var(--panel);padding:10px;margin-top:9px}
+{% for k in range(9) %}
+#request-objects:has(#io-{{k}}:checked) .io-{{k}} {display:block}
+{% endfor %}
+</style>
+{% set nodes=[
+('OpenAIServingChat','ChatCompletionRequest','整理会话输入，调用 engine_client.generate','异步结果流 → SSE 帧'),
+('AsyncLLM','模型输入与采样参数','InputProcessor 组装请求，先登记输出队列，再提交','EngineCoreRequest → EngineCoreClient'),
+('EngineCoreClient','带 request_id 的请求','异步客户端发 ADD 消息，并接收引擎返回','EngineCoreOutputs → API 后台任务'),
+('OutputProcessor','每条请求的新 ID 和结束原因','按 request_id 查状态，增量解码并写入 collector','RequestOutput → generate → Chat 流式生成器'),
+('EngineCore','已入队的请求','step 调度并等待执行结果，必要时发起采样，再更新调度状态','按客户端分组的 EngineCoreOutputs'),
+('Scheduler','等待队列、运行队列和 KV 预算','schedule 决定新增位置与块分配，update_from_output 接收结果','SchedulerOutput 包含本轮 token 数与块信息'),
+('MultiprocExecutor','SchedulerOutput 或采样参数','通过 collective_rpc 通知参与计算的 rank','本例非阻塞前向先返回 future，等待后取得结果或 None'),
+('NPUWorker','包装器收到的执行方法及参数','通过本进程的 model_runner 执行前向或采样','本 rank 的执行结果，按执行器约定回复'),
+('NPUModelRunner','本轮位置与跨步状态','prepare_inputs 组织输入，前向保存 ExecuteModelState，采样时消费','本例前向返回 None，采样得到可供引擎整理的结果')
+] %}
+<strong>对象图 · 点选类，核对它收到和交出的数据</strong>
+<small style="display:block">◆ 持有　▷ 继承　→ 调用　↕ 跨进程消息</small>
+{% for zone,relation,ids,wire in [
+('API 进程','OpenAIServingChat → AsyncLLM ◆ EngineCoreClient、OutputProcessor',[0,1,2,3],'↕ IPC · 请求 ADD / 引擎输出'),
+('EngineCore 进程','EngineCore ◆ Scheduler、MultiprocExecutor',[4,5,6],'↕ RPC · 执行计划 / 执行结果'),
+('Worker 进程 × 2','NPUWorker ◆ NPUModelRunner ▷ GPUModelRunner',[7,8],'')
+] %}
+<fieldset><legend>{{zone}}</legend><div>{{relation}}</div>
+<div class="io-grid">{% for k in ids %}<label><input type="radio" name="request-object" id="io-{{k}}" {% if k==4 %}checked{% endif %}><span>{{nodes[k][0]}}</span></label>{% endfor %}</div><div aria-live="polite">{% for k in ids %}{% set name,inp,op,out = nodes[k] %}<div class="io-card io-{{k}}"><strong>{{name}}</strong><br>输入 · {{inp}}<br>处理 · {{op}}<br>输出 · {{out}}</div>{% endfor %}</div>
+</fieldset>
+{% if wire %}<div class="io-wire">{{wire}}</div>{% endif %}
+{% endfor %}
+</section>
