@@ -185,7 +185,64 @@
 {% elif kind == 'model' %}
 <figure class="learn-math learn-tensor learn-fam-explorer" data-math-interactive data-fam-arch="{{ fam }}-{{ model }}" data-fam-explorer="{{ fam }}" data-fam-model="{{ model }}" aria-label="{{ title }}">
   <figcaption>{{ title }}</figcaption>
-  <div class="learn-fam-stepbar" hidden data-fex-stepbar>
+{% if model in ['v4pro','v4flash'] %}
+{% if model == 'v4pro' %}
+<style>
+.v4read{scroll-margin-top:80px;line-height:1.55;font-size:14px;text-align:left;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.v4read .vbody{display:grid;grid-template-columns:minmax(156px,1fr) minmax(0,2.7fr);gap:16px;margin:12px 0}
+.v4read .vrail{display:flex;flex-direction:column;gap:6px}
+.v4read :is(button,select){background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;padding:5px;color:var(--ink);font:inherit;min-height:44px;min-width:0;white-space:normal;cursor:pointer}
+.v4read button[aria-pressed=true]{background:var(--panel2);border-color:var(--hue-blue);box-shadow:inset 3px 0 var(--hue-blue);font-weight:700}
+.v4read :focus-visible{outline:3px solid var(--hue-blue);outline-offset:2px}
+.v4read [hidden]{display:none}
+.v4read select,.v4read input{display:block;width:100%;min-height:44px;accent-color:var(--hue-blue)}
+.v4read .vrail button{text-align:left;padding-left:10px}
+.v4read .vrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:7px 0}
+.v4read .vrow button{padding:3px;font-size:13px}
+.v4read .vnode{padding:8px 10px;border-left:3px solid var(--hue-blue);background:var(--panel2);border-radius:5px;margin:6px 0}
+.v4read .keep{border-color:var(--hue-green)}
+.v4read .choose{border-color:var(--hue-orange)}
+.v4read small{display:block;color:var(--dim);font-size:13px}
+.v4read .branches{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.v4read .branches.single{grid-template-columns:1fr}
+.v4read .summary{padding:8px 0}
+.v4read .groups button{width:100%;display:block;text-align:left;padding:6px 10px;margin:6px 0}
+.v4read .groups button[aria-pressed=true]{box-shadow:inset 3px 0 var(--hue-orange);border-color:var(--hue-orange)}
+@media(max-width:760px){.v4read .vbody{grid-template-columns:minmax(0,1fr);gap:8px}.v4read .branches{grid-template-columns:minmax(0,1fr)}}
+</style>
+{% endif %}
+<section class="v4read" id="{{ model }}-cache" hidden>
+  <strong>Decode · {{ 'Pro' if model=='v4pro' else 'Flash' }} · <span data-v-title></span></strong>
+  <div class="vbody">
+    <div class="vrail">
+      <b>Backbone · 零基</b>
+      <button type="button" data-layer-pick="0">L0–1 · {{ 'HCA' if model=='v4pro' else 'Window' }}</button>
+      <button type="button" data-layer-pick="2">L2 起偶数 · CSA</button>
+      <button type="button" data-layer-pick="3">L3 起奇数 · HCA</button>
+      <label data-depth-holder>逐层查看</label>
+      <label>可见长度 N<select data-context>{% for n in [3,4,8,127,128,129,132,1024,2052,4100,8192,65536] %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select></label>
+      <button type="button" data-grow>追加一个 token</button>
+      <button type="button" data-restart>恢复边界示例</button>
+    </div>
+    <div>
+      <b>Source · 追踪一个原位置</b>
+      <div class="vrow">{% for i in [0,126,127,128,-1] %}<button type="button" data-origin="{{ i }}">{{ '当前' if i==-1 else 't' ~ i }}</button>{% endfor %}</div>
+      <div class="vnode" data-v-input></div>
+      <div class="branches">
+        <div class="vnode keep"><b>↓ Window KV</b><div data-v-window></div><small data-v-slot></small></div>
+        <div class="vnode keep" data-compression><b>↓ Compressor</b><div data-v-write></div><small data-v-buffer></small></div>
+      </div>
+      <div class="vnode choose" data-routing><b data-v-index></b><small data-v-rank></small></div>
+      <div class="groups" data-lines><button type="button"></button><button type="button"></button></div>
+      <button type="button" data-demote>将选中行的示例排名移到末位</button>
+      <div class="summary" data-v-trace aria-live="polite"></div>
+      <div class="vnode"><b>↓ Sparse Attention</b><div data-v-read></div></div>
+      <small>行号从 0 开始。橙框追踪压缩行。超出预算时，假设候选按行号从小到大排名，可把选中行移至末位。实际排名依赖查询与权重。</small>
+    </div>
+  </div>
+  <small>单层末位查询，计算有效逻辑行数。窗口和压缩行可覆盖相同来源，未计缓冲区、对齐和设备分片。下方原图可继续查看 mHC 与 MoE。</small>
+</section>
+{% endif %}  <div class="learn-fam-stepbar" hidden data-fex-stepbar>
     <div class="learn-fam-stepbtns">
       <button type="button" data-fex-prev>◀ 上一步</button>
       <button type="button" data-fex-next>下一步 ▶</button>

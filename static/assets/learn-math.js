@@ -2322,17 +2322,17 @@
           steps: [
             { t: "① 输入嵌入 + mHC 多流初始化", s: "Muon 优化器与 mHC 护航 1.6T 扩展", shape: "[T] ➔ mHC 多流 [T, S, D]", hw: "Gather + 多流残差展宽", spec: "1M 上下文 · 1.6T 规模",
               note: "DeepSeek-V4-Pro 达到 1.6T 级总参数，依靠流形约束超连接（mHC）稳住超深超宽网络的残差信息通量。" },
-            { t: "② RMSNorm + 潜向量压缩投影", s: "延续 MLA 极窄潜向量压缩主线", shape: "[T, D] ➔ 压缩 KV 潜向量", hw: "Block-wise FP8 DeepGEMM", spec: "单 token KV 极轻",
-              note: "所有线性投影全面运行在 Block-wise FP8（DeepGEMM）上，兼顾 2× 算力增益与近似 BF16 无损精度。" },
+            { t: "② RMSNorm + 查询与 KV 投影", s: "本层窗口 KV 与压缩分支", shape: "[T, D] ➔ 压缩 KV 潜向量", hw: "Block-wise FP8 DeepGEMM", spec: "单 token KV 极轻",
+              note: "局部 KV 投影和压缩分支使用不同参数，索引键也有独立缓存。" },
             { t: "③ Hybrid Attention（CSA + HCA）", s: "压缩稀疏注意力 + 层次局部注意力协同", shape: "1M 稀疏全局 + 层次局部", hw: "FlashMLA / 稀疏块核", spec: "CSA + HCA 混合注意力栈",
-              side: ["CSA 压缩稀疏池", "跨层压缩筛选 1M 关键段", "cyan"],
-              note: "打破单一全局注意力范式，以 CSA 压缩稀疏注意力管全局 1M 召回、HCA 层次注意力管多尺度局部结构。" },
+              side: ["CSA 压缩稀疏池", "本层独立压缩与筛选", "cyan"],
+              note: "打破单一全局注意力范式，以 CSA 压缩稀疏注意力管全局 1M 召回、HCA 读取全部重压缩条目。" },
             { t: "④ mHC 流形约束残差汇合", s: "多流残差加权融合 + Post-RMSNorm", shape: "mHC 汇合 ➔ [T, D]", hw: "融合 AddRMSNorm + FP8 Quant", spec: "零额外核心 GEMM 开销",
               note: "O 投影经多流残差回汇，通过片上融合算子减少多流读写往返 HBM 的额外带宽压力。" },
             { t: "⑤ 1.6T 细粒度 MoE（~49B 激活）", s: "多机宽 EP + DeepEP 异步分发", shape: "[T, D] ➔ 49B 激活计算", hw: "DeepGEMM + DeepEP + EPLB", spec: "1.6T 总参需多机大 EP 均分",
               side: ["TBO 双微批掩盖", "Attention DP + 大 EP 标配", "green"],
-              note: "1.6T 权重必须走多机大 EP（配合 EPLB 专家均衡与 TBO 双微批重叠），在 Attention 侧走 DP 避免 KV 冗余复制。" },
-            { t: "⑥ LM Head + 原生 MTP 头", s: "支持自投机验证拉升单请求吐字", shape: "[B, D] ➔ [B, V]", hw: "零同步 RejectionSampler", spec: "旗舰编码与复杂推理标杆",
+              note: "1.6T 权重可采用多机大 EP（配合 EPLB 专家均衡与 TBO 双微批重叠），在 Attention 侧走 DP 避免 KV 冗余复制。" },
+            { t: "⑥ LM Head + 原生 MTP 头", s: "支持自投机验证拉升单请求吐字", shape: "[B, D] ➔ [B, V]", hw: "采样与验证", spec: "旗舰编码与复杂推理标杆",
               side: ["原生 MTP 头", "低并发 1 次读权重验多词", "violet"],
               note: "在多机低并发请求下，原生 MTP 草稿头能显著摊薄 49B 激活权重的搬运延迟。" }
           ]
@@ -2345,25 +2345,25 @@
             ["输入 Embedding", "原生 1M 上下文", "blue"],
             ["L0–L1 · 仅滑窗", "L0–L2 使用哈希路由 MoE", "orange"],
             ["Hybrid CSA + HCA 层", "高性价比 1M 稀疏注意力", "cyan"],
-            ["284B MoE + mHC", "仅 13B 激活 · 单机 8 卡直跑", "green"],
+            ["284B MoE + mHC", "仅 13B 激活 · 按实际容量部署", "green"],
             ["LM Head + 投机加速", "高并发通用 API 主力", "violet"]
           ],
-          specs: ["总参: ~284B（FP8 约 284GB）", "激活: 仅 ~13B / token", "部署: 单机 8 卡从容高并发"],
+          specs: ["总参: ~284B", "激活: 仅 ~13B / token", "主干: 43 层"],
           streams: 4, streamLabel: "mHC 多流超连接残差",
           steps: [
             { t: "① 输入嵌入 + mHC 多流残差", s: "与 V4-Pro 同源的现代多流骨架", shape: "[T] ➔ mHC 多流", hw: "Gather + 多流展宽", spec: "1M 上下文窗口",
-              note: "V4-Flash 继承了 V4 旗舰的核心结构基因（CSA+HCA+mHC），但将规模精准压进单机 8 卡甜蜜点。" },
-            { t: "② RMSNorm + 潜向量压缩投影", s: "极低单 Token KV 占用", shape: "[T, D] ➔ 潜向量", hw: "FP8 / W8A8 量化 GEMM", spec: "高并发 KV 池充裕",
-              note: "284B 权重在 FP8 下仅占 ~284 GB，在 8×80GB（640 GB）节点上能空出超过 290 GB 显存专供高并发 KV！" },
+              note: "V4-Flash 继承了 V4 旗舰的核心结构基因（CSA+HCA+mHC），主干为 43 层，前两层只用滑窗。" },
+            { t: "② RMSNorm + 查询与 KV 投影", s: "极低单 Token KV 占用", shape: "[T, D] ➔ 潜向量", hw: "FP8 / W8A8 量化 GEMM", spec: "高并发 KV 池充裕",
+              note: "权重驻留量还取决于各层精度与切分。缓存和执行工作区需要单独预算。" },
             { t: "③ CSA + HCA 混合稀疏注意力", s: "兼顾 1M 长程召回与低算力开销", shape: "稀疏全局 + 局部层次", hw: "FlashMLA / 稀疏核", spec: "打破 1M O(L²) 墙",
-              side: ["CSA 稀疏索引", "长文本常数级访存封顶", "cyan"],
+              side: ["CSA 稀疏索引", "限制主注意力候选数", "cyan"],
               note: "即便面对几十万字输入，CSA 压缩稀疏注意力也能保持极快的 Prefill 与轻盈的 Decode 读带宽。" },
-            { t: "④ mHC 残差汇合 + 融合 Norm", s: "机内 NVLink / HCCS 极速同步", shape: "[T, D] ➔ [T, D]", hw: "custom_all_reduce / MC2", spec: "无需跨机网络通信！",
-              note: "因为单机 8 卡即可完整装下，所有通信全部留在高带宽机内 NVLink/HCCS 域，延迟极低。" },
+            { t: "④ mHC 残差汇合 + 融合 Norm", s: "多流更新与回写", shape: "[T, D] ➔ [T, D]", hw: "custom_all_reduce / MC2", spec: "取决于并行布局",
+              note: "mHC 在多条残差流之间传递信息。通信范围由并行部署决定。" },
             { t: "⑤ 284B MoE（仅 13B 激活！）", s: "单步读权重极轻，Decode 飞快", shape: "[T, D] ➔ 13B Grouped GEMM", hw: "FP8 Grouped GEMM", spec: "284B 总参 / 13B 激活",
               side: ["极低 Decode 墙", "13B 激活远轻于旗舰 49B", "green"],
-              note: "每吐 1 个 token 只搬运约 13B（FP8 仅 ~13 GB）激活权重，轻松压低 TPOT 并拉高单机总吞吐。" },
-            { t: "⑥ LM Head ➔ 高吞吐通用输出", s: "Piecewise CUDA / ACL Graph 全速重放", shape: "[B, D] ➔ [B, V]", hw: "零气泡 MRV2 执行核", spec: "单机高性价比全能主力",
+              note: "单 token 激活参数与整批实际读取的权重字节不同，专家重叠程度也会影响读取。" },
+            { t: "⑥ LM Head ➔ 高吞吐通用输出", s: "Piecewise CUDA / ACL Graph 全速重放", shape: "[B, D] ➔ [B, V]", hw: "模型执行器", spec: "单机高性价比全能主力",
               note: "极适合作为企业私有化或大规模线上 API 的高吞吐通用底座。" }
           ]
         },
@@ -3079,7 +3079,85 @@
       return {mode:mode,items:items,detail:detail,index:index,labels:labels};
     }
 
-    var pathLayer = initial, length = 8192;
+    var pathLayer = initial, length = isV4 ? (pro ? 128 : 2052) : 8192;
+    var cacheView = figure.querySelector(".v4read");
+    var tracePos=126, lineNo=0, lowered=false;
+    function cacheEl(key) { return cacheView.querySelector("[data-"+key+"]"); }
+    function connectCache() {
+      cacheView.hidden=false;
+      panel.hidden=true;
+      panel.style.display="none";
+      cacheEl("depth-holder").appendChild(range);
+      function sync(reset) {
+        if(reset){lineNo=0; lowered=false;}
+        curStep=2;
+        render();
+      }
+      range.oninput=()=>{pathLayer=+range.value;sync(true);};
+      cacheView.querySelectorAll("[data-layer-pick]").forEach(btn=>btn.onclick=()=>{
+        pathLayer=+btn.dataset.layerPick; sync(true);
+      });
+      cacheView.querySelectorAll("[data-origin]").forEach(btn=>btn.onclick=()=>{
+        tracePos=+btn.dataset.origin; sync(true);
+      });
+      cacheEl("context").onchange=e=>{length=+e.target.value;sync(true);};
+      cacheEl("grow").onclick=()=>{length++;sync(false);};
+      cacheEl("restart").onclick=()=>{length=pro?128:2052;pathLayer=2;tracePos=126;sync(true);};
+      cacheEl("lines").querySelectorAll("button").forEach((btn,i)=>btn.onclick=()=>{
+        lineNo=i;lowered=false;sync(false);
+      });
+      cacheEl("demote").onclick=()=>{lowered=!lowered;sync(false);};
+    }
+    function drawCache(mode,r,pool,limit,read) {
+      const N=length, pos=tracePos<0?N-1:tracePos, arrived=pos<N;
+      const low=Math.max(0,N-128), csa=r===4, group=r?Math.floor(pos/r):0;
+      const tag=csa?"C":"H";
+      const write=(k,value)=>{cacheEl("v-"+k).textContent=value;};
+      const select=cacheEl("context");
+      let custom=select.querySelector("[data-custom]");
+      if(custom)custom.remove();
+      if(!Array.from(select.options).some(o=>+o.value===N)){
+        custom=new Option(String(N),String(N));custom.dataset.custom="";select.add(custom);
+      }
+      select.value=N;
+      cacheEl("grow").disabled=N>=65536;
+      cacheView.querySelectorAll("[data-layer-pick]").forEach(btn=>btn.setAttribute("aria-pressed",+btn.dataset.layerPick===(pathLayer<2?0:2+pathLayer%2)));
+      cacheView.querySelectorAll("[data-origin]").forEach(btn=>btn.setAttribute("aria-pressed",+btn.dataset.origin===tracePos));
+      write("title","L"+pathLayer+" · "+mode+" · Query t"+(N-1));
+      write("input","t"+pos+" → "+(!arrived?"尚未到达":pos===N-1?"本步输入，投影并写入":"历史输入，追踪已有表示"));
+      write("window","读 t"+low+"–"+(N-1)+"。"+(!arrived?"":pos>=low?"含 t"+pos:"t"+pos+" 已离窗"));
+      write("slot","本步写槽 "+((N-1)%128)+(N>128?"，覆盖 t"+(N-129):"")+"。");
+      cacheEl("compression").hidden=cacheEl("routing").hidden=!r;
+      cacheView.querySelector(".branches").classList.toggle("single",!r);
+      if(r){
+        write("write",N%r?"本步未成组，暂存 "+N%r+" / "+r+" 位。":"本步新增 "+tag+(pool-1)+"。");
+        write("buffer","主缓存已完成 "+pool+" 行。"+(csa?"另有 "+pool+" 行索引键。":"每 128 位一行。"));
+        write("index",csa?"Indexer → Top-"+limit+" → "+read+" 个主 KV 行号":"All Rows → 全读 "+read+" 行");
+        write("rank",csa?"独立索引键打分，按行号读主缓存，不展开原 token。":"无 Top-K，按组完成顺序读取。");
+      }
+      const ids=!arrived||!r?[]:csa?[group,group+1]:[group];
+      if(lineNo>=ids.length)lineNo=0;
+      const target=ids[lineNo], movable=csa&&pool>limit&&target<pool;
+      if(!movable)lowered=false;
+      const demote=cacheEl("demote");
+      demote.hidden=!movable||target>=limit;
+      demote.textContent=lowered?"恢复行号顺序":"将 "+tag+target+" 的示例排名移到末位";
+      demote.setAttribute("aria-pressed",lowered);
+      let selected=0, summary="";
+      cacheEl("lines").querySelectorAll("button").forEach((btn,i)=>{
+        btn.hidden=i>=ids.length;
+        if(btn.hidden)return;
+        const id=ids[i], from=Math.max(0,(id-(csa?1:0))*r), to=(id+1)*r-1;
+        const rank=!lowered?id+1:id===target?pool:id>target?id:id+1;
+        const ready=id<pool, hit=ready&&(!csa||rank<=limit);
+        if(hit)selected++;
+        btn.setAttribute("aria-pressed",i===lineNo);
+        btn.textContent=tag+id+" · t"+from+"–"+to+" → "+(!ready?"待完成":hit?"本次读":"已存未读");
+        if(i===lineNo)summary=tag+id+" · "+(!ready?"还需 "+(to-N+1)+" 位才能写入。":(csa?"示例第 "+rank+" 名。":"")+"Decode 主缓存槽 "+(128+id)+"。");
+      });
+      write("trace",!arrived?"当前长度尚未包含 t"+pos+"。":summary+"t"+pos+" → 窗口直接读 "+Number(pos>=low)+" 行，经压缩参与 "+selected+" 个已读条目。");
+      write("read","窗口 "+Math.min(N,128)+" + 压缩 "+read+" = "+(Math.min(N,128)+read)+" 行。");
+    }
     if (probe || isV4 || isQ) {
       var panel = el("section","attn-path");
       var heading = el("strong","");
@@ -3136,6 +3214,7 @@
         familyLink.textContent=probe.link;
       }
       bridge.append(familyLink,overview,official);
+      if (isV4 && cacheView) connectCache();
     }
     function attentionView(base) {
       var steps = base.steps.map(function (s) {return Object.assign({},s);});
@@ -3154,16 +3233,17 @@
       } else if (isV4) {
         // compress_ratios from the two released configs (backbone entries only).
         var ratio = n < 2 ? (pro ? 128 : 0) : n%2 ? 128 : 4;
-        var pool = ratio ? length/ratio : 0;
+        var pool = ratio ? Math.floor(length/ratio) : 0;
         var limit = pro ? 1024 : 512;
         var read = ratio === 4 ? Math.min(pool,limit) : pool;
         mode = ratio===4 ? "CSA" : ratio ? "HCA" : "仅滑窗";
         index = n < 2 ? 1 : 2;
-        items = [["局部窗口",128],["压缩条目",pool],["全局最多读",read]];
+        if(cacheView) drawCache(mode,ratio,pool,limit,read);
+        items = [["局部窗口",Math.min(length,128)],["压缩条目",pool],["全局最多读",read]];
         detail = ratio===4 ? "每 4 个位置产生一个压缩条目，相邻组有重叠。索引器最多选 "+limit+" 条，切到 1K 看候选不足时的变化。" :
           ratio ? "每 128 个位置产生一个压缩条目。HCA 读取全部可见压缩条目，近邻细节另由滑窗保留。" :
           "Flash 的前两层只读滑窗。同样选 L0，对照 Pro 从首层就有的 HCA 分支。";
-        steps[2] = {t:"③ "+mode+" · L"+n, s:ratio ? "局部滑窗与压缩历史并行读取" : "仅保留最近 128 个位置",shape:"128 个局部位置 + "+read+" 个全局条目上限",
+        steps[2] = {t:"③ "+mode+" · L"+n, s:ratio ? "局部滑窗与压缩历史并行读取" : "仅保留最近 128 个位置",shape:Math.min(length,128)+" 个局部位置 + "+read+" 个全局条目上限",
           hw:ratio===4?"压缩后筛选":ratio?"重压缩后全读":"局部窗口",spec:ratio?"压缩步长 "+ratio:"无压缩分支",
           side:[mode,ratio===4?"Top-K ≤ "+limit:ratio?"无索引筛选":"不建压缩池","cyan"],
           note:"按最后一个查询可见的完整组计数。压缩条目与局部窗口可能覆盖相同位置，数量不能直接换算成显存或时延。"};
@@ -3432,6 +3512,7 @@
     if (nextBtn) nextBtn.addEventListener("click", function () { if (curStep < fam.models[curModel].steps.length - 1) { curStep++; render(); } });
     if (resetBtn) resetBtn.addEventListener("click", function () {
       if (probe || isV4 || isQ) { pickedBlock=0; pathLayer = initial; length = 8192; }
+      if(isV4){length=pro?128:2052;tracePos=126;lineNo=0;lowered=false;}
       if (flash) { flashLayer = 3; tokens = 8; poolPick = 0; }
       if (loop) { gates = [0.25,0.75]; kvPick = 7; }
       curStep = 0;
