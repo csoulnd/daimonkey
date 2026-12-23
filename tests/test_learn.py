@@ -23,7 +23,7 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 60)
+        self.assertEqual(inference["total"], 64)
         self.assertEqual(inference["parts"][-1]["chapters"][2]["slug"], "ascend-graph")
         self.assertEqual(inference["parts"][-1]["chapters"][1]["slug"], "ascend-token")
         self.assertEqual(len(inference["parts"]), 9)
@@ -139,7 +139,11 @@ class LearnContentTest(unittest.TestCase):
             ("qwen-family", 0, ['id="q35-state"', '/qwen35-397b-a17b#q35-state', '/qwen38-flash-next#q38-block']),
             ("qwen35-397b-a17b", 1, ['data-fam-model="qwen35"', 'id="q35-state"']),
             ("qwen38-flash-next", 1, ['data-fam-model="qwen38"']),
-            ("minimax-family", 3, ['data-fam-model="m1"', 'data-fam-model="m25"', 'data-fam-model="m3"']),
+            ("minimax-family", 0, ['id="m3-blocks"', '/minimax-m3#m3-blocks']),
+            ("minimax-m1", 0, ['id="mm-sheet"', 'id="m1-state"']),
+            ("minimax-m25", 0, ['id="mm-sheet"', 'id="m25-heads"']),
+            ("minimax-m3", 1, ['data-fam-model="m3"', 'id="m3-blocks"']),
+            ("minimax-m31-flash", 0, ['id="mm-sheet"', 'id="m31-prefix"']),
             ("request-lifecycle", 1, ['data-theory-diagram="stages"']),
             ("cost-model", 1, ['data-theory-lab="roofline"']),
             ("kv-cache-basics", 1, ['data-theory-lab="memory"']),

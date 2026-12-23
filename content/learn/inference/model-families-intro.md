@@ -41,7 +41,7 @@ fam-overview-vendors
 ## 2. 其他主流家族对照（Qwen / MiniMax）
 
 - [Qwen3.5-397B-A17B](/learn/inference/qwen35-397b-a17b) 在每三层 GDN 后接一层全注意力。[Qwen3.8-Flash-Next](/learn/inference/qwen38-flash-next) 把这一层换成按微块选位置的 QSA。[对照两种历史读法](/learn/inference/qwen-family)。
-- **[MiniMax 系列：M2.5 / M2.7 到 M3](/learn/inference/minimax-family)**：经历 Lightning 线性 → 极简 Full GQA + FP8（10B 激活）→ 原生多模态 + 自研 MSA 稀疏（1M）的务实钟摆演进。
+- [MiniMax 家族对照](/learn/inference/minimax-family) · [M1-80k](/learn/inference/minimax-m1) 在不同层保存递推矩阵和逐位 KV。[M2.5](/learn/inference/minimax-m25) 让六个查询头共享一组 KV。[M3](/learn/inference/minimax-m3) 从 L3 开始选块，[M3.1-Flash](/learn/inference/minimax-m31-flash) 从 L0 就选块。
 
 ## 3. 核心规格一页速查表
 
@@ -55,7 +55,8 @@ fam-overview-vendors
 | **[混元 HY4-Preview](/learn/inference/hunyuan-hy4-preview)** | 腾讯 | 770B | 49B | 1M | **Gated DSA + IndexCache** · 4 流残差 · MTP |
 | **[Qwen3.5-397B-A17B](/learn/inference/qwen35-397b-a17b)** | 阿里 | 397B | 17B | 262,144 | GDN + Full GQA · 60 层 |
 | **[Qwen3.8-Flash-Next](/learn/inference/qwen38-flash-next)** | 阿里 | 主干 125B，另有 51B N-gram 与 4B MTP | 约 6B | 262,144 | GDN + QSA · 四路 GR · 48 层 |
-| **[MiniMax-M3](/learn/inference/minimax-family)** | MiniMax | 428B | ~22B | 1M | 原生多模态 · 自研 **MSA** 稀疏 |
+| **[MiniMax-M3](/learn/inference/minimax-m3)** | MiniMax | 约 428B | 约 23B | 1M | 3 层全注意力 + 57 层 MSA |
+| **[MiniMax-M3.1-Flash](/learn/inference/minimax-m31-flash)** | MiniMax | 约 428B | 约 23B | 1M | 60 层 MSA · 另附 DSpark |
 
 ## 参考与延伸工具
 

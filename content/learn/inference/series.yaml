@@ -57,7 +57,13 @@ parts:
           - qwen-family
           - qwen35-397b-a17b
           - qwen38-flash-next
-      - minimax-family
+      - group: MiniMax
+        chapters:
+          - minimax-family
+          - minimax-m1
+          - minimax-m25
+          - minimax-m3
+          - minimax-m31-flash
   - id: foundations
     title: 推理理论分析
     description: 拆解推理各阶段运算与资源特征，定量分析算力 Roofline、显存状态与多卡切分

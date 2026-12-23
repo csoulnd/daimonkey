@@ -9,7 +9,7 @@
     </details>
     <details>
       <summary>历史变长，哪些状态会跟着增长？</summary>
-      <p>在<a href="/learn/inference/qwen35-397b-a17b">Qwen3.5</a>和<a href="/learn/inference/minimax-family">MiniMax</a>里切换线性层与全注意力层，再去<a href="/learn/inference/kv-cache-basics">显存账本</a>区分缓存容量和一次查询的读取量。</p>
+      <p>在<a href="/learn/inference/qwen35-397b-a17b">Qwen3.5</a>和<a href="/learn/inference/minimax-m1">MiniMax M1</a>里切换线性层与全注意力层，再去<a href="/learn/inference/kv-cache-basics">显存账本</a>区分缓存容量和一次查询的读取量。</p>
     </details>
     <details>
       <summary>模型在查记忆，还是在选专家？</summary>
@@ -96,18 +96,18 @@
     <rect x="10" y="426" width="800" height="84" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
     <rect x="10" y="426" width="4" height="84" rx="2" fill="var(--hue-cyan)"/>
     <text x="26" y="457" class="fam-vendor" fill="var(--hue-cyan)">05 MiniMax</text>
-    <text x="26" y="476" class="fam-sub">钟摆演进：线性 → 极简 → 稀疏</text>
+    <text x="26" y="476" class="fam-sub">历史状态与访问范围</text>
     <text x="26" y="493" class="fam-mono-dim">Agent 编码 · 原生多模态</text>
 
-    <text x="192" y="453" class="fam-model">M2.5 / M2.7</text>
+    <text x="192" y="453" class="fam-model">M2.5</text>
     <rect x="304" y="439" width="112" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
     <rect x="304" y="439" width="15" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="426" y="452" class="fam-mono">229B / 10B · Full GQA + FP8 · 200K</text>
+    <text x="426" y="452" class="fam-mono">≈229B / ≈10B · Full GQA · 192K</text>
 
-    <text x="192" y="488" class="fam-model">M3 / M3.1-Flash</text>
+    <text x="192" y="488" class="fam-model">M3</text>
     <rect x="304" y="474" width="154" height="18" rx="4" fill="var(--hue-blue)" fill-opacity="0.18" stroke="var(--hue-blue)" stroke-opacity="0.7"/>
     <rect x="304" y="474" width="24" height="18" rx="4" fill="var(--hue-orange)" fill-opacity="0.88"/>
-    <text x="468" y="487" class="fam-mono">428B / 22B · 自研 MSA 稀疏 · 1M</text>
+    <text x="468" y="487" class="fam-mono">≈428B / ≈23B · 57 MSA · 1M</text>
 
     <!-- 图例 -->
     <rect x="20" y="522" width="12" height="10" rx="2" fill="var(--hue-orange)" fill-opacity="0.88"/>

@@ -1,0 +1,191 @@
+{% from "_learn_glm_focus.html" import glm_style %}
+{% from "_learn_glm_script.html" import glm_draw %}
+{% set key=article.slug[8:] %}
+{% set m1=key=='m1' %}{% set m25=key=='m25' %}{% set m3=key=='m3' %}
+{% set title,last,d,total,active,pins,groups,anchor={
+'m1':('M1-80k',79,6144,'456B','45.9B',[6,7,8,79],[(0,7,6,'7 LA + 1 Full'),(8,71,15,'8 × (7 + 1)'),(72,79,79,'7 LA + 1 Full')],'m1-state'),
+'m25':('M2.5',61,3072,'≈229B','≈10B',[0,30,61],[(0,19,0,'GQA'),(20,39,30,'GQA'),(40,61,61,'GQA')],'m25-heads'),
+'m3':('M3',59,6144,'≈428B','≈23B',[2,3,4,59],[(0,2,2,'Full'),(3,58,3,'MSA'),(59,59,59,'MSA')],'m3-blocks'),
+'m31-flash':('M3.1-Flash',59,6144,'≈428B','≈23B',[0,2,3,59],[(0,2,2,'MSA'),(3,58,3,'MSA'),(59,59,59,'MSA')],'m31-prefix')}[key] %}
+{% macro kind(i) %}{{ ('LA' if i%8!=7 else 'Full') if m1 else 'GQA' if m25 else 'Full' if m3 and i<3 else 'MSA' }}{% endmacro %}
+<template id="mm-sheets"><section class="gm" id="glm-lab" aria-label="MiniMax {{title}}">
+{{ glm_style() }}
+<style>
+#glm-lab .tracks{grid-template-columns:repeat({{last+1}},minmax(0,1fr))}
+#glm-lab .tracks i.alt:before,#glm-lab .slices i.alt:before{background:var(--purple)}
+#glm-lab .tracks i.dense{box-shadow:none}
+#glm-lab .stages button[data-jump] .slices i:after{background:var(--blue)}
+#glm-lab .gflow .gn.mix{width:79%;border-inline:3px double var(--purple);--tone:var(--purple)}
+#glm-lab .gflow .gn.add{width:48%;border-radius:24px;justify-content:center}
+#glm-lab .gflow .gn.bank{--tone:var(--green);border-bottom:4px double var(--green)}
+#glm-lab .gflow .gn.index{--tone:var(--gold)}
+#glm-lab .gside .pins{display:grid;gap:5px;margin:12px 0}
+#glm-lab .gside .pins button{text-align:left;min-height:44px}
+#glm-lab .gflow .gn[hidden]{display:none}
+#glm-lab .gflow.full .gn:is(.query,.bank){grid-column:span 3}
+
+#glm-lab .tracks i.dense:after,#glm-lab .stages button[data-jump] .dense i:after{background:var(--green)}
+#glm-lab .gn.feed .fork{width:{{10 if m1 else 40 if m25 else 30}}px;background-size:{{10 if m1 else 40 if m25 else 20}}px 100%;border-right-width:{{0 if m1 or m25 else 6}}px}
+#glm-lab .gflow .gn.feed.dense .fork{display:none}
+#mm-detail,#mm-overview,#mm-probe{scroll-margin-top:85px}
+#mm-probe{background:var(--panel2);border-inline-start:3px solid var(--hue-blue);padding:14px;display:grid;gap:12px;grid-template-columns:minmax(116px,1fr) minmax(0,3fr);font-variant-numeric:tabular-nums;font-size:14px}
+#mm-probe label,#mm-probe strong{display:block}
+#mm-probe select{font:inherit;background:var(--panel);color:var(--ink);width:100%;min-height:44px;border:1px solid var(--line-strong);border-radius:5px}
+#mm-probe output{align-self:center;white-space:pre-line;overflow-wrap:anywhere}
+@media(max-width:650px){ #mm-probe{grid-template-columns:1fr}}
+#glm-lab .gflow .gn.core{flex-wrap:wrap}
+#glm-lab .gflow .gn small{white-space:normal}
+#glm-lab .gflow .gn.tensor .ribbon{height:19px;background:repeating-linear-gradient(var(--blue) 0 3px,transparent 3px 5px)}
+#glm-lab .gside .gnav{display:grid;grid-template-columns:44px 1fr 44px;gap:4px}
+@container(max-width:610px){
+ #glm-lab .gside .pins{grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0}
+ #glm-lab .gside .pins button{font-size:12px;padding:4px 2px;text-align:center}
+ #glm-lab .gside .pins button:nth-child(4){display:none}
+ #glm-lab .gflow .gn.mix{width:87%}
+ #glm-lab .gflow .gn span{font-size:12px}
+ #glm-lab .gflow .gn.core span{flex-basis:100%}
+}
+</style>
+
+<figure class="learn-math bp" id="mm-overview">
+<figcaption><b>01　MiniMax-{{title}}</b>　/　Text Backbone</figcaption>
+<div class="metrics">{% for k,v in [('Total',total),('Active',active),('Layers',last+1),('Hidden',d)] %}<div><small>{{k}}</small><strong>{{v}}</strong></div>{% endfor %}</div>
+<div class="bus">Embedding　<code>[B,T,{{d}}]</code></div>
+<div class="die">
+<div class="bp-title"><b>{{'10 × (7 LA + Full)' if m1 else '62 × GQA' if m25 else '3 Full + 57 MSA' if m3 else '60 × MSA'}}</b><output data-hot></output></div>
+<div class="ruler">{% for i in [0,last//4,last//2,last*3//4,last] %}<span>L{{i}}</span>{% endfor %}</div>
+<div class="tracks">{% for i in range(last+1) %}<i data-tick="{{i}}" class="{{'dense' if last==59 and i<3 else 'moe'}} {{'alt' if kind(i) in ['LA','MSA'] else 'full'}}"></i>{% endfor %}</div>
+<div class="legend">{% if not m25 %}<span style="color:var(--purple)">■ {{'Lightning' if m1 else 'MSA'}}</span>{% endif %}{% if m1 or m25 or m3 %}<span style="color:var(--gold)">■ Full GQA</span>{% endif %}{% if last==59 %}<span style="color:var(--green)">▰ Dense 3</span>{% endif %}<b>▰ MoE {{57 if last==59 else last+1}}</b></div>
+<div class="stages">
+{% for start,end,jump,label in groups %}
+<button type="button" data-jump="{{jump}}" data-end="{{end}}" data-start="{{start}}"><b>L{{start}}{{'–'~end if end!=start else ''}}</b><span class="slices {{'dense' if end==2 else ''}}" aria-hidden="true">{% for j in range([end-start+1,4]|min) %}<i class="{{'alt' if kind(end-j) in ['MSA','LA'] else 'full'}}"></i>{% endfor %}</span><small>{{label}}</small><small class="dtype">{{'Dense' if end==2 else 'MoE · 2/32' if m1 else 'MoE · 8/256' if m25 else 'MoE · 4 + 1'}}</small><strong>× {{end-start+1}}</strong></button>
+{% endfor %}</div>
+<div class="zoomline"></div><div class="unitview"><b data-zoom></b><span>RMSNorm</span><span class="msa" data-att></span><em>{{'α⊕' if m1 else '⊕'}}</em><span>RMSNorm</span><span class="mlp" data-ff></span><em>{{'α⊕' if m1 else '⊕'}}</em></div></div>
+<div class="bus">RMSNorm → LM Head　<code>200064</code></div>
+</figure>
+<p class="between">层号从 0 起。{{'LA 表示 Lightning，α 表示归一化旁路的缩放。' if m1 else '三段便于定位，所有层使用相同的头分组。参数为主干估算。' if m25 else '上轨是注意力，下轨是前馈。辅助预测模块不计入主干层数。'}}</p>
+<figure class="learn-math gm" id="mm-detail">
+<figcaption><b>02　Decoder Layer</b>　/　Decode</figcaption>
+<div class="gbody"><div class="gside"><b data-current></b><small>Go to layer · L0–{{last}}</small>
+<div class="gnav"><button type="button" data-step="-1" aria-label="上一层">−</button><select aria-label="选择 MiniMax 主干层"></select><button type="button" data-step="1" aria-label="下一层">＋</button></div>
+
+<div class="pins">{% for i in pins %}<button type="button" data-layer="{{i}}">L{{i}} · {{kind(i)}}</button>{% endfor %}</div>
+<a href="#{{anchor}}">{{'写回状态' if m1 else '查询头分组' if m25 else '选块实验' if m3 else '比较前三层'}} ↓</a>
+</div><div>
+<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-reset>清除选择</button></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--green)">层内状态</span><span style="color:var(--gold)">{{"衰减" if m1 else "头分组" if m25 else "块索引"}}</span><span style="color:var(--purple)">残差</span></div>
+<div class="gflow"><svg aria-hidden="true"></svg>
+{% for key,cls in [('x','tensor wide'),('norm','wide mix'),('q','query'),('i','index'),('kv','bank'),('att','wide core'),('proj','wide linear'),('sum','wide mix'),('norm2','wide norm'),('ff','wide feed'),('add2','wide mix'),('y','tensor wide')] %}
+<button type="button" class="gn {{cls}}" data-node="{{key}}"><span></span><small></small>
+{% if key in ['x','y'] %}<i class="ribbon" aria-hidden="true"></i>
+{% elif key=='q' %}<i class="matrix" aria-hidden="true"></i>
+{% elif key=='kv' %}<i aria-hidden="true" class="slots">{% for j in range(8) %}<i></i>{% endfor %}</i>
+{% elif key=='ff' %}<i class="fork" aria-hidden="true"></i>{% endif %}</button>
+{% endfor %}</div></div></div>
+<div class="gtext" role="status"><strong></strong><span></span><div></div></div>
+</figure>
+
+<p class="between">绿色标出本层保留的状态。{{'选择 α Add 查看归一化后的旁路。' if m1 else '选择 KV Cache 查看每组归属。' if m25 else '虚线传递块号，实线传递张量。'}} 下方实验与层图共用可见长度。</p>
+</section></template>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const model='{{key}}',last={{last}},D={{d}},m1=model==='m1',m25=model==='m25',m3=model==='m3';
+ const root=document.querySelector('#mm-sheets').content.firstElementChild.cloneNode(true);
+ const lab=document.querySelector(m3?'#m3-blocks':'#mm-probe');
+ let range,head=5,N=m3?2049:8192;
+ if(m3){
+   const old=lab.closest('figure');range=lab.querySelector('[data-m-range] input');
+   old.before(root);document.querySelector('#block-read').nextElementSibling.after(lab);old.remove();
+ }else{
+   document.querySelector('#mm-sheet').replaceWith(root);
+   function control(label,values,start,cb){
+     const l=document.createElement('label'),s=document.createElement('select');
+     l.textContent=label;l.append(s);lab.firstChild.append(l);
+     for(const i of values)s.add(new Option(i,i));
+     s.value=start;s.onchange=()=>{cb(+s.value);paint(current)};
+   }
+   lab.replaceChildren(document.createElement('div'),document.createElement('output'));
+   if(m25)control('Query head',Array.from({length:48},(_,i)=>i),5,x=>head=x);
+   control('可见位置 N',m25?[1024,8192,8193,65536]:[1024,2048,8192,65536],8192,x=>N=x);
+   if(m1)control('追加值 v',[0,1,2,3,4],2,x=>value=x);
+ }
+ let value=2;
+  const $=s=>root.querySelector(s),all=s=>Array.from(root.querySelectorAll(s));
+  const select=$('select'),graph=$('.gflow'),wires=$('.gflow svg');
+  const nodes=Object.fromEntries(all('[data-node]').map(b=>[b.dataset.node,b]));
+  let view={pick:''},edges=[],current=-1;
+  for(let i=0;i<=last;i++)select.add(new Option('L'+i,i));
+  {{ glm_draw()|replace('function draw()', 'function drawWires()') }}
+  function choose(n){
+    if(n<0||n>last)return;
+    if(range){range.value=n;range.dispatchEvent(new Event('input',{bubbles:true}))}paint(n);
+  }
+  select.onchange=()=>choose(+select.value);
+  all('[data-step]').forEach(b=>b.onclick=()=>{choose(current+Number(b.dataset.step));if(b.disabled)select.focus({preventScroll:true})});
+  all('[data-layer]').forEach(b=>b.onclick=()=>choose(+b.dataset.layer));
+  all('[data-jump]').forEach(b=>b.onclick=()=>{choose(+b.dataset.jump);select.focus({preventScroll:true});$('#mm-detail').scrollIntoView()});
+  all('[data-node]').forEach(b=>b.onclick=()=>{view.pick=view.pick===b.dataset.node?'':b.dataset.node;paint(current)});
+  $('[data-reset]').onclick=()=>{view.pick='';paint(current)};
+  function paint(n){
+    current=n;select.value=n;
+
+    if(m3)N=+lab.querySelector('[data-m-count]').value;
+    const L='L'+n,la=m1&&n%8!==7,msa=last===59&&(!m3||n>=3),dense=last===59&&n<3;
+    const kind=la?'Lightning':msa?'MSA':m25?'GQA':'Full',ff=dense?'Dense':'MoE',heads=m25?48:64,kv=last===59?4:8;
+    const positions=msa?Math.min(15,Math.floor((N-1)/128))*128+(N-1)%128+1:N;
+    $('[data-current]').textContent=L+' · '+(n+1)+'/'+(last+1);
+    $('.gpos').textContent=L+' · '+kind+' · '+ff;$('[data-ff]').textContent=ff;
+    $('[data-hot]').textContent=L+' · '+kind;
+    $('[data-zoom]').textContent=L;$('[data-att]').textContent=kind;
+    $('.die').style.setProperty('--at',((n+.5)/(last+1)*100)+'%');
+    all('[data-tick]').forEach(b=>b.classList.toggle('on',+b.dataset.tick===n));
+    all('[data-jump]').forEach(b=>b.setAttribute('aria-pressed',n>=+b.dataset.start&&n<=+b.dataset.end));
+    all('[data-layer]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.layer===n));
+    all('[data-step]').forEach(b=>b.disabled=n+Number(b.dataset.step)<0||n+Number(b.dataset.step)>last);
+
+    const add=m1?'α Add':'Add',desc=m1?'取本子层 RMSNorm 输出，乘约 3.5566，再加上子层结果。':'旁路保留子层输入，与子层结果相加。';
+    const spec={
+     x:['Input',D,'本层输入','只画一个序列的当前步，矩阵维度省略批次。'],
+     norm:['RMSNorm',D,'准备注意力输入',m1?'归一化后的向量同时进入注意力与缩放旁路。':'归一化后投影为查询、键和值。'],
+     q:la?['QKV · SiLU','3 × 64 × 128','三个投影','逐头生成当前步的 q、k、v。']:[m25?'Q'+head+' → KV'+Math.floor(head/6):'Query',heads+' × 128','分组查询',m25?'Q'+head+' 与同组查询共用 KV'+Math.floor(head/6)+'，仍单独计算分数。':'每 '+heads/kv+' 个查询头共用一组 K/V。'],
+     i:la?['Decay','exp(−s)','衰减系数','由层号和头对应的斜率决定，独立于本步 token。']:['Indexer','4 × 128','从分数到块号','四组各有一个索引查询头，共用一个索引键头。对可见位置打分，按块取最大值。当前块占用 16 个名额中的一个。'],
+     kv:la?['State Sₜ₋₁','64 × 128²','历史矩阵','当前步更新后留下 Sₜ。按 FP32 保存单序列每层 4 MiB。']:['KV Cache',kv+' × '+N+' × 128','K 和 V 各自的形状',m25?'Q'+head+' → KV'+Math.floor(head/6)+'。缓存保留 8 组。':msa?'历史主 K/V 仍按位置保存。索引键另计。':'追加当前位置的 K 和 V，保留全部历史。'],
+     att:la?['Update Sₜ → q Sₜ','64 × 128','先写后读','旧状态乘衰减系数，加上当前键值外积。查询从更新后的矩阵读出。']:[msa?'Sparse Attention':'Causal Attention',positions+' positions','单头可见范围',msa?'按当前块有效位数及至多 15 个满历史块计算。各头在选集上独立归一化。':'末位查询可访问包括自身在内的所有有效位置。'],
+     proj:[la?'Norm · Gate → O':'O Projection',heads*128+' → '+D,'返回隐藏宽度',la?'归一化读出，乘以注意力输入产生的 Sigmoid 门，再投影。':'拼接各头后做输出投影。'],
+     sum:[add,D,'注意力残差',desc],
+     norm2:['RMSNorm',D,'前馈输入','注意力写回后再归一化。'],
+     ff:[ff,dense?'12288':m1?'2 / 32':m25?'8 / 256':'4 / 128 + 1',dense?'稠密前馈':'专家路由',dense?'整层使用一套前馈权重。':last===59?'4 个路由专家和 1 个共享专家。选块只发生在注意力。':'按 token 选出专家，并将加权结果送回残差。'],
+     add2:[add,D,'前馈残差',desc],
+     y:[n===last?'Final Norm':'→ L'+(n+1),D,'本层输出','隐藏表示继续传递，缓存留在本层。']
+    };
+    nodes.i.hidden=!la&&!msa;
+    graph.classList.toggle('full',nodes.i.hidden);
+    if(view.pick==='i'&&nodes.i.hidden)view.pick='kv';
+    nodes.ff.classList.toggle('dense',dense);if(m25)nodes.q.style.setProperty('--tone','var(--gold)');
+    for(const b of [nodes.sum,nodes.add2])b.className='gn wide add';
+    edges=[['x','norm'],['norm','q'],['q','att'],['kv','att','read'],['att','proj'],['proj','sum'],[m1?'norm':'x','sum','left'],['sum','norm2'],['norm2','ff'],['ff','add2'],[m1?'norm2':'sum','add2','right'],['add2','y']];
+    if(!la)edges.push(['norm','kv']);else edges.push(['norm','proj','right'],['i','att']);
+    if(msa)edges.push(['norm','i'],['i','att','ids']);
+    if(!m3){
+      const group=Math.floor(head/6),pages=Math.ceil(N/16),size=k=>Math.floor(k/1024)+' MiB'+(k%1024?' + '+k%1024+' KiB':'');
+      lab.lastChild.textContent=m1?'Lightning · L6　'+N+' 位后假设 S = 4，追加一步\nS′ = 0.5 × 4 + 1 × '+value+' = '+(2+value)+'，q S′ = '+(2+value)+'\n矩阵仍为 4 MiB。L7 的 BF16 KV 从 '+N/256+' MiB 再增加 4 KiB。':m25?'Q'+head+' → KV'+group+'　同组 Q'+group*6+'–Q'+(group*6+5)+'\n每层 '+size(N*4)+'，62 层共 '+size(N*248)+'\n每层 '+pages+' 页，末页空 '+(pages*16-N)+' 位。62 层预留 '+size(pages*16*248)+'。':'每组 '+N/128+' 块 · 每头跨 L0–2 的配对数\nM3　3 × '+N+' = '+3*N+'\nM3.1-Flash　3 × '+positions+' = '+3*positions+'\n少 '+3*(N-positions)+' 对，主缓存仍保留 '+N+' 位。';
+    }
+    for(const [id,b] of Object.entries(nodes)){
+      b.querySelector('span').textContent=spec[id][0];b.querySelector('small').textContent=spec[id][1];
+      const near=edges.some(([a,c])=>a===id&&c===view.pick||a===view.pick&&c===id);
+      b.classList.toggle('linked',near);b.classList.toggle('muted',!!view.pick&&!near&&view.pick!==id);
+      b.setAttribute('aria-pressed',view.pick===id);
+    }
+    const detail=spec[view.pick]||spec.kv,ins=$('.gtext');
+    ins.dataset.cad=detail[0].startsWith(L+' ')?detail[0]:L+' / '+detail[0];ins.children[0].textContent=detail[2];
+    ins.children[1].textContent=detail[1];ins.children[2].textContent=detail[3];
+    requestAnimationFrame(drawWires);
+  }
+  const resize=new ResizeObserver(drawWires);resize.observe(graph);Object.values(nodes).forEach(b=>resize.observe(b));
+
+
+  if(m3)new MutationObserver(()=>paint(+range.value)).observe(lab.querySelector('[data-m-title]'),{childList:true});
+  choose(m1?6:m25?0:m3?3:2);
+  if(['mm-overview','mm-detail','m3-blocks'].includes(location.hash.slice(1)))requestAnimationFrame(()=>document.querySelector(location.hash).scrollIntoView());
+});
+</script>
