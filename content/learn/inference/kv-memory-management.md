@@ -113,6 +113,29 @@ T_{\text{load}} = T_{\text{extra}} + \frac{S \cdot \text{Bytes}_{\text{per\_tok}
 
 **看板显示外部命中 1024 个 token，来自哪里？** 假设看板汇总所有连接器报告的可用量，即使关闭 L2，P→D 交接也能显示 1024，另一套配置则可能全部来自主机 L2。这个假设看板没有区分来源。排查时先确认连接器，再分开核对候选可用量、调度实际采用量、恢复完成事件与真实读回字节。具体版本可对照 [vLLM 的调度记账](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/v1/core/sched/scheduler.py#L910-L913)和 [KV 卸载机制](https://docs.vllm.ai/en/v0.30.0/features/kv_offloading_usage/)。
 
+### 从池里取 KV，和 P 把 KV 交给 D，是同一次传输吗？ {#pd-layout}
+
+**两笔传输分开管理，但可能争用同一张网卡。** 例如 P 先从 L2 恢复可复用前缀，算完剩余输入，再把 D 缺少的 KV 交给 D。第一笔按前缀查找可用对象，第二笔按请求交接已算出的状态。D 节点贡献了池内存，也不能据此认定 D 读过池。
+
+**如果 P 用 TP8、D 用 TP2，D0 该找谁？** 固定普通 GQA、单层、16 个位置、8 个连续分配的 KV 头、头维 128、BF16，PP = PCP = DCP = 1，不复制头。K 和 V 共 `2 × 16 × 8 × 128 × 2 = 64 KiB`，每个 P rank 存 8 KiB，每个 D rank 需要 32 KiB。以下只算有效载荷。
+
+```learn-diagram
+sys-pd-layout
+```
+
+**拿齐四份，为什么仍可能读错？** 看 D0 的单个 K 块。若按 [token, head, dim] 排列，每头占 256 B，同一头下一位置相隔 1024 B。头 3 在前两个位置的起始偏移是 768 B、1792 B。把 P3 的连续数据整段追加到末尾，会把位置和头的次序弄反。按头连续的布局则要另算偏移。
+
+以 vLLM-Ascend v0.30.0 为例，两条路径处理这个问题的地方不同。
+
+- **直接交接**。[Mooncake V1](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L3941-L4050) 在本例按每卡头数之比选取四个来源，匹配远端和本地块，再按需要重排。这里要求 P 的 TP 是 D 的整数倍，不能把箭头直接反过来。普通 DeepSeek MLA 的兼容副本选一份读取，不能按八个不同头拼接。
+- **经 L2 复用**。[AscendStore](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/metadata.py) 的消费端用 `prefill_tp_size`、生产端用 `decode_tp_size` 声明对端 TP，未填时默认本地值。此例按两端较大值 8 统一分片，每个 P rank 一份，D0 要取编号 0–3 的四份。[读写实现](https://github.com/vllm-project/vllm-ascend/blob/v0.30.0/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3459-L3540) 按位置计算头片地址。实际键还区分模型、块哈希、PP、DCP、缓存组和角色。只有启用了相应读写路径才会发生这笔传输。
+
+**哪些情况不能照搬？** 这条分键路径要求异 TP、非 MLA、全局 KV 头数至少等于较大 TP 且可被它整除。进入异 TP 分键时，稀疏、逐层和混合缓存不受支持。普通 MLA 按一个逻辑头处理副本。不要将此结论外推到 DSA 或混合状态。
+
+[实验版 Mooncake V2](https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/features/pd_disaggregation_mooncake_multi_node.html#mooncakeconnectorv2-experimental) 的 GQA 示例要求两端同用 LBHNC（HND）。上面的按 token 跨步写入只解释 L2 示例。切换至[上游 vLLM NIXL](https://docs.vllm.ai/en/v0.30.0/features/nixl_connector_compatibility/) 时，要重新核对 TP 倍数、连续切头条件及页大小。
+
+**怎么验收？** 先核对模型版本、层与头归属、物理布局、块大小、dtype 和量化尺度。固定同一输入，以本地重算为对照，分别只开直接交接、只开池复用，再组合。比较首步 logits 与逐层对应头片，并分开记录池实际读回字节、P→D 字节和等待时间。若组合才变慢，再看共享链路的带宽竞争。
+
 多卡部署还要问一句，哪些 KV 留在本卡？下一篇看[Attention 与 MoE 如何分组](/learn/inference/parallel-communication)。
 
 ## 参考资料

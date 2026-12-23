@@ -419,6 +419,7 @@ def _render_diagrams(fragment: str, env) -> str:
         "sys-vllm-arch": ("_learn_systems_part1.html", {"kind": "vllm_arch"}),
         "sys-mrv2-compare": ("_learn_systems_part1.html", {"kind": "mrv2_compare"}),
         "sys-batching-timeline": ("_learn_systems_part1.html", {"kind": "batching_timeline"}),
+        "sys-pd-layout": ("_learn_pd_layout.html", {}),
         "sys-paged-kv": ("_learn_systems_part1.html", {"kind": "paged_kv"}),
         "sys-parallel-tbo": ("_learn_systems_part2.html", {"kind": "parallel_tbo"}),
         "sys-long-ctx": ("_learn_systems_part2.html", {"kind": "long_ctx"}),

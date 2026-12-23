@@ -1,0 +1,35 @@
+<section id="pd-map" class="mechanism-routes" aria-label="跟踪一份 KV 头片">
+<style>
+#pd-map{display:block;font-size:.9rem;overflow-wrap:anywhere}
+#pd-map fieldset{border:0;display:flex;flex-wrap:wrap;gap:4px;padding:0;margin:6px 0;min-width:0}
+#pd-map label{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);padding:5px;border-radius:6px;cursor:pointer;min-height:36px}
+#pd-map label:has(:checked){color:var(--acc);border-color:currentColor}
+#pd-map label:has(:focus-visible){outline:2px solid var(--acc)}
+#pd-map .pdrow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:7px 0}
+#pd-map .pdrow span{display:block;text-align:center;padding:6px 0;border:1px solid var(--line);border-radius:5px;font-size:13px}
+#pd-map .pdrow .dest{grid-column:span 4}
+#pd-map .pdnote,#pd-map .via,#pd-map .limit{display:none}
+#pd-map:has(#via:checked) .via,#pd-map:has(#limit:checked) .limit{display:block}
+#pd-map:has(#limit:checked) .mapping{display:none}
+{% for i in range(8) %}
+#pd-map:has(#head{{i}}:checked) .pick{{i}}{display:block}
+#pd-map:has(#head{{i}}:checked) :is(.slice{{i}},.dest{{i//4}}){background:var(--acc);color:var(--panel);font-weight:bold}
+{% endfor %}
+</style>
+<fieldset><legend>传输路径</legend>
+<label><input type="radio" name="pdpath" checked>直接交接</label>
+<label><input type="radio" name="pdpath" id="via">经 L2 分键</label>
+<label><input type="radio" name="pdpath" id="limit">L2 异 TP + 逐层</label>
+</fieldset>
+<div class="limit">此组合在 AscendStore v0.30.0 分键路径被拒绝。逐层线程没有实现异 TP 分键，不能按本例推算读回。</div>
+<div class="mapping">
+<fieldset><legend>选择全局 KV 头（零基）</legend>
+{% for i in range(8) %}<label><input type="radio" name="pdhead" id="head{{i}}" {% if i==3 %}checked{% endif %}>{{i}}</label>{% endfor %}
+</fieldset>
+<div class="pdrow">{% for i in range(8) %}<span class="slice{{i}}">P{{i}}</span>{% endfor %}</div>
+<div class="via">↓ 池中有效分片编号（省略键的其他字段）<div class="pdrow">{% for i in range(8) %}<span class="slice{{i}}">{{i}}</span>{% endfor %}</div></div>
+↓ 按目标 rank 放入本地头槽
+<div class="pdrow"><span class="dest dest0">D0 · 头 0–3</span><span class="dest dest1">D1 · 头 4–7</span></div>
+{% for i in range(8) %}<div class="pdnote pick{{i}}">P{{i}} 的头 {{i}} → D{{i//4}} 的本地头 {{i%4}}。<span class="via">单 K 首位置偏移 {{i%4*256}} B，下一位置 {{1024+i%4*256}} B。</span></div>{% endfor %}
+</div>
+</section>
