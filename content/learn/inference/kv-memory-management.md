@@ -98,9 +98,22 @@ T_{\text{load}} = T_{\text{extra}} + \frac{S \cdot \text{Bytes}_{\text{per\_tok}
 
 只复用整页时，`4100 = 256 × 16 + 4`。末尾 4 个相同 token 随各自的后续内容另算。物理页数从 1040 降到 `2 × 520 − 256 = 784`，即从 4030 降到 3038 MiB。
 
-若改从外部池取回这 992 MiB，假设有效带宽 31 GiB/s，额外耗时 5 ms，共 `992 ÷ (31 × 1024) × 1000 + 5 = 36.25 ms`。重算只需 30 ms 时选重算，需 50 ms 时才值得换入。
+### 为什么池有命中，TTFT 仍可能升高？ {#pool-hit}
 
-至此，单机维度的框架骨架、调度器与显存管理器已经完全打通。下一篇[分布式并行编排：TP/DP/PP/EP、EPLB 与通算掩盖](/learn/inference/parallel-communication)将把视野扩展到多卡多机集群，拆解超大 MoE 模型在生产线上如何协同并行与掩盖通信延迟。
+上例的 992 MiB 若以 31 GiB/s 换入，另加 5 ms，串行耗时为 36.25 ms。实际影响首个 token 用时（TTFT）的，是有多少等待落在关键路径上。
+
+单独做一次带宽实验。固定请求和初始本地缓存，假设缺少的 **1 GiB** KV 关池时重算要 80 ms，开池时都能成功读回。查询与同步共 20 ms，另有 30 ms 可与两种方案共有的其他工作重叠。其余条件相同，只改变有效带宽。
+
+| 有效带宽 | 纯传输 | 开池后暴露的等待 | TTFT 相对关池 |
+|---|---:|---:|---:|
+| 5 GiB/s | 200 ms | 200 + 20 − 30 = 190 ms | **增加 110 ms** |
+| 20 GiB/s | 50 ms | 50 + 20 − 30 = 40 ms | **减少 40 ms** |
+
+把有效带宽记为 B（GiB/s），解 `max(0, 1000/B + 20 − 30) < 80`，本例要超过约 **11.1 GiB/s** 才划算。若传输不能重叠，就不能扣掉这 30 ms。以上均为教学假设。
+
+**看板显示外部命中 1024 个 token，来自哪里？** 假设看板汇总所有连接器报告的可用量，即使关闭 L2，P→D 交接也能显示 1024，另一套配置则可能全部来自主机 L2。这个假设看板没有区分来源。排查时先确认连接器，再分开核对候选可用量、调度实际采用量、恢复完成事件与真实读回字节。具体版本可对照 [vLLM 的调度记账](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/v1/core/sched/scheduler.py#L910-L913)和 [KV 卸载机制](https://docs.vllm.ai/en/v0.30.0/features/kv_offloading_usage/)。
+
+多卡部署还要问一句，哪些 KV 留在本卡？下一篇看[Attention 与 MoE 如何分组](/learn/inference/parallel-communication)。
 
 ## 参考资料
 - [Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (SOSP 2023)](https://arxiv.org/abs/2309.06180)
