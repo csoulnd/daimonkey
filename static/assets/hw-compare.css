@@ -1,0 +1,77 @@
+/* The containing article keeps control of vertical page layout. */
+.hc-toolbar, .hc-dialog { font-size: var(--fs-sm, 14px); color: var(--ink); }
+.hc-toolbar { margin-block: 16px 8px; }
+.hc-fields { display: grid; gap: 10px; grid-template-columns: 1.4fr 1fr 1fr 1.2fr auto; align-items: end; }
+.hc-fields label { display: grid; gap: 4px; min-width: 0; color: var(--dim); font-size: 13px; }
+.hc-fields input, .hc-fields select, .hc-toolbar button, .hc-dialog button {
+  box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0;
+  font: inherit; font-size: 14px; height: 40px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel);
+}
+.hc-fields select, .hc-toolbar button, .hc-dialog button { cursor: pointer; }
+.hc-fields input, .hc-fields select { width: 100%; }
+.hc-summary, .hc-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hc-summary { margin-top: 10px; }
+.hc-count { color: var(--dim); margin-right: auto; font-variant-numeric: tabular-nums; }
+.hc-toolbar button.hc-primary { color: var(--acc-ink); background: var(--acc); border-color: var(--acc); }
+.hc-toolbar button:disabled { cursor: default; background: var(--panel2); color: var(--dim); border-color: var(--line); }
+.hc-toolbar :focus-visible, .hc-view :focus-visible, .hc-dialog :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.hc-empty { padding: 12px 0; color: var(--dim); }
+.hc-view[hidden], .hc-view tr[hidden], .hc-empty[hidden] { display: none; }
+.tbl-scroll.hc-view, .hc-scroll {
+  overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px;
+  max-width: 100%; max-height: min(64vh, 690px); scroll-padding-top: 55px;
+  scroll-padding-left: 202px; overscroll-behavior-x: contain;
+}
+.tbl-scroll.hc-view .tbl.hc-grid { overflow: visible; border: 0; margin: 0; border-radius: 0; }
+.hc-grid tr > :first-child, .hc-result tr > :first-child {
+  position: sticky; left: 0; z-index: 2; background: var(--panel); box-shadow: 1px 0 var(--line);
+}
+.tbl.hc-grid tr > :first-child { padding: 6px 8px; min-width: 182px; max-width: 200px; text-align: left; }
+.tbl.hc-grid thead th, .hc-result thead th {
+  position: sticky; top: 0; z-index: 3; background: var(--panel2); color: var(--ink);
+  font-size: 13px; letter-spacing: normal; padding-block: 12px;
+}
+.tbl.hc-grid thead th:first-child, .hc-result thead th:first-child { z-index: 4; }
+.tbl.hc-grid th[aria-sort], .tbl.hc-grid tr.hc-picked > :first-child { color: var(--acc); }
+.hc-model { display: flex; gap: 6px; align-items: center; }
+.hc-model > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.hc-model small { display: block; color: var(--dim); }
+.hc-pick { display: grid; place-items: center; flex: 0 0 44px; margin-left: -5px; margin-right: -5px; height: 44px; cursor: pointer; }
+.hc-pick input { width: 17px; height: 17px; margin: 0; cursor: inherit; accent-color: var(--acc); }
+.tbl.hc-grid tr.hc-picked td { background: var(--panel2); }
+.hc-dialog {
+  box-sizing: border-box; width: min(900px, 96vw); max-width: none; padding: 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); margin: auto;
+  max-height: 94vh; max-height: 94dvh; overscroll-behavior: contain;
+}
+.hc-dialog::backdrop { background: rgba(12, 20, 34, .48); }
+.hc-dialog p { margin: 10px 0; color: var(--dim); }
+.hc-bar { justify-content: space-between; font-size: 16px; }
+.hc-scroll { scroll-padding-left: 115px; scroll-padding-top: 100px; }
+.hc-result { width: 100%; border-spacing: 0; border-collapse: separate; font-variant-numeric: tabular-nums; }
+.hc-result th, .hc-result td { padding: 10px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; min-width: 110px; }
+.hc-result th { font-weight: 600; }
+.tbl.hc-grid th[aria-sort="ascending"]::after { content: " ↑"; }
+.tbl.hc-grid th[aria-sort="descending"]::after { content: " ↓"; }
+.hc-result tbody th { font-weight: 400; color: var(--dim); }
+.hc-result tbody tr:hover td { background: var(--panel2); }
+@media (max-width: 1160px) {
+  .hc-fields { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .hc-fields button { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .hc-fields { gap: 6px 8px; }
+  .hc-fields select, .hc-fields input, .hc-toolbar button, .hc-dialog button { height: 44px; padding: 0 8px; }
+  .hc-fields input { font-size: 16px; }
+  .tbl-scroll.hc-view { scroll-padding-left: 139px; }
+  .tbl.hc-grid tr > :first-child { min-width: 132px; max-width: 138px; padding: 5px 4px; font-size: 13px; }
+  .hc-dialog { padding: 10px; }
+  .hc-scroll { max-height: 60dvh; scroll-padding-left: 90px; }
+  .hc-result th, .hc-result td { box-sizing: border-box; padding: 8px 5px; font-size: 13px; min-width: 102px; }
+  .hc-result tr > :first-child { min-width: 82px; max-width: 94px; }
+}
+@media print {
+  .hc-toolbar, .hc-pick { display: none; }
+  .tbl-scroll.hc-view { overflow: visible; max-height: none; }
+}
