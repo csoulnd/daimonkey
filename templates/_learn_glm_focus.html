@@ -33,7 +33,7 @@
 <p class="between">双轨刻度每一列代表一层，上轨标记索引来源，下轨标记前馈类型。下方叠片示意各组的重复单元。选择层组查看代表层，也可以直接指定层号。参数量按官方型号表，主干之外的 MTP 分支未展开。</p>
 <figure class="learn-math gm" id="glm-detail">
 <figcaption><b>02　{{name}}</b>　/　Decoder Layer</figcaption>
-<style>
+{% macro glm_style() %}<style>
 .gm{--blue:var(--hue-blue);--green:var(--hue-green);--gold:var(--hue-orange);--purple:var(--hue-violet);scroll-margin-top:82px;overflow-wrap:anywhere}
 .gm .gbar,.gm .gline{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .gm .gbar{justify-content:space-between;margin-bottom:12px}
@@ -347,7 +347,7 @@
  #glm-lab .gflow .gn.bank{border-radius:4px}
  #glm-lab .gflow .gn.core{border-radius:12px}
 }
-</style>
+</style>{% endmacro %}{{ glm_style() }}
 <div class="gbody">
 <div class="gside">
 <b data-current aria-live="polite"></b><small>Embedding ↓ · 零基编号</small>

@@ -73,7 +73,7 @@
  $('[data-back]').onclick=()=>{if(history.length){view=history.pop();render();if(!$('[data-source]').disabled)$('[data-source]').focus({preventScroll:true});else if(!history.length)select.focus({preventScroll:true})}};
  $('[data-source]').onclick=()=>{set({layer:origin(view.layer)});$('[data-back]').focus({preventScroll:true})};
  $('[data-net]').onclick=()=>set({ep:!view.ep,pick:'ff'});
- function draw(){
+{% macro glm_draw() %} function draw(){
 
    let base=graph.getBoundingClientRect();
    let box=k=>{let a=nodes[k].getBoundingClientRect();return {x:a.left-base.left+a.width/2,y:a.top-base.top,b:a.bottom-base.top,l:a.left-base.left,r:a.right-base.left,m:a.top-base.top+a.height/2}};
@@ -106,7 +106,7 @@
      svg+='<g data-from="'+a+'" data-to="'+b+'" opacity="'+alpha+'"><path fill="none" stroke="'+col+'" stroke-width="'+(hot?2.4:1.65)+'" '+(route==='ids'?'stroke-dasharray="3 2"':'')+' d="'+path+'"/><path fill="'+col+'" d="'+tip+'"/><circle cx="'+portX+'" cy="'+portY+'" r="2.6" fill="var(--paper)" stroke="'+col+'" stroke-width="1.5"/></g>';
    });
    wires.innerHTML=svg;
- }
+ }{% endmacro %}{{ glm_draw() }}
  function render(){
   const {layer:n,pick,ep}=view, src=origin(n),share=n!==src,moe=n>=3, L='L'+n,S='L'+src,next=n===77?'Norm':'L'+(n+1);
   const k=share?'Shared Index':'Indexer';

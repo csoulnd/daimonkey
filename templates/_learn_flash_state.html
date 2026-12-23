@@ -1,7 +1,86 @@
-<template id="flash-probe">
-<section id="flash-state" aria-label="第八个位置的两层缓存">
+{% from "_learn_glm_focus.html" import glm_style %}
+{% from "_learn_glm_script.html" import glm_draw %}
+<template id="flash-sheets">
+<section class="gm" id="glm-lab" aria-label="GLM-5.3-Flash 文本主干">
+{{ glm_style() }}
 <style>
-#flash-state{padding:10px 0;border-block:1px solid var(--line);margin-block:10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#glm-lab .tracks{grid-template-columns:repeat(45,minmax(0,1fr));gap:2px}
+#glm-lab .tracks i.kda:before,#glm-lab .slices i.kda:before{background:var(--purple)}
+#glm-lab .tracks i.on{outline-color:var(--ink)}
+#glm-lab .legend span:first-child{color:var(--purple)}
+#glm-lab .stages [data-jump="2"] .slices i:after{background:var(--green)}
+#glm-lab .gflow .gn.mix{width:74%;border-radius:3px;border-inline:4px double var(--purple);--tone:var(--purple)}
+#glm-lab .gflow .gn.bank{--tone:var(--green)}
+#glm-lab .gflow .gn.index{--tone:var(--gold)}
+#glm-lab .gflow .gn.bank i.tiles{display:block;width:65%;height:15px;margin:4px auto;background:repeating-linear-gradient(90deg,transparent 0 6px,var(--paper) 6px 8px),repeating-linear-gradient(var(--green) 0 4px,transparent 4px 6px)}
+#glm-lab .gflow .gn[data-node=ff]{width:87%}
+#glm-lab .gflow .gn :is(.ribbon,.matrix,.slots,.tiles){pointer-events:none}
+#glm-lab .gside .pins{display:grid;gap:5px;margin:14px 0}
+#glm-lab .gside .pins button{text-align:left;border-left:3px solid var(--purple)}
+#glm-lab .gside .pins button[data-layer="3"],#glm-lab .gside .pins button[data-layer="43"]{border-left-color:var(--gold)}
+#glm-lab .gflow .gn[aria-pressed=true]{outline-color:var(--blue)}
+#glm-lab .gside .pins button{min-height:44px}
+#glm-lab .gflow .gn[hidden]{display:none}
+#glm-lab .gflow .gn.core{flex-wrap:wrap}
+#glm-lab .gflow .gn small{white-space:normal}
+#glm-lab .gflow .gn.tensor .ribbon{height:19px;background:repeating-linear-gradient(var(--blue) 0 3px,transparent 3px 5px)}
+#glm-lab .gside .gnav{display:grid;grid-template-columns:44px 1fr 44px;gap:4px}
+@container(max-width:610px){
+ #glm-lab .gside .pins{grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0}
+ #glm-lab .gside .pins button{font-size:12px;padding:4px 2px;text-align:center}
+ #glm-lab .gside .pins button:nth-last-child(-n+2){display:none}
+ #glm-lab .gflow .gn.mix{width:87%}
+ #glm-lab .gflow .gn span{font-size:12px}
+ #glm-lab .gflow .gn.core span{flex-basis:100%}
+}
+</style>
+<figure class="learn-math bp" id="flash-overview">
+<figcaption><b>01　GLM-5.3-Flash</b>　/　Architecture</figcaption>
+<div class="metrics">{% for k,v in [('Total','320B'),('Active','18B'),('Layers','45'),('Hidden','4096')] %}<div><small>{{k}}</small><strong>{{v}}</strong></div>{% endfor %}</div>
+<div class="bus">Embedding → mHC × 4　<code>[B,T,4,4096]</code></div>
+<div class="die">
+<div class="bp-title"><b>DECODER × 45</b><output data-hot></output></div>
+<div class="ruler"><span>L0</span><span>L11</span><span>L22</span><span>L33</span><span>L44</span></div>
+<div class="tracks" aria-label="注意力与前馈层类型">{% for i in range(45) %}<i data-tick="{{i}}" class="{{'dsa' if i%4==3 else 'kda'}} {{'dense' if i<3 else 'moe'}}"></i>{% endfor %}</div>
+<div class="legend"><span>■ KDA 34　<b style="color:var(--gold)">■ DSA 11</b></span><span>▰ Dense 3　<b>▰ MoE 42</b></span></div>
+<div class="stages">
+{% for i,label,count,types in [(2,'L0–2','3',['kda']*3),(3,'L3–42','10 × 4',['dsa','kda','kda','kda']),(43,'L43–44','2',['dsa','kda'])] %}
+<button type="button" data-jump="{{i}}"><b>{{label}}</b><span class="slices" aria-hidden="true">{% for t in types %}<i class="{{t}}"></i>{% endfor %}</span><small>{{'3 KDA' if i==2 else 'DSA + 3 KDA' if i==3 else 'DSA + KDA'}}</small><small class="dtype">{{'Dense · 12288' if i==2 else 'MoE · 8/288 + 1'}}</small><strong>{{count}} 层</strong></button>
+{% endfor %}
+</div>
+<div class="zoomline"></div>
+<div class="unitview"><b data-zoom></b><span>mHC Pre</span><span class="msa" data-att></span><em style="font:12px monospace">Post</em><span>mHC Pre</span><span class="mlp" data-ffn></span><em style="font:12px monospace">Post</em></div>
+</div>
+<div class="bus">HC Head → RMSNorm → LM Head　<code>154880</code></div>
+</figure>
+<p class="between">上轨标注意力，下轨标前馈。按零基层号，L3 起每隔四层做一次稀疏注意力。选 L3 和 L4 对照，两者都用 MoE，保存历史的方法却不同。图只展开文本主干，省略视觉编码与 MTP。</p>
+<figure class="learn-math gm" id="flash-detail">
+<figcaption><b>02　Decoder Layer</b>　/　Single token</figcaption>
+<div class="gbody"><div class="gside">
+<b data-current></b><small>Go to layer · L0–44</small>
+<div class="gnav"><button type="button" data-step="-1" aria-label="上一层">−</button><select aria-label="选择 Flash 文本层"></select><button type="button" data-step="1" aria-label="下一层">＋</button></div>
+<div class="pins">{% for i in [2,3,4,43,44] %}<button type="button" data-layer="{{i}}">L{{i}} · {{'Dense' if i==2 else 'Sparse' if i%4==3 else 'KDA'}}</button>{% endfor %}</div>
+</div><div>
+<div class="gbar"><div class="gpos" aria-live="polite"></div><button type="button" data-reset>清除选择</button></div>
+<div class="gkey"><span style="color:var(--blue)">张量</span><span style="color:var(--green)">层内状态</span><span style="color:var(--gold)">位置索引</span><span style="color:var(--purple)">mHC</span></div>
+<div class="gflow"><svg aria-hidden="true"></svg>
+{% for key,cls in [('x','tensor wide'),('norm','wide mix'),('q','query'),('i','index'),('kv','bank'),('att','wide core'),('proj','wide linear'),('sum','wide mix'),('norm2','wide norm'),('ff','wide feed'),('add2','wide mix'),('y','tensor wide')] %}
+<button type="button" class="gn {{cls}}" data-node="{{key}}"><span></span><small></small>
+{% if key in ['x','y'] %}<i class="ribbon" aria-hidden="true"></i>
+{% elif key=='q' %}<i class="matrix" aria-hidden="true"></i>
+{% elif key=='kv' %}<i aria-hidden="true" class="slots">{% for j in range(8) %}<i></i>{% endfor %}</i>
+{% elif key=='ff' %}<i class="fork" aria-hidden="true"></i>{% endif %}</button>
+{% endfor %}</div></div></div>
+<div class="gtext" role="status"><strong></strong><span></span><div></div></div>
+</figure>
+<p class="between">每条支路按单个 token 标注，格纹只示意状态。mHC 将四路输入混合给子层，再把结果分配回四路。接到 mHC Post 的外侧连线传递四路残差。KDA 另有一条支路从归一化输入生成输出门。</p>
+<details><summary>核对配置与运算顺序</summary><a href="https://huggingface.co/zai-org/GLM-5.3-Flash/blob/46a050bec13002ad29ee795c16e61cf4fa3c4a9c/config.json">Flash · text_config</a>　<a href="https://github.com/huggingface/transformers/blob/fe275240f1d891e3411c1d688cfeb14dab5f3a6e/src/transformers/models/glm5_next/modeling_glm5_next.py#L835-L897">IndexPool</a>　<a href="https://github.com/huggingface/transformers/blob/fe275240f1d891e3411c1d688cfeb14dab5f3a6e/src/transformers/models/glm5_next/modeling_glm5_next.py#L714-L820">KDA</a>　<a href="https://github.com/huggingface/transformers/blob/fe275240f1d891e3411c1d688cfeb14dab5f3a6e/src/transformers/models/glm5_next/modeling_glm5_next.py#L1218-L1352">MLA / mHC</a></details>
+</section>
+</template>
+<template id="flash-probe">
+<section id="flash-state" aria-label="相邻两层的缓存与递推状态">
+<style>
+#flash-state{scroll-margin-top:82px;padding:10px 0;border-block:1px solid var(--line);margin-block:10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #flash-state .fs-box{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 #flash-state .fs-box.active{border-left:4px solid var(--acc)}
 #flash-state .fs-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:6px 0}
@@ -12,6 +91,7 @@
 #flash-state button[aria-pressed=true]{color:var(--acc);border-color:currentColor;font-weight:700}
 #flash-state .fs-arrow{padding:6px;color:var(--dim);text-align:center}
 #flash-state output{display:block;color:var(--ink)}
+@media(max-width:600px){ #flash-state [data-result]{padding-right:56px}}
 #flash-state .fs-track{height:8px;margin:6px 0;background:var(--bg);border-radius:4px}
 #flash-state .fs-track span{display:block;height:100%;background:var(--hue-green);border-radius:4px}
 </style>
@@ -50,7 +130,75 @@ document.addEventListener('DOMContentLoaded',function(){
   const controls=lab.querySelector('.glm-controls'), range=controls.querySelector('input');
   const panel=document.getElementById('flash-probe').content.firstElementChild.cloneNode(true);
   const get=s=>panel.querySelector(s);
-  controls.after(panel);
+  const root=document.getElementById('flash-sheets').content.firstElementChild.cloneNode(true);
+  const legacy=lab.closest('figure'), archive=document.createElement('details');
+  archive.innerHTML='<summary>展开原有分步演示与位置分组实验</summary><p>这里只追踪分组和前向步骤。旧图的性能数字缺少统一测试条件，不能据此推算本次请求的吞吐、显存或加速比。</p>';
+  legacy.before(root,panel,archive);
+  archive.append(legacy);
+
+  const $=s=>root.querySelector(s),all=s=>Array.from(root.querySelectorAll(s));
+  const select=$('select'),graph=$('.gflow'),wires=$('.gflow svg');
+  const nodes=Object.fromEntries(all('[data-node]').map(b=>[b.dataset.node,b]));
+  let view={pick:''},edges=[],current=-1;
+  for(let i=0;i<45;i++)select.add(new Option('L'+i,i));
+  {{ glm_draw()|replace('function draw()', 'function drawWires()') }}
+  function choose(n){
+    if(n<0||n>44)return;
+    range.value=n;range.dispatchEvent(new Event('input',{bubbles:true}));sync();
+  }
+  select.onchange=()=>choose(+select.value);
+  all('[data-step]').forEach(b=>b.onclick=()=>{choose(current+Number(b.dataset.step));if(b.disabled)select.focus({preventScroll:true})});
+  all('[data-layer]').forEach(b=>b.onclick=()=>choose(+b.dataset.layer));
+  all('[data-jump]').forEach(b=>b.onclick=()=>{choose(+b.dataset.jump);select.focus({preventScroll:true});$('#flash-detail').scrollIntoView()});
+  all('[data-node]').forEach(b=>b.onclick=()=>{view.pick=view.pick===b.dataset.node?'':b.dataset.node;paint(current)});
+  $('[data-reset]').onclick=()=>{view.pick='';paint(current)};
+  function paint(n){
+    current=n;select.value=n;
+    const dsa=n%4===3,moe=n>=3,L='L'+n,kind=dsa?'DSA':'KDA',ff=moe?'MoE':'Dense';
+    $('[data-current]').textContent=L+' · '+(n+1)+'/45';
+    $('.gpos').textContent=L+' · '+kind+' · '+ff;
+    $('[data-hot]').textContent=$('.gpos').textContent;
+    $('[data-zoom]').textContent=L;$('[data-att]').textContent=kind;$('[data-ffn]').textContent=ff;
+    $('.die').style.setProperty('--at',((n+.5)/45*100)+'%');
+    all('[data-tick]').forEach(b=>b.classList.toggle('on',+b.dataset.tick===n));
+    all('[data-jump]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.jump===(n<3?2:n<43?3:43)));
+    all('[data-layer]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.layer===n));
+    all('[data-step]').forEach(b=>b.disabled=n+Number(b.dataset.step)<0||n+Number(b.dataset.step)>44);
+    const mix='四路残差经 4 × 4 矩阵混合，子层结果按四个系数写回。混合矩阵和写回系数来自本次 mHC 输入。';
+    const spec={
+      x:['Input · '+L,'4 × 4096','本层接收什么？',n?'上一层留下四路隐藏表示。注意力缓存独立保存在所属层。':'词嵌入沿流维扩展为四路，随后逐层混合。'],
+      norm:['mHC Pre · RMSNorm','4096','四路怎样进入注意力？','先按输入生成的系数读出一个向量，经 RMSNorm 后送入本层注意力。'],
+      q:dsa?['Q Projection','64 × 256','低秩查询送到哪里？','4096 → 1536 → 64 × 256。横向支路只分出 1536 维中间量，供索引查询使用。']:['QKV · Conv','3 × 64 × 128','卷积历史如何更新？','Q、K、V 分别投影，核宽 4 的因果短卷积使用本层历史并更新缓存。当前步每路得到 64 个 128 维向量。'],
+      i:dsa?['IndexPool','4 → 1 · ≤512 组','2048 个位置如何分配？','32 个 128 维索引头参与评分。每四个索引键合成一个，最多选 512 个完整组，展开为 2048 个位置。参考实现另纳入至多 3 个尾部位置，无效槽为 −1。']:['Decay · β','64 × 128 · 64','谁控制写入？','输入生成通道衰减和每头一个 β。先衰减旧矩阵，再按 β 写入对当前值的预测误差。输出门另由当前输入生成。'],
+      kv:dsa?[L+' KV','T × 512','主 KV 也四合一吗？','每个位置保留一个 512 维 MLA 潜向量，主注意力没有额外旋转键维度。T 为本层已缓存位置数。参考实现先展开 K/V 再施加选择掩码，不能据此断言物理读量。']:[L+' · Sₜ₋₁','64 × 128²','旧状态来自哪里？','来自本层前一个时间步。每头 128 × 128 个元素，不随 T 追加行。首次计算从零状态开始，短卷积还另存历史。'],
+      att:dsa?['Sparse Attention','64 × 256','位置与内容怎样汇合？','虚线只传本次查询的候选编号。查询与本层 K 计算分数，对因果可见的候选做 Softmax，加权汇合 V。']:['Delta Update · Read','写 Sₜ → 64 × 128','先更新，再读取','用 k 和衰减后的矩阵预测 v，按 β 写回差值的外积并缓存 Sₜ。缩放后的 q 从新矩阵读出结果。切到 L4，可在下方实验改变 β。'],
+      proj:dsa?['O Projection','16384 → 4096','拼接 64 个头','将每头 256 维输出拼接，投影回 4096 维。']:['Gate · Norm · O','8192 → 4096','读出后还有哪些运算？','右侧支路从当前归一化输入生成输出门，参与门控归一化，再拼接投影回 4096 维。输出门不会覆盖递推矩阵。'],
+      sum:['mHC Post','4 × 4096','注意力回写',mix],
+      norm2:['mHC Pre · RMSNorm','4096','前馈层重新读出','前馈子层有自己的混合系数，从注意力回写后的四路状态读出。'],
+      ff:moe?['Router → MoE','8 / 288 + 1','路由与共享专家','每个 token 选 8 个路由专家并加权汇合，再加 1 个共享专家的结果，专家中间宽度 2048。']:['Dense FFN','4096 → 12288 → 4096','前三层采用稠密前馈','所有位置共用稠密门控前馈网络，下一阶段从 L3 开始按 token 路由。'],
+      add2:['mHC Post','4 × 4096','前馈回写',mix],
+      y:['Output → '+(n===44?'HC Head':'L'+(n+1)),'4 × 4096','什么继续向前？',n===44?'HC Head 收拢四路，最终 RMSNorm 后由 LM Head 产生词表 logits。':'四路表示进入下一层。'+(dsa?'主 KV 与索引缓存':'短卷积历史与递推矩阵')+'留在 '+L+'。']
+    };
+    edges=[['x','norm'],['norm','q'],['norm','i'],['q','att'],['i','att',dsa?'ids':''],['kv','att','read'],['att','proj'],['proj','sum'],['x','sum','left'],['sum','norm2'],['norm2','ff'],['ff','add2'],['sum','add2','right'],['add2','y']];
+    if(dsa)edges.push(['norm','kv'],['q','i','latent']);
+    else edges.push(['norm','proj','right']);
+    nodes.kv.querySelector('i').className=dsa?'slots':'tiles';
+    nodes.i.className=dsa?'gn index':'gn op';
+    nodes.q.classList.toggle('bank',!dsa);
+    nodes.ff.querySelector('i').hidden=!moe;
+    for(const [id,b] of Object.entries(nodes)){
+      b.querySelector('span').textContent=spec[id][0];b.querySelector('small').textContent=spec[id][1];
+      const near=edges.some(([a,c])=>a===id&&c===view.pick||a===view.pick&&c===id);
+      b.classList.toggle('linked',near);b.classList.toggle('muted',!!view.pick&&!near&&view.pick!==id);
+      b.setAttribute('aria-pressed',view.pick===id);
+    }
+    const detail=spec[view.pick]||spec.kv,ins=$('.gtext');
+    ins.dataset.cad=detail[0].startsWith(L+' ')?detail[0]:L+' / '+detail[0];ins.children[0].textContent=detail[2];
+    ins.children[1].textContent=detail[1];ins.children[2].textContent=detail[3];
+    requestAnimationFrame(drawWires);
+  }
+  const resize=new ResizeObserver(drawWires);resize.observe(graph);Object.values(nodes).forEach(b=>resize.observe(b));
+
   let step=1,beta=0.5;
   function draw(){
     const layer=Number(range.value);
@@ -77,9 +225,9 @@ document.addEventListener('DOMContentLoaded',function(){
     const next=2+beta*(6-2);
     get('[data-state]').textContent=updated?'先衰减 4 × 0.5 = 2。再纠错 2 + '+beta+' × (6 − 2) = '+next+'。用 q 读出 '+next+'。':'旧状态 = 4，等待本层输入。';
     get('.fs-track span').style.width=(updated?next:4)/6*100+'%';
-    get('[data-result]').textContent=updated?'L4 更新卷积历史并写回同形状的状态。切换 β，观察 L3 是否变化。':write?'L3 的主 KV 增加一行。进入 L4，看它如何更新已有状态。':'回看写入前的快照。下方结构图展示完整分组。';
+    get('[data-result]').textContent=updated?'L4 更新卷积历史并写回同形状的状态。切换 β，观察 L3 是否变化。':write?'L3 的主 KV 增加一行。进入 L4，看它如何更新已有状态。':'回看写入前的快照。展开分组实验可查看完整组。';
   }
-  function select(t){
+  function selectStep(t){
     step=t;
     const layer=t===2?4:3;
     at=layer;
@@ -88,16 +236,22 @@ document.addEventListener('DOMContentLoaded',function(){
   }
   panel.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
-    if(b.dataset.beta){beta=Number(b.dataset.beta);select(2);}
-    else select(Number(b.dataset.t));
+    if(b.dataset.beta){beta=Number(b.dataset.beta);selectStep(2);}
+    else selectStep(Number(b.dataset.t));
   });
   let at=3;
   const sync=()=>{
-    const current=Number(range.value);
-    if(current!==at){step=current===4?2:1;at=current;}
+    const target=Number(range.value);
+    if(target!==at){step=target===4?2:1;at=target;}
     draw();
+    if(current!==target)paint(target);
   };
   new MutationObserver(sync).observe(lab.querySelector('strong'),{childList:true,subtree:true,characterData:true});
   sync();
+  window.addEventListener('hashchange',()=>{if(location.hash==='#flash-state'){choose(3);panel.scrollIntoView()}});
+  if(['#flash-detail','#flash-overview','#flash-state'].includes(location.hash)){
+    if(location.hash==='#flash-state')choose(3);
+    requestAnimationFrame(()=>document.querySelector(location.hash)?.scrollIntoView());
+  }
 });
 </script>
