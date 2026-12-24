@@ -356,6 +356,9 @@ def _finalize_site(env, seo_exclude: set[str] | None = None) -> dict:
     except Exception:
         log.exception("[sitegen] 静态资源拷贝失败（已跳过）")
 
+    from .frontier import render as render_frontier
+    (DIST_DIR / 'inference.html').write_text(render_frontier())
+
     # 2) 站内搜索索引：只读连接，绝不写库
     try:
         ro = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)

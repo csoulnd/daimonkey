@@ -46,3 +46,11 @@ description: 本站新闻汇总与周报。适用场景：调整新闻源、分�
 - AI 摘要失败：查 `assistant_runs` 表（status/error）与助手面板错误提示；配额用尽会明确报 429。
 - 方向总结不出现：查 `insights` 的 tags（`direction:<key>`）、`published_at`、`status`；确认 `news_categories` 有当周条目；改完跑 `--build`。
 - 方向周报与全站周报串稿：`published_digest_summary` 已按 direction 隔离；检查 tags 是否混写。
+
+### 推理前沿的独立边界
+
+/inference 的人工核验内容在 collector/frontier.py，随站点静态构建与搜索生成。
+scripts/frontier_refresh.py 只查四个 GitHub 官方 releases（匿名，串行共享 Stars 额度），
+--dry-run 也占用当日检查预算，仅更新本地额度标记。正式执行只原子替换
+dist/inference-feed.json；不要为该动态文件生成静态 gzip。单源失败保留原批次，
+检查时间使用 UTC。未接定时器，勿串入新闻、全量更新或助手。人工验证与发布线索严格分离。

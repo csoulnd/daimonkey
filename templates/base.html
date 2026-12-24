@@ -171,6 +171,7 @@
       {% for d in nav_directions %}
       <a href="{{ d.href }}" data-path="{{ d.href }}"><svg class="ti" aria-hidden="true"><use href="#{{ d.icon }}"/></svg>{{ d.name }}</a>
       {% endfor %}
+      <a href="/inference" data-path="/inference"><svg class="ti" aria-hidden="true"><use href="#i-index"/></svg>推理前沿</a>
       <a href="/learn" data-path="/learn"><svg class="ti" aria-hidden="true"><use href="#i-learn"/></svg>推理基础</a>
       <div class="tree-group auth-only">个人工作台</div>
       <a href="/reports" data-path="/reports" class="auth-only"><svg class="ti" aria-hidden="true"><use href="#i-report"/></svg>报告厅</a>
@@ -200,6 +201,8 @@
           <button id="btn-kb-update" type="button" class="auth-only" title="从 GitHub 同步知识库代码仓（约 10~60 秒），不重采榜单数据"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> 同步知识库</button>
           {% elif learn_page %}
           <span class="asof">{{ learn_meta.count }}/{{ learn_meta.total }} 篇 · 课程更新 {{ learn_meta.updated[:10] if learn_meta.updated else '—' }}</span>
+          {% elif frontier_page %}
+          <span class="asof">精选核验 {{ review }}</span>
           {% elif reports_page %}
           <span class="asof">共 {{ reports_total }} 份报告</span>
           {% elif clipboard_page %}
@@ -227,6 +230,8 @@
         <p class="dim">内容来自 <a href="{{ kb.url }}">csoulnd / InferTechNote</a>，以 GitHub 仓库为准；本站提供只读快照。外部子模块通过原仓库链接访问。</p>
         {% elif learn_page %}
         <p class="dim">学习篇建立理解，专题笔记与实验记录帮助查证和复用。</p>
+        {% elif frontier_page %}
+        <p class="dim">技术精选由本站核对原文。版本线索仅供追踪。</p>
         {% elif reports_page %}
         <p class="dim">报告内容与代码同仓版本化（<code>reports/</code>）；素材来自知识库、站内数据与外部资料。HTML 报告为作者自备内容。</p>
         {% elif clipboard_page %}

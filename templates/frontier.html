@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}推理前沿 · InferTech 观察站{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="/assets/frontier.css?v=">
+<script defer src="/assets/frontier.js?v="></script>
+{% endblock %}
+{% block content %}
+<div class="fr">
+  <header><small>INFERENCE / FIELD NOTES</small>
+    <h1>推理前沿</h1>
+    <p>从算子到集群，追踪推理成本、速度与正确性背后的变化。</p>
+    <nav><a href="#picks">技术精选 ↓</a><a href="#versions">框架版本 ↓</a><a href="#leads">待核验线索 ↓</a><a href="/learn">推理基础 ↗</a></nav>
+  </header>
+  <section id="picks">
+    <h2>技术精选 <small id="fr-count" role="status">{{ cards|length }} 条</small></h2>
+    <p>日期取自原文，本站 {{ review }} 核验。实验数据来自作者报告，未在本站复测。</p>
+    <div class="fr-filters" role="group" aria-label="按主题筛选">
+      <button aria-pressed="true" data-tag="">全部</button>
+      {% for t in topics %}<button data-tag="{{ loop.index0 }}" aria-pressed="false">{{ t }}</button>{% endfor %}
+    </div>
+    {% for i,date,tags,title,lead,note,links in cards %}
+    <article data-tags="{{ tags }}" id="read-{{ i }}">
+      <div class="fr-mark"><time datetime="2026-{{ date }}">2026-{{ date }}</time><b>{{ topics[tags[0]|int] }}</b></div>
+      <div><h3><a href="#read-{{ i }}">{{ title }}</a></h3>
+        <p>{{ lead }}</p>
+        <details{% if loop.first %} open{% endif %}><summary>工程条件与限制</summary><p>{{ note }}</p></details>
+        <nav><a href="{{ urls[i] }}" rel="noreferrer">{{ 'arXiv' if i==4 else 'GitHub Release' if i>=5 else 'vLLM Blog' }} ↗</a>
+        {% for slug,label in links %}<a href="/learn/inference/{{ slug }}">{{ label }}</a>{% endfor %}</nav>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  <section id="versions">
+    <h2>框架版本</h2>
+    <p>{{ review }} 人工核验的代表版本。RC 为候选版，主干提交另行核对。编号相近不保证后端兼容。</p>
+    <div class="fr-versions">{% for name,tag,date,i,status in versions %}
+      <a href="{{ urls[i] }}" rel="noreferrer"><strong>{{ name }}</strong><span>{{ status }} ↗</span><code>{{ tag }}</code><time>2026-{{ date }}</time></a>
+    {% endfor %}</div>
+  </section>
+  <section id="leads">
+    <h2>待核验线索</h2>
+    <p>只列四个官方仓库的近期发布，排除上方已核验版本。每仓库从最近五条中取至多三条，按发布日期排序。手动检查，无自动日更。</p>
+    <p id="fr-status" role="status">尚未读取本地快照。</p>
+    <div id="fr-list"></div>
+    <details><summary>来源检查记录 · UTC</summary><div id="fr-checks"></div></details>
+  </section>
+</div>
+{% endblock %}

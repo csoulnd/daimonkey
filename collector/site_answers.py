@@ -201,7 +201,7 @@ def channel_answer(key, query):
 
 def answer(question, page=""):
     if DENY.search(question) or (page and not re.fullmatch(
-            r"/(?:rankings/harness_(?:core|eco)|learn(?:/inference/[a-z0-9-]+)?|dir/(?:nv|harness|fm)(?:/news|/digest(?:/\d{4}-W\d\d(?:\.html)?)?)?)?/?", page)):
+            r"/(?:inference|rankings/harness_(?:core|eco)|learn(?:/inference/[a-z0-9-]+)?|dir/(?:nv|harness|fm)(?:/news|/digest(?:/\d{4}-W\d\d(?:\.html)?)?)?)?/?", page)):
         return REFUSAL
     if len(question) > 8000:
         return UNKNOWN
@@ -225,6 +225,9 @@ def answer(question, page=""):
         if "dcp" in terms(focus) and re.search("什么|理解|合并|怎么|原理", focus):
             return ("DCP 把历史 KV 分给多个 rank。各卡对同一 Query 计算局部输出和 LSE，再按各段归一化分母的占比合并。"
                     "只有分母相同时才可等权平均。\n/learn/inference/long-context-serving")
+        if (page.rstrip("/") == "/inference" or re.search("推理前沿|推理(领域)?新进展", focus)):
+            from .frontier import lookup
+            return lookup(focus)
         weekly = _weekly_query(question, page)
         if weekly is not None:
             return weekly

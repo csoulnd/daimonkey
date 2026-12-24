@@ -256,7 +256,8 @@ def _news_items(conn, reg: dict, max_news: int) -> list[dict]:
 
 
 def _page_items(reg: dict) -> list[dict]:
-    items = []
+    from .frontier import pages
+    items = pages()
     for title, url, subtitle in STATIC_PAGES:
         items.append({
             "type": "page", "title": title, "url": url,
