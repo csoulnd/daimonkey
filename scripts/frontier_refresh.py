@@ -27,6 +27,8 @@ def get_rows(client, repo, state, now):
             raise ValueError('http')
         if left < 36:
             raise ValueError('quota')
+        if resp.headers.get('content-encoding', 'identity').lower() != 'identity':
+            raise ValueError('encoding')
         buf = bytearray()
         for chunk in resp.iter_bytes(16384):
             if len(buf)+len(chunk)>LIMIT:
@@ -70,7 +72,7 @@ def refresh(client, dest, now, dry, pause=0):
             state['last_ok'] = now
         except (ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError) as exc:
             state['error'] = str(exc) if type(exc) is ValueError and str(exc) in {
-                'http','quota','schema','size','empty'} else type(exc).__name__
+                'http','quota','schema','size','empty','encoding'} else type(exc).__name__
             ok = False
             break
         if repo != REPOS[-1] and pause:
@@ -115,11 +117,16 @@ if __name__ == '__main__':
         now = datetime.now(timezone.utc).isoformat(timespec='seconds')
         lock.seek(0)
         if lock.read().strip() >= now[:10] or (dest.exists() and json.loads(dest.read_text())["checked_at"][:10] >= now[:10]):
-            raise SystemExit("Daily check already attempted")
+            print(json.dumps(dict(status='daily-budget-used', at=now, requests=0)))
+            raise SystemExit(0)
         lock.seek(0)
         lock.truncate()
         lock.write(now[:10])
         lock.flush()
+        os.fsync(lock.fileno())
         data = refresh(client,dest,now,args.dry_run,pause=1)
-        print({k:v for k,v in data.items() if k!='items'})
+        summary = {k:v for k,v in data.items() if k!='items'}
+        summary['attempts'] = sum(s.get('error') != 'skipped' for s in data['sources'].values())
+        summary['dry_run'] = args.dry_run
+        print(json.dumps(summary))
         raise SystemExit(0 if data['ok'] else 1)

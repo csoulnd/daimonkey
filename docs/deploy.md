@@ -109,7 +109,7 @@ deploy/backup.sh --out /var/backups    # 指定目录
 1. 保留原机与最近可信快照。记录当时已验收的完整发布 SHA、仓库、对应文件哈希和任何未归档差异。默认安装树可能仍在 main 并按文件部署。备份脚本的 `manifest.json.git_commit` 只取安装树 HEAD，可能为空，也不包含工作区改动。
 2. 在隔离环境确认归档来源及独立保存的整包校验值。检查路径、归档格式、版本和清单，在安全暂存区核对 `SHA256SUMS` 的覆盖和内容。内置校验仅覆盖打包的 data 文件，不认证 manifest 或代码。缺失校验工具、清单、文件或校验失败时停止。现有 bootstrap 可能仅警告后继续，此处是人工前置条件。
 3. 比对备份记录、部署记录和可信远端发布历史。使用已验证的完整 SHA 检出干净工作树，确认该提交属于对应发布历史，核对部署文件哈希及数据格式。记录不符或无法解释时停止。不可直接启动默认 main、归档中的任意 SHA 或最新分支尖端。
-4. 备份脚本当前未包含 `data/public-news/`，也排除 `dist/`。先核对独立新闻快照及公开产物的保全方案。未确认可恢复前不要切换服务或启用调度。
+4. 备份脚本当前未包含 `data/public-news/`，也排除 `dist/`。另行保全并校验独立新闻快照、dist/inference-feed.json、data/frontier-check.lock 及公开产物。未确认可恢复前不要切换服务或启用调度。
 5. 仅在隔离新机空目录、禁用外部任务的条件下审阅对应版本的 `bootstrap.sh --restore` 流程。避免默认覆盖或使用 `--force`。核验数据迁移、公开页面、只读助手和匿名权限边界后再决定切换。密钥、账号及归档均不进入 Git。
 
 ### 4.3 GitHub SSH key 迁移（知识库同步）
@@ -181,6 +181,7 @@ deploy/smoke.sh --all                     # + 搬迁演练 + systemd 重启演�
 | `deploy/sudoers.d/daimonkey` | 服务用户最小 sudo 授权（仅延时重启 wrapper） |
 | `deploy/ops-rollback.sh` | 历史降权回滚工具，非当前恢复步骤 |
 | `deploy/daimonkey-public-news.timer/.service` | 当前独立公开新闻单元（见 §12） |
+| `deploy/daimonkey-frontier.timer/.service` | 独立推理版本检查（见 §12） |
 | `deploy/daimonkey-news.timer/.service` | 每日新闻采集定时器与单元（历史，当前未启用） |
 | `deploy/daimonkey-update.timer/.service` | 每周全量更新定时器与单元（历史，当前未启用） |
 | `deploy/daimonkey-backup.timer/.service` | 每周备份定时器与单元（历史，当前未启用） |
@@ -196,7 +197,7 @@ deploy/smoke.sh --all                     # + 搬迁演练 + systemd 重启演�
 
 ## 12. 公开新闻定时任务
 
-2026-12-24 核对时唯一启用的站点 timer 是 `daimonkey-public-news.timer`，由同名 service 执行 `python -m scripts.news_refresh daily`。北京时间每日 06:30 起随机延迟最多 10 分钟。Persistent 只补一次触发，不能证明采集成功或历史完整。核对 timer、服务退出结果、检查时间、来源处理结果和发布快照。
+公开新闻与推理版本检查独立运行。新闻单元为 `daimonkey-public-news.timer`，由同名 service 执行 `python -m scripts.news_refresh daily`。北京时间每日 06:30 起随机延迟最多 10 分钟。Persistent 只补一次触发，不能证明采集成功或历史完整。核对 timer、服务退出结果、检查时间、来源处理结果和发布快照。
 
 ```bash
 systemctl list-timers --all 'daimonkey-*'
@@ -204,6 +205,32 @@ systemctl show daimonkey-public-news.service -p ExecMainExitTimestamp -p Result 
 ```
 
 旧 `deploy/install-timers.sh` 会启用旧新闻、每周全量更新及备份三个任务，不用于还原当前配置。恢复前先逐项审查单元、写入范围及调度许可，不自动启用。
+
+### 推理前沿独立版本检查
+
+`daimonkey-frontier.timer` 每天北京时间 15:30 触发，精度一分钟，错过不补。用站点用户和 venv 单次执行，只读取四个 GitHub 官方 releases 列表。每天按 UTC 日期限一次尝试，含试运行。与 Stars 共享匿名限额，响应剩余额度低于 36 即停止。运行中每源至多 1 次 GET、1 MiB 正文、9 秒单项网络超时，服务启动限 60 秒。不使用凭据、不追随重定向、无重试。只原子替换 dist/inference-feed.json（不另生成 gzip）。全批有效才改变条目，失败保留上次条目并记录来源状态。检查不自动改写人工精选、论文或版本表。
+
+在已核验的站点根目录，以 daimonkey 用户操作。先恢复可信快照和日额度标记，首次安装且确认无历史标记时才创建空锁。只安装以下两个单元。已有同名文件时先校验并备份，不覆盖本地改动。
+
+```bash
+test -f data/frontier-check.lock || (umask 077 && touch data/frontier-check.lock)
+units=$(mktemp -d)
+for ext in service timer; do
+  sed "s|__INSTALL_ROOT__|$PWD|g" "deploy/daimonkey-frontier.$ext" > "$units/daimonkey-frontier.$ext"
+done
+systemd-analyze verify "$units/daimonkey-frontier.service" "$units/daimonkey-frontier.timer"
+sudo install -m 0644 "$units"/daimonkey-frontier.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now daimonkey-frontier.timer
+systemctl list-timers --all daimonkey-frontier.timer
+systemctl show daimonkey-frontier.service -p Result -p ExecMainStatus -p ExecMainExitTimestamp
+journalctl -u daimonkey-frontier.service -n 8
+```
+
+只启用 timer，不手工启动 service。日志中 daily-budget-used 代表本日已有尝试，此次请求数为零。另查 ok、added、changed_at 和每源 last_ok，退出成功不能证明新增。超时或进程被终止时看服务日志，公开状态可能仍是上一次。恢复后须先核对当天额度，避免重复检查。
+
+停用用 `sudo systemctl disable --now daimonkey-frontier.timer`。等待该 service 自然退出，恢复此前核验的代码、页面及必要的快照，保留当天额度和可用记录。新装单元可单独移出 /etc/systemd/system 后执行 `sudo systemctl daemon-reload`，不要改动新闻单元或运行旧安装器。
+
 
 ## 13. 站点基址与安全 Cookie（环境变量，2026-10-21）
 

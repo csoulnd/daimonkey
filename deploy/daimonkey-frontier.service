@@ -1,0 +1,27 @@
+[Unit]
+Description=Inference frontier public GitHub release metadata only
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=daimonkey
+Group=daimonkey
+WorkingDirectory=__INSTALL_ROOT__
+ExecStart=__INSTALL_ROOT__/.venv/bin/python -I -B __INSTALL_ROOT__/scripts/frontier_refresh.py
+Restart=no
+TimeoutStartSec=60s
+TimeoutStopSec=5s
+Nice=10
+MemoryMax=128M
+CPUQuota=25%
+TasksMax=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=__INSTALL_ROOT__/.venv __INSTALL_ROOT__/scripts/frontier_refresh.py
+BindPaths=__INSTALL_ROOT__/data/frontier-check.lock __INSTALL_ROOT__/dist
+InaccessiblePaths=-__INSTALL_ROOT__/dist/reports -__INSTALL_ROOT__/dist/notes -__INSTALL_ROOT__/dist/knowledge
+ReadWritePaths=__INSTALL_ROOT__/data/frontier-check.lock __INSTALL_ROOT__/dist
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

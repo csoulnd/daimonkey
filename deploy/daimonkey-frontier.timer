@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily inference release metadata check (Shanghai)
+
+[Timer]
+OnCalendar=*-*-* 15:30:00 Asia/Shanghai
+AccuracySec=1min
+Persistent=false
+Unit=daimonkey-frontier.service
+
+[Install]
+WantedBy=timers.target

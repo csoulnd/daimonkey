@@ -53,4 +53,4 @@ description: 本站新闻汇总与周报。适用场景：调整新闻源、分�
 scripts/frontier_refresh.py 只查四个 GitHub 官方 releases（匿名，串行共享 Stars 额度），
 --dry-run 也占用当日检查预算，仅更新本地额度标记。正式执行只原子替换
 dist/inference-feed.json；不要为该动态文件生成静态 gzip。单源失败保留原批次，
-检查时间使用 UTC。未接定时器，勿串入新闻、全量更新或助手。人工验证与发布线索严格分离。
+检查时间使用 UTC。独立 daimonkey-frontier.timer 每天北京时间 15:30 触发，勿串入新闻、全量更新或助手。人工验证与发布线索严格分离。
