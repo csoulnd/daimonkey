@@ -39,7 +39,7 @@ description: 本站部署交付与可搬迁性专家。适用场景:新服务器
 ### 新机安装
 
 ```bash
-git clone <仓库> <安装目录> && cd <安装目录>
+git clone --branch learn/published-20261223 <仓库> <安装目录> && cd <安装目录>
 sudo bash deploy/bootstrap.sh --host 0.0.0.0 --port 8080
 systemctl status daimonkey
 deploy/smoke.sh
@@ -47,16 +47,7 @@ deploy/smoke.sh
 
 ### 换机恢复
 
-```bash
-# 旧机
-deploy/backup.sh --out /var/backups
-# 新机
-git clone <仓库> <安装目录> && cd <安装目录>
-sudo bash deploy/bootstrap.sh --restore /path/to/daimonkey-backup-*.tar.gz
-sudo deploy/smoke.sh --all
-```
-
-恢复会自动跑 `migrate_relpath.py`（兼容旧备份里的绝对路径）。GitHub SSH key 迁移见 `docs/deploy.md §4.3`。
+按 docs/deploy.md 第 4.2 节核对实际发布 SHA 与归档校验。安装树 HEAD 可能与线上文件不符。单独保全公开新闻快照，不直接启用旧三任务安装器。这里只更新恢复提示，不执行搬迁。
 
 ### 自检
 

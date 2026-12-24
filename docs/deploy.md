@@ -6,7 +6,7 @@ status: active
 
 # 部署与搬迁手册
 
-本项目的交付件就是 **git 仓库本身**：新服务器 `git clone` 后执行 `deploy/bootstrap.sh`，不再另外打包。日常换机收敛为三条命令：**clone → bootstrap（可带备份恢复）→ 安全组放行端口**。
+当前发布分支为 `learn/published-20261223`。下列首次安装命令仅适用于已核对发布版本的全新环境。已有站点换机前先读[恢复核对表](#restore-check)。
 
 ## 1. 前置依赖矩阵
 
@@ -21,7 +21,7 @@ status: active
 | 磁盘 | ≥ 10GB 可用 | raw 归档、知识库快照、备份都在本机 |
 | 内存 | 建议 3.3GB；最低 2GB | 规格 10 并发 / 20 在线，护栏见 `skills/load-optimization` |
 | GitHub SSH key | 可选 | 知识库同步走 `git@github.com:...`；没有 key 时该功能失败但站点不受影响 |
-| AI 密钥 | 可选 | `data/assistant.env` 内的 `DEEPSEEK_API_KEY`；缺失时助手/AI 复评降级 |
+| AI 密钥 | 可选 | `data/assistant.env` 内的 `DEEPSEEK_API_KEY`；网页只读问答无需外部模型，后台工作流另行配置 |
 | systemd | 建议可用 | bootstrap 安装并 `enable --now`；容器内无 systemd 时用 `--no-service` 手动起 |
 
 > 当前对外仅提供 HTTP（8080），未启用 HTTPS。
@@ -29,7 +29,7 @@ status: active
 ## 2. 首次安装（全新服务器）
 
 ```bash
-git clone <仓库地址> <安装目录>
+git clone --branch learn/published-20261223 <仓库地址> <安装目录>
 cd <安装目录>
 sudo bash deploy/bootstrap.sh                      # 默认 0.0.0.0:8080
 # 或指定端口/运行用户：
@@ -103,20 +103,14 @@ deploy/backup.sh --out /var/backups    # 指定目录
 - **排除**：`dist/`（可重建）、`data/cache/`（可再生）、`data/logs/`（诊断信息）
 - 归档权限 600，内含账号哈希与密钥，按敏感文件保管
 
-### 4.2 新机恢复
+<a id="restore-check"></a>
+### 4.2 新机恢复前的人工核对
 
-```bash
-# 1. 新机拉代码
-git clone <仓库地址> <安装目录> && cd <安装目录>
-
-# 2. 恢复 + 安装 + 启动（备份需先 scp 到新机）
-sudo bash deploy/bootstrap.sh --restore /path/to/daimonkey-backup-YYYYmmdd-HHMMSS.tar.gz
-
-# 3. 安全组放行 TCP 8080；4. 验证
-deploy/smoke.sh --all
-```
-
-恢复流程会：校验归档路径安全与 SHA256 → 非空 `data/` 需 `--force`（自动改名保留）→ 复制数据 → 跑相对路径迁移 → 建库 → 重建站点 → 启动服务。**旧备份里的绝对路径会被自动迁移**，无需手工 SQL。
+1. 保留原机与最近可信快照。记录当时已验收的完整发布 SHA、仓库、对应文件哈希和任何未归档差异。默认安装树可能仍在 main 并按文件部署。备份脚本的 `manifest.json.git_commit` 只取安装树 HEAD，可能为空，也不包含工作区改动。
+2. 在隔离环境确认归档来源及独立保存的整包校验值。检查路径、归档格式、版本和清单，在安全暂存区核对 `SHA256SUMS` 的覆盖和内容。内置校验仅覆盖打包的 data 文件，不认证 manifest 或代码。缺失校验工具、清单、文件或校验失败时停止。现有 bootstrap 可能仅警告后继续，此处是人工前置条件。
+3. 比对备份记录、部署记录和可信远端发布历史。使用已验证的完整 SHA 检出干净工作树，确认该提交属于对应发布历史，核对部署文件哈希及数据格式。记录不符或无法解释时停止。不可直接启动默认 main、归档中的任意 SHA 或最新分支尖端。
+4. 备份脚本当前未包含 `data/public-news/`，也排除 `dist/`。先核对独立新闻快照及公开产物的保全方案。未确认可恢复前不要切换服务或启用调度。
+5. 仅在隔离新机空目录、禁用外部任务的条件下审阅对应版本的 `bootstrap.sh --restore` 流程。避免默认覆盖或使用 `--force`。核验数据迁移、公开页面、只读助手和匿名权限边界后再决定切换。密钥、账号及归档均不进入 Git。
 
 ### 4.3 GitHub SSH key 迁移（知识库同步）
 
@@ -133,21 +127,14 @@ ssh -T git@github.com             # 看到 "successfully authenticated" 即可
 
 没有 key 时：知识库同步报错、其他功能（榜单/新闻/账号/溯源）不受影响。HTTPS git 在某些网络被阻断，代码默认走 SSH；如需更换地址，用 `KNOWLEDGE_GIT`/`KNOWLEDGE_URL` 环境变量覆盖（见 `collector/knowledge.py`）。
 
-## 5. 数据更新（保持手动）
+## 5. 数据更新
 
-```bash
-scripts/update.sh                  # 全量：采集→评分→LRU→导出→建站
-.venv/bin/python -m collector --collect-news
-.venv/bin/python scripts/sync_knowledge.py
-```
-
-网页首页右上角「⟳ 全量更新」等价于全量更新（需登录账号）；「⟳ 仅更新新闻」只采集新闻。**默认安装不启用 cron/定时器**，更新仍可手动触发；如需自动调度，用 `deploy/install-timers.sh` 安装分级 systemd timer（见 §12）。LRU 窗口见 `collector/registry.yaml → retention`。
+公开新闻独立采集，见第 12 节。旧全量更新包含其他来源、评分、清理和建站，不能用作新闻补跑或恢复验收。
 
 ## 6. 备份策略
 
 - 手动：`deploy/backup.sh`；建议每次大更新后、换机前各做一次。
-- 自动（可选）：`deploy/install-timers.sh` 会安装 `daimonkey-backup.timer`（每周一 06:00，写 `/var/lib/daimonkey-backups`，systemd 自动创建并归 `daimonkey` 用户）。安装脚本与调度细节见 §12。
-- 恢复包必须与代码版本大致匹配（manifest 记录 git commit）；跨版本恢复后先跑 `deploy/smoke.sh`。
+- 旧备份 timer 不在当前启用清单。计划与实际备份结果需分别核验。版本和校验要求见第 4.2 节。
 
 ## 7. 自检与验收
 
@@ -189,108 +176,34 @@ deploy/smoke.sh --all                     # + 搬迁演练 + systemd 重启演�
 | `deploy/backup.sh` | 热备 + 数据打包（排除 dist/cache） |
 | `deploy/smoke.sh` | 在线检查 + 搬迁/重启演练 |
 | `deploy/daimonkey.service` | systemd 单元模板（bootstrap 渲染） |
-| `deploy/pi-ext/ops-guard.ts` | 运维 agent 的 pi 工具策略扩展（拦截/审批/审计） |
-| `deploy/pi-ext/ops-policy.json` | 路径/命令/审计策略单一事实源 |
+| `deploy/pi-ext/ops-guard.ts` | 已撤运维模式的历史工具策略（拦截/审批/审计） |
+| `deploy/pi-ext/ops-policy.json` | 旧运维模式历史策略 |
 | `deploy/sudoers.d/daimonkey` | 服务用户最小 sudo 授权（仅延时重启 wrapper） |
-| `deploy/ops-rollback.sh` | 降权失败时回滚为 root 服务 |
-| `deploy/daimonkey-news.timer/.service` | 每日新闻采集定时器与单元（可选，见 §12） |
-| `deploy/daimonkey-update.timer/.service` | 每周全量更新定时器与单元（可选，见 §12） |
-| `deploy/daimonkey-backup.timer/.service` | 每周备份定时器与单元（可选，见 §12） |
-| `deploy/install-timers.sh` | 渲染并启用分级定时任务（支持 `--dry-run`） |
+| `deploy/ops-rollback.sh` | 历史降权回滚工具，非当前恢复步骤 |
+| `deploy/daimonkey-public-news.timer/.service` | 当前独立公开新闻单元（见 §12） |
+| `deploy/daimonkey-news.timer/.service` | 每日新闻采集定时器与单元（历史，当前未启用） |
+| `deploy/daimonkey-update.timer/.service` | 每周全量更新定时器与单元（历史，当前未启用） |
+| `deploy/daimonkey-backup.timer/.service` | 每周备份定时器与单元（历史，当前未启用） |
+| `deploy/install-timers.sh` | 旧三任务安装器，不用于当前部署 |
 | `scripts/opsctl.py` | 运维 CLI：status/logs/restart/deploy-check |
 | `scripts/migrate_relpath.py` | body_path 绝对→相对迁移（幂等） |
 | `scripts/check_env.sh` | 环境与依赖自检 |
 | `scripts/verify.py` | 站点验收 + 部署防回归 |
 
-## 11. 服务降权与运维 agent（2026-10-20）
+## 11. 旧运维 Agent 已撤
 
-站内运维 agent（`docs/OPS-AGENT.md`）会让 pi 在本机执行 read/write/edit/bash。
-**在 root 服务上开工具 = 把 root shell 的审批面交给模型**，因此上线顺序固定为：
-先降权，再开 `assistant.ops.enabled`。
+保留非特权服务身份。网页仅提供本地公开检索和本人问答会话管理。历史工具会话只读，不回放。旧 RPC、审批和运维授权步骤只供历史追溯，恢复时不重新开放工具或增设提权规则。
 
-### 11.1 一条命令降权
+## 12. 公开新闻定时任务
 
-```bash
-cd <安装目录>
-sudo bash deploy/bootstrap.sh --run-as daimonkey --create-user
-```
-
-这条命令会：
-
-1. 创建系统用户 `daimonkey`（home=仓库目录，不重建目录）；
-2. `chown -R daimonkey:daimonkey <安装目录>`（含 `.git/.venv/dist/data`）；
-3. 若 `$ROOT/.ssh` 不存在，从 `/root/.ssh` 复制并收紧权限（知识库同步用）；
-4. 安装 `/usr/local/bin/daimonkey-restart`（root:root 0755，只做 `systemd-run` 延时重启）；
-5. 安装 `/etc/sudoers.d/daimonkey`（0440，`visudo -cf` 校验；只授权固定 wrapper）；
-6. 把 `daimonkey` 加入 `systemd-journal` 组（`opsctl logs` 读日志）；
-7. 单元模板渲染 `User=daimonkey` / `Group=daimonkey`，`daemon-reload` 后重启。
-
-### 11.2 验收
+2026-12-24 核对时唯一启用的站点 timer 是 `daimonkey-public-news.timer`，由同名 service 执行 `python -m scripts.news_refresh daily`。北京时间每日 06:30 起随机延迟最多 10 分钟。Persistent 只补一次触发，不能证明采集成功或历史完整。核对 timer、服务退出结果、检查时间、来源处理结果和发布快照。
 
 ```bash
-sudo -u daimonkey .venv/bin/python scripts/opsctl.py deploy-check   # 服务用户/属主/wrapper/sudoers
-systemctl show daimonkey -p User -p Group --value
-sudo -u daimonkey .venv/bin/python scripts/opsctl.py status
-sudo -u daimonkey .venv/bin/python scripts/opsctl.py logs -n 50
-```
-
-全部通过后，再把 `collector/registry.yaml → assistant.ops.enabled` 改为 `true`，
-`sudo systemctl restart daimonkey` 使配置生效（服务启动时加载 registry）。
-前端只有 `role=admin` 且 `ops_enabled=true` 才会出现「⚙ 运维」模式开关。
-
-### 11.3 回滚
-
-```bash
-sudo bash deploy/ops-rollback.sh          # User 改回 root 并重启
-# 同时把 assistant.ops.enabled 改回 false 并重启，避免 root 下暴露工具
-```
-
-数据/仓库属主保持 `daimonkey` 不影响 root 服务；如需完全还原再 `chown -R root:root`。
-
-### 11.4 边界与注意
-
-- 审批/路径黑名单/命令分级/审计是**护栏，不是沙箱**；残余风险见 `docs/OPS-AGENT.md §7`。
-- 运维会话仍受 `assistant.ops.daily_limit / daily_tokens` 配额与全局并发 1 限制。
-- `userctl` 以 root 运行会写 SQLite（可能新建 root 属主的 `-wal/-shm`）；降权后请用
-  `sudo -u daimonkey userctl ...`，或事后 `chown daimonkey:daimonkey data/heat_index.sqlite*`。
-- 运维 agent 只能通过 `daimonkey-restart` 延时重启；直接 `systemctl restart` 会中断当前轮。
-
-
-## 12. 定时任务（systemd timer，2026-10-21）
-
-> 2026-09-23 的「无自动调度」是当时的默认；需求方 2026-10-21 明确要求分级定时更新后，仓库提供**可选**的 systemd timer 交付件。`bootstrap.sh` 不做任何改动，是否启用由运维单独执行安装脚本决定。
-
-### 12.1 单元清单
-
-| 单元 | 频率（本地时区） | 命令 | 说明 |
-|---|---|---|---|
-| `daimonkey-news.timer/.service` | 每日 06:30 | `.venv/bin/python -m collector --collect-news` | 轻量新闻采集，不重建全站 |
-| `daimonkey-update.timer/.service` | 每周一 07:30 | `.venv/bin/python -m collector --update` | 全量：采集 → 评分 → LRU → 导出 → 建站 |
-| `daimonkey-backup.timer/.service` | 每周一 06:00 | `deploy/backup.sh --out /var/lib/daimonkey-backups` | SQLite 热备 + `data/` 关键内容 |
-
-- 三份 service 全部 `User=daimonkey` / `Group=daimonkey`，`WorkingDirectory=__INSTALL_ROOT__`；
-- 模板里的 `__INSTALL_ROOT__` 由安装脚本渲染为当前仓库绝对路径（与 `daimonkey.service` 同一约定），换机/改目录后重跑安装脚本即可；
-- service 均为 `Type=oneshot` + `Restart=no`：失败只记一次失败，等下一个 timer 周期，不会重启风暴；
-- timer 均 `Persistent=true`：关机错过的周期在下次启动后补跑一次（仅补最近一次）。
-
-### 12.2 安装 / 停用
-
-```bash
-sudo deploy/install-timers.sh --dry-run   # 只渲染并打印命令，不写 /etc、不碰 systemd
-sudo deploy/install-timers.sh             # 安装 + daemon-reload + enable --now 三个 timer
 systemctl list-timers --all 'daimonkey-*'
-journalctl -u daimonkey-news -u daimonkey-update -u daimonkey-backup
-sudo systemctl disable --now daimonkey-news.timer daimonkey-update.timer daimonkey-backup.timer
+systemctl show daimonkey-public-news.service -p ExecMainExitTimestamp -p Result -p ExecMainStatus
 ```
 
-前置条件：已跑过 `bootstrap.sh`（存在 `daimonkey` 用户、`.venv/` 与 `data/heat_index.sqlite`）。安装脚本会在缺失时给出 WARN，但不会替你建库。
-
-### 12.3 注意
-
-- 定时任务与网页「⟳ 更新」共用同一把更新锁：任一进行中，另一个触发返回 409/等待，不会并发写库。
-- 备份目录由 systemd `StateDirectory=daimonkey-backups` 管理（`/var/lib/daimonkey-backups`，0700，属主 `daimonkey`）；恢复仍走 `bootstrap.sh --restore`。
-- 不要手改 `/etc/systemd/system/` 下的单元副本：改仓库模板后重跑 `install-timers.sh`。
-- `deploy/smoke.sh` 不检查 timer（自动调度属可选运维项）；验收用 `systemctl list-timers` 与 journal。
+旧 `deploy/install-timers.sh` 会启用旧新闻、每周全量更新及备份三个任务，不用于还原当前配置。恢复前先逐项审查单元、写入范围及调度许可，不自动启用。
 
 ## 13. 站点基址与安全 Cookie（环境变量，2026-10-21）
 

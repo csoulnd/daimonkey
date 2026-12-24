@@ -17,16 +17,16 @@
 
 ## 快速开始
 
-### 生产部署（推荐）
+### 全新安装（先核验已发布提交，不用于恢复）
 
 ```bash
-git clone <仓库地址> <安装目录>
+git clone --branch learn/published-20261223 <仓库地址> <安装目录>
 cd <安装目录>
 sudo bash deploy/bootstrap.sh          # 装依赖/pi/venv/systemd,建库建站并启动
 userctl add <用户名>                    # 建登录账号
 ```
 
-换服务器：旧机 `deploy/backup.sh` → 新机 `git clone` → `sudo bash deploy/bootstrap.sh --restore <备份包>`。完整依赖矩阵、备份恢复与排障见 **[docs/deploy.md](docs/deploy.md)**。
+换机前先按 [恢复核对表](docs/deploy.md#restore-check) 验证可信归档、发布提交及文件校验。当前发布分支为 `learn/published-20261223`。禁止直接以默认 main、未知版本或最近分支尖端恢复启动。
 
 ### 本地开发
 
@@ -71,7 +71,7 @@ journalctl -u daimonkey -f                     # 服务日志
 ## 目录结构
 
 ```
-collector/    核心 Python 包(采集/评分/建站/PIAgent 助手/账号)
+collector/    核心 Python 包(采集/评分/建站/站内只读问答/账号)
 scripts/      serve.py(服务+防护)/ userctl.py / fetch_superclue.py / sync_knowledge.py / migrate_relpath.py
 deploy/       bootstrap.sh 安装 / backup.sh 备份 / smoke.sh 演练 / daimonkey.service
 templates/    页面模板   static/assets/  样式与前端 JS
@@ -88,9 +88,8 @@ data/         SQLite/密钥/快照(不入库)   dist/  构建产物(不手改)
 - **当前迭代计划**:[PLAN.md](PLAN.md)
 - **学习内容设计**:[docs/DESIGN-learn.md](docs/DESIGN-learn.md)——内容模型、`/learn` 渲染、登录编辑、知识库归档与图表规划
 - **评分口径**:站内各榜页面「评分说明」折叠块;AI 参与的环节在页面均有标注
-- **助手运行时**:PIAgent 一次性进程(pi.dev),无常驻内存;配额与护栏见 `registry.yaml → assistant`
-- **站内运维 agent(管理员)**:对话/运维双模式,pi RPC + 工具白名单 + 前端审批 + 工具级审计;必须先降权再开启,见 [docs/OPS-AGENT.md](docs/OPS-AGENT.md) 与 [docs/deploy.md §11](docs/deploy.md)
-- **数据保留**:原始响应/时序/快照按 LRU 窗口滚动(`registry.yaml → retention`),溯源链永久不断
+- **站内助手**只从本站公开内容提取答案。本人会话管理保留，旧运维模式、工具审批和指令执行入口已撤。后台工作流与网页问答独立。
+- **当前调度**仅启用 `daimonkey-public-news.timer`。旧批量安装器会额外启用其他任务，换机时不要直接运行。见 [部署手册](docs/deploy.md)。
 
 ## 安全要点
 

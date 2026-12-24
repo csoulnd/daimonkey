@@ -125,8 +125,8 @@ say "3/3 完成"
 SIZE="$(du -h "$OUT" | awk '{print $1}')"
 ok "备份文件: $OUT（$SIZE）"
 echo
-echo "恢复到新机:"
-echo "  git clone <仓库地址> daimonkey && cd daimonkey"
-echo "  sudo bash deploy/bootstrap.sh --restore $OUT --force"
-echo
+echo "恢复前先按 docs/deploy.md 第 4.2 节核验来源、整包与 SHA256SUMS。"
+echo "manifest.git_commit 只记录安装树 HEAD。核对实际发布 SHA、learn/published-20261223 历史及文件哈希。"
+echo "另核对独立新闻快照。版本不明或校验不全时停止，勿直接启动 main、覆盖数据或安装旧定时器。"
+
 warn "备份含账号哈希与密钥，请按敏感文件保管（权限 600，勿入 git/公开目录）"
