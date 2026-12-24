@@ -669,6 +669,15 @@ class Handler(BaseHTTPRequestHandler):
             if not self._admit():
                 return
             path = urlparse(self.path).path
+            if path == "/api/v1/home-summary.json":
+                from collector.home_snapshot import snapshot
+                try:
+                    result = snapshot(DIST)
+                except (OSError, ValueError, TypeError, KeyError):
+                    self._json({"error": "公开摘要暂不可用"}, 503)
+                else:
+                    self._json(result)
+                return
             if path == "/healthz":
                 # 健康检查:免登录,但和普通静态请求一样先走限流(_admit 已执行)
                 self._health()

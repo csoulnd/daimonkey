@@ -9,11 +9,11 @@
   const read = async url => new DOMParser().parseFromString(await (await get(url)).text(),"text/html");
   const text = (s,root) => $(s,root)?.textContent.trim() || "";
   const check = $("[data-check]");
-  if(check) read("/dir/news-status.html").then(doc=>{
+  const home = $("#observatory");
+  if(check && !home) read("/dir/news-status.html").then(doc=>{
     const when = text("main p",doc).match(/\d{4}-\d\d-\d\dT\d\d:\d\d/);
     if(when) check.textContent = "新闻检查 " + when[0].replace("T"," ") + " UTC · " + text("main strong",doc) + " ↗";
   }).catch(()=>{check.textContent="未取得检查状态 · 查看记录 ↗"});
-  const home = $("#observatory");
   if(!home)return;
   const ask = $("#portal-assistant");
   ask.addEventListener("click", e=>{
@@ -22,32 +22,22 @@
     if(panel.hidden) pet.click();
     if(!panel.hidden){e.preventDefault();$("#asst-input")?.focus()}
   });
-  for(const card of home.querySelectorAll("[data-channel]")){
-    const key=card.dataset.channel;
-    if(!["harness","fm","nv"].includes(key))continue;
-    read("/dir/"+key+"/news").then(doc=>{
-      const day=text(".news-meta span",doc);
-      let headline=text(".news-title",doc);
-      if(key==="harness") {
-        const match=Array.from(doc.querySelectorAll(".news-item")).find(row=>
-          text(".news-meta span",row)===day &&
-          /智能体|\b(?:agents?|agentic|mcp|openclaw|claude code|codex)\b/i.test(text(".news-title",row)));
-        if(match) headline=text(".news-title",match);
-      }
-      if(!headline||!day)throw new Error("empty");
-      $("time",card).textContent=day;
-      $(".pv-news strong",card).textContent=headline;
-    }).catch(()=>{$("time",card).textContent+=" · 构建时保存"});
-    read("/dir/"+key+"/digest").then(doc=>{
-      const week=text(".ai-summary-foot",doc).match(/\d{4}-W\d\d/);
-      const phase=text(".ai-summary-body",doc).match(/^(进行中|已结束)/);
-      if(week)$(".pv-week span",card).textContent=week[0]+(phase?" · "+phase[0]:"");
-    }).catch(()=>{$(".pv-week span",card).textContent+=" · 存档"});
+  const cards = home.querySelectorAll("[data-channel]");
+  function applySummary(data) {
+    if(check) check.textContent = data?.checked && data.state
+      ? "新闻检查 " + data.checked.replace("T"," ") + " UTC · " + data.state + " ↗"
+      : "未取得检查状态 · 查看记录 ↗";
+    for(const card of cards) {
+      const item = data?.cards?.[card.dataset.channel];
+      const time = $("time",card), week = $(".pv-week span",card);
+      if(item?.title && item.date) {
+        time.textContent = item.date;
+        $(".pv-news strong",card).textContent = item.title;
+      } else time.textContent += " · 构建时保存";
+      if(item?.week) week.textContent = item.week + (item.phase ? " · " + item.phase : "");
+      else week.textContent += " · 存档";
+    }
+    if(data?.day) $("#pv-count").textContent="新闻索引共 "+data.count+" 条，其中最新日期 "+data.day+" 有 "+data.on_day+" 条。按原文日期统计，缺日期时采用收录日。索引最多保留 450 条。";
   }
-  get("/assets/search-index.json").then(r=>r.json()).then(data=>{
-    const news=data.items.filter(i=>i.type==="news");
-    const dates=news.map(i=>i.date).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d)).sort();
-    const last=dates.at(-1);
-    if(last)$("#pv-count").textContent="新闻索引共 "+news.length+" 条，其中最新日期 "+last+" 有 "+dates.filter(d=>d===last).length+" 条。按原文日期统计，缺日期时采用收录日。索引最多保留 450 条。";
-  }).catch(()=>{});
+  get("/api/v1/home-summary.json").then(r=>r.json()).then(applySummary).catch(()=>applySummary(null));
 })();

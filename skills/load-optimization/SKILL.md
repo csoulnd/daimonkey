@@ -85,3 +85,7 @@ ps -eo pid,ppid,rss,args --sort=-rss | grep -vE "grep|zcode|sshd|journald" | hea
 
 - 2026-10-21(HTTP/1.1 与探活)：serve.py 改 HTTP/1.1 keep-alive，省掉每请求重建 TCP；代价是响应必须自证帧边界——304 补 `Content-Length`、请求体未读完（413/429/503 提前返回等）补 `Connection: close` 防协议错位，空闲超时从 30s 收紧到 10s 以限制慢连接线程占用。另加 `/healthz`（只读短查询 + `dist/index.html` 探活，异常 503）和统一安全头（nosniff / frame / CSP），在 10 并发规格内不增加常驻内存。
 - 2026-10-22(内联 sprite 体积治理)：删 16 个孤儿 symbol 后 sprite raw 28,855→14,966 B；**gzip 实测收益有限**（symbol 间重复度高，压缩后差距远小于 raw），收益实际在语义正确与 16px 可辨识，因此不为此做图标拆分或外链雪碧图。HTTP/1.1 keep-alive 下静态资源仍走 gzip，两者不冲突。
+
+## 2026-12-24 公开首页与站内检索
+
+首页只请求 /api/v1/home-summary.json 获取三个频道摘要、来源检查时间与新闻索引计数。输入固定为 8 份公开文件，按文件身份、大小、mtime 与 ctime 失效，只缓存最近一份投影。不得加入 Cookie、会话、用户问题或私人资料。保持站内检索只复用公开课程标题及简介分词，不缓存回答。上线时同步 public-view.js 的 SHA-256 前 12 位引用与 gzip，检查新闻快照哈希未变。用 tests.test_performance、tests.test_local_answers 和临时账号权限测试验收。首次打开与同浏览器复访分别统计，比较同一批次的数据、请求数与传输体积。

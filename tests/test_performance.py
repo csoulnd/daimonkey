@@ -102,6 +102,47 @@ class HttpPerformanceTests(unittest.TestCase):
         self.assertEqual(body, b"new page")
         self.assertEqual(self.request("/%2e%2e/private")[0], 403)
 
+    def test_home_public_projection(self):
+        from collector import home_snapshot as home
+        url = "/api/v1/home-summary.json"
+        self.assertEqual(self.request(url)[0],503)
+        for key in home.CHANNELS:
+            folder = self.dist/"dir"/key
+            folder.mkdir(parents=True)
+            row = ('<article class="news-item"><a class="news-title">{}</a>'
+                   '<div class="news-meta dim"><span>2026-12-23</span></div></article>')
+            (folder/"news.html").write_text(row.format("General") + row.format("Agents &amp; MCP"))
+            (folder/"digest.html").write_text('<div class="ai-summary-foot dim">2026-W52</div>'
+                                               '<p class="ai-summary-body">进行中</p>')
+        (self.dist/"dir/news-status.html").write_text(
+            "<strong>检查失败，保留上次发布</strong>最近检查 2026-12-23T22:38:57Z")
+        index = self.dist/"assets/search-index.json"
+        index.write_text(json.dumps({"items":[{"type":"news","date":"2026-12-23"},
+                                               {"type":"learn","title":"unrelated"}]}))
+        status, headers, body = self.request(url+"?path=reports",headers={"Cookie":"dummy=test"})
+        self.assertEqual((status,headers["Cache-Control"]),(200,"no-store"))
+        self.assertNotIn(b"unrelated",body)
+        info = json.loads(body)
+        self.assertEqual(info["cards"]["harness"]["title"],"Agents & MCP")
+        self.assertEqual(info["cards"]["nv"]["title"],"General")
+        self.assertEqual(info["cards"]["fm"]["phase"],"进行中")
+        self.assertEqual(info["checked"],"2026-12-23T22:38")
+        self.assertEqual(info["on_day"],1)
+        with patch.object(Path, "read_text", side_effect=AssertionError("reread")):
+            self.assertEqual(self.request(url)[2],body)
+        self.assertEqual(self.request(url,method="HEAD")[2],b"")
+        old = index.stat()
+        tmp = index.with_suffix(".tmp")
+        tmp.write_text(index.read_text().replace("12-23","12-24"))
+        os.utime(tmp,ns=(old.st_atime_ns,old.st_mtime_ns))
+        tmp.replace(index)
+        self.assertEqual(json.loads(self.request(url)[2])["day"],"2026-12-24")
+        (folder/"digest.html").write_text('<div class="ai-summary-foot dim">2027-W01</div>')
+        self.assertEqual(json.loads(self.request(url)[2])["cards"]["nv"]["week"],"2027-W01")
+        index.unlink()
+        index.symlink_to(folder/"news.html")
+        self.assertEqual(self.request(url)[0],503)
+
     def test_search_route_and_bad_pagination(self):
         # 知识库内容登录后可见:匿名 401,合法账号 Cookie 放行
         self.assertEqual(self.request("/api/v1/knowledge/search?q=KV")[0], 401)

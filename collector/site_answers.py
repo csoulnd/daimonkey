@@ -31,7 +31,7 @@ def terms(text):
     return result
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=1)
 def lessons(index, version):
     result = []
     for item in json.loads(index.read_text())["items"]:
@@ -41,7 +41,8 @@ def lessons(index, version):
         # Only public, published slugs from the generated index. No caller-provided paths.
         file = index.parents[1] / (path[1:] + ".html")
         if file.is_file() and not file.is_symlink():
-            result.append((item["title"], item.get("subtitle", ""), path, file))
+            title, intro = item["title"], item.get("subtitle", "")
+            result.append((title, intro, path, file, terms(title), terms(intro)))
     return result
 
 
@@ -246,27 +247,33 @@ def answer(question, page=""):
                     return channel_answer(key, question)
             return "请选择要查看的频道，或直接问「模型榜单」「智能体周报」「硬件新闻」。\n/dir/harness\n/dir/fm\n/dir/nv"
         index = PUBLIC / "assets/search-index.json"
-        docs = lessons(index, index.stat().st_mtime_ns)
+        stamp = index.stat()
+        docs = lessons(index, (stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns))
         tokens = terms(question)
+        # Only public title/intro terms persist. Never cache questions or replies.
+        ascii_terms = tuple(t for t in tokens if t.isascii())
         def rank(row):
-            title, intro, url, _ = row
-            score = sum((7 if t.isascii() else 3) for t in tokens & terms(title))
-            score += len(tokens & terms(intro))
+            title, _, url, _, title_terms, intro_terms = row
+            score = sum((7 if t.isascii() else 3) for t in tokens & title_terms)
+            score += len(tokens & intro_terms)
             if url == page and re.search("本页|本文|这篇|当前页|本章", question):
                 score += 100
-            if title.lower().startswith(tuple(t for t in tokens if t.isascii())):
+            if title.lower().startswith(ascii_terms):
                 score += 5
             return score
         best = max(docs, key=rank, default=None)
         if not best or rank(best) < 3:
             return UNKNOWN
-        title, intro, url, file = best
+        title, intro, url, file = best[:4]
         article = file.read_text().partition('<article class="markdown-body">')[2].partition("</article>")[0]
         paragraphs = [clean(p) for p in re.findall(r'<p>(.*?)</p>', article, re.S)]
         paragraphs = [p for p in paragraphs if 26 <= len(p) <= 360 and "http" not in p and not p.startswith("参考")]
-        hits = sorted(paragraphs, key=lambda s: len(terms(s) & tokens), reverse=True)
-        chosen = [p for p in hits if terms(p) & tokens][:2]
-        if not chosen or re.search("是什么|什么是|概括|总结", question):
+        chosen = []
+        if not re.search("是什么|什么是|概括|总结", question):
+            scores = [(len(terms(p) & tokens), p) for p in paragraphs]
+            scores.sort(key=lambda pair: pair[0], reverse=True)
+            chosen = [p for score, p in scores if score][:2]
+        if not chosen:
             chosen = [clean(intro)] + paragraphs[:1]
         return "站内摘录 · " + clean(title) + "\n" + "\n\n".join(chosen) + "\n" + url
     except (OSError, ValueError, KeyError, TypeError):

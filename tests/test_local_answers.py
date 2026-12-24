@@ -140,3 +140,20 @@ class Answers(unittest.TestCase):
             self.assertIn("2027-01-04",qa.answer("硬件 2027-w01 周报"))
         next_file.write_text(next_file.read_text().replace("2027-01-04","2027-01-03"))
         self.assertIn("无法核实",qa.answer("硬件 2027-W01 周报"))
+
+    def test_public_tokens_expire_even_with_same_timestamp(self):
+        import os
+        index = qa.PUBLIC / 'assets/search-index.json'
+        index.parent.mkdir()
+        lesson = qa.PUBLIC/'learn/inference/demo.html'
+        lesson.parent.mkdir(parents=True)
+        lesson.write_text('<article class="markdown-body"></article>')
+        for word in ('Alpha', 'Delta'):
+            fresh = index.with_suffix('.tmp')
+            fresh.write_text(json.dumps({'items':[dict(type='learn', title=word,
+                subtitle='demo',url='/learn/inference/demo')]}))
+            os.utime(fresh, (100,100))
+            fresh.replace(index)
+            self.assertIn(word, qa.answer(word))
+        self.assertEqual(qa.answer('Alpha'),qa.UNKNOWN)
+        self.assertEqual(qa.lessons.cache_info().currsize,1)
