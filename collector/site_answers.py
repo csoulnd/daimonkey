@@ -1,4 +1,5 @@
 """Extractive answers. Inputs select records, never filenames, network calls or tools."""
+from datetime import date, datetime, timedelta, timezone
 import html
 import json
 import re
@@ -109,18 +110,77 @@ def _harness_answer(query):
     return "\n\n".join(_harness_metric(g, k) for g in groups for k in (kinds or ["stars"]))
 
 
-def channel_answer(key, query):
-    label, board, metric = CHANNELS[key]
-    if re.search("周报|每周", query):
-        src = (PUBLIC / "dir" / key / "digest.html").read_text()
-        stamp = re.search(r'class="ai-summary-foot dim">\s*(\d{4}-W\d\d)（(\d\d-\d\d~\d\d-\d\d)）', src)
+def _week_answer(key, requested):
+    label = CHANNELS[key][0] + "周报"
+    base = PUBLIC / "dir" / key
+    directory = f"/dir/{key}/digest"
+    listing = base / "digest.html"
+    fallback = ("\n" + directory) if listing.is_file() else ""
+    phase = None
+    stamp = None
+    if not requested:
+        src = listing.read_text() if fallback else ""
+        stamp = re.search(r'class="ai-summary-foot dim">\s*([0-9]{4}-W[0-9]{2})（([0-9-]{5}~[0-9-]{5})）', src)
         phase = re.search(r'class="ai-summary-body">\s*(进行中|已结束)', src)
         if not (stamp and phase):
-            return f"{label}周报 · 暂无可核对的最新状态\n/dir/{key}/digest"
-        week, span = stamp.groups()
-        completeness = "本周尚未结束" if phase[1] == "进行中" else "周期已结束，不保证收录齐全"
-        return (f"{label}周报 · {week} · {span}（北京时间）· {phase[1]}，{completeness}，仅覆盖已收录事件"
-                f"\n/dir/{key}/digest/{week}.html")
+            return f"{label} · 暂无可核对的最新状态" + fallback
+        requested = stamp[1]
+    try:
+        start = date.fromisocalendar(int(requested[:4]), int(requested[6:]), 1)
+        end = start + timedelta(days=6)
+    except (ValueError, OverflowError):
+        return f"{label} · {requested} 不是有效 ISO 周" + fallback
+    week = start.strftime("%G-W%V")
+    span = f"{start} ~ {end}"
+    if stamp and stamp[2] != f"{start:%m-%d}~{end:%m-%d}":
+        return f"{label} · 最新期号与日期不一致" + fallback
+    # Only a validated calendar key may select a published file.
+    archive = base / "digest" / (week + ".html")
+    link = fallback
+    if archive.is_file() and archive.resolve() == archive.absolute():
+        src = archive.read_text()
+        heading = re.search(r'<h1>([0-9]{4}-W[0-9]{2}) 周报 <span class="pill">([^<]+)</span></h1>\s*'
+                            r'<p class="dim">([0-9-]+ ~ [0-9-]+) ·', src)
+        if heading and heading.groups() == (week, CHANNELS[key][0]+"方向", span):
+            link = f"\n{directory}/{week}.html"
+            if not stamp:
+                phase = re.search(r'id="weekly-sources" class="dim">\s*(进行中|已结束)', src)
+        elif not stamp:
+            return f"{label} · 无法核实 {week} 的频道或日期" + fallback
+    elif not stamp:
+        return f"{label} · 未找到 {week} 的公开归档" + fallback
+    today = datetime.now(timezone(timedelta(hours=8))).date()
+    if phase and phase[1] == "进行中":
+        state = "进行中，本周尚未结束" if start <= today <= end else "发布时进行中，未确认整周覆盖"
+    elif phase:
+        state = "已结束，不保证收录齐全"
+    else:
+        state = "周期已结束，不保证收录齐全" if end < today else "归档未标注完整性"
+    return f"{label} · {week} · {span}（北京时间）· {state}，仅覆盖已收录事件" + link
+
+
+def _weekly_query(question, page):
+    context = re.fullmatch(r"/dir/(nv|fm|harness)/digest(?:/([0-9]{4}-W[0-9]{2})(?:\.html)?)?/?", page)
+    weeks = set(re.findall(r"(?<![0-9])([0-9]{4})-?W([0-9]{1,2})(?![0-9])", question.upper()))
+    if not (weeks or re.search("周报|每周", question) or
+            (context and re.search("哪一?周|哪一期|这期|最新一期|完整周|日期范围", question))):
+        return None
+    if len(weeks) > 1 or (not weeks and re.search(r"(?i)W[0-9]|[0-9]{4}-W", question)):
+        return "请指定一个 ISO 年周，例如 2026-W47。"
+    requested = None
+    if weeks:
+        year, number = weeks.pop()
+        requested = f"{year}-W{int(number):02d}"
+    elif context and "最新" not in question:
+        requested = context[2]
+    keys = [key for key, (name, _, _) in CHANNELS.items() if name in question]
+    if not keys and not re.search("所有频道|各频道|全部频道|三个频道", question):
+        keys = [key for key in CHANNELS if page.startswith("/dir/"+key)]
+    return "\n\n".join(_week_answer(key, requested) for key in (keys or CHANNELS))
+
+
+def channel_answer(key, query):
+    label, board, metric = CHANNELS[key]
     if re.search("新闻|资讯|动态|消息", query):
         src = (PUBLIC / "dir" / key / "news.html").read_text()
         items = []
@@ -164,9 +224,12 @@ def answer(question, page=""):
         if "dcp" in terms(focus) and re.search("什么|理解|合并|怎么|原理", focus):
             return ("DCP 把历史 KV 分给多个 rank。各卡对同一 Query 计算局部输出和 LSE，再按各段归一化分母的占比合并。"
                     "只有分母相同时才可等权平均。\n/learn/inference/long-context-serving")
+        weekly = _weekly_query(question, page)
+        if weekly is not None:
+            return weekly
         # Prefer explicit metrics and group names, then the current public board.
         metric = _STAR.search(question) or _SCORE.search(question)
-        if not re.search("新闻|资讯|周报|每周|动态|消息|硬件|模型", question):
+        if not re.search("新闻|资讯|动态|消息|硬件|模型", question):
             if page.startswith("/rankings/harness_") and (metric or re.search("榜|排名|排行|第一", question)):
                 if "核心" not in question and "生态" not in question and page.rstrip("/").endswith("_eco"):
                     return _harness_answer("生态" + question)
@@ -176,13 +239,11 @@ def answer(question, page=""):
                 return _harness_answer(question)
             if focus in ("排行", "排行榜", "谁第一", "榜首", "排名") and not page.startswith("/dir/"):
                 return _harness_answer(question)
-        if re.search("新闻|资讯|周报|每周|动态|消息|榜单|排行|排名|榜首|天梯|谁第一", question):
+        if re.search("新闻|资讯|动态|消息|榜单|排行|排名|榜首|天梯|谁第一", question):
             for key, (label, _, _) in CHANNELS.items():
                 if label in question or page.startswith("/dir/" + key) and not any(
                         c[0] in question for c in CHANNELS.values()):
                     return channel_answer(key, question)
-            if re.search("周报|每周",question):
-                return "\n\n".join(channel_answer(k,question) for k in CHANNELS)
             return "请选择要查看的频道，或直接问「模型榜单」「智能体周报」「硬件新闻」。\n/dir/harness\n/dir/fm\n/dir/nv"
         index = PUBLIC / "assets/search-index.json"
         docs = lessons(index, index.stat().st_mtime_ns)

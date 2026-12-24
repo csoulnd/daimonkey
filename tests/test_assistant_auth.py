@@ -195,6 +195,16 @@ class AssistantAuthTests(unittest.TestCase):
                 self.assertIn(wanted, assistant.session_messages(sid,ALICE)[-1]["content"])
             self.assertEqual(send("chat",session_id=sid,message="本页",page="/reports")[0],200)
             self.assertIn("不能执行",assistant.session_messages(sid,ALICE)[-1]["content"])
+            from collector import site_answers
+            public = Path(self._tmp.name)/"public"
+            archive = public/"dir/fm/digest/2026-W47.html"
+            archive.parent.mkdir(parents=True)
+            archive.write_text('<h1>2026-W47 周报 <span class="pill">模型方向</span></h1>'
+                               '<p class="dim">2026-11-16 ~ 2026-11-22 · 共 2 条</p>')
+            with patch.object(site_answers, "PUBLIC", public):
+                page = "/dir/fm/digest/2026-W47.html"
+                self.assertEqual(send("chat",session_id=sid,message="这篇周报是哪一周",page=page)[0],200)
+                self.assertIn(page, assistant.session_messages(sid,ALICE)[-1]["content"])
             with db.conn() as c:
                 c.execute("UPDATE assistant_sessions SET mode='ops' WHERE id=?", (sid,))
                 assistant._append_message(c,sid,"assistant","legacy tool output","ops")
