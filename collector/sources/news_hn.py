@@ -31,16 +31,26 @@ class NewsHnSource(BaseSource):
             url = (f"{API}?query={quote_plus(q['q'])}&tags=story"
                    f"&numericFilters=points%3E{int(hn.get('points_min', 3))}"
                    f"&hitsPerPage={int(hn.get('hits_per_query', 30))}")
+            # Optional public-edition diagnostics. No URL, query or exception text.
+            trace = dict(source=self.key, stage="transport")
+            if "news_diagnostics" in ctx.shared:
+                ctx.shared["news_diagnostics"].append(trace)
             try:
                 r = ctx.http.fetch(url)
+                trace.update(stage="http", status=r.status_code)
                 if r.status_code != 200:
                     notes.append(f"HN[{q['q']}] HTTP {r.status_code}，跳过")
                     continue
-                hits = r.json().get("hits", [])
+                trace.update(stage="parse")
+                hits = r.json().get("hits", None if "news_diagnostics" in ctx.shared else [])
+                if "news_diagnostics" in ctx.shared and (not isinstance(hits, list) or not all(isinstance(hit, dict) for hit in hits)):
+                    raise ValueError("invalid hits")
+                trace.update(stage="archive", parsed=len(hits))
                 raw_ids[q["q"]] = db.save_raw(
                     ctx.conn, sid, self.key, None, url, r.status_code,
                     r.content, r.headers.get("content-type", ""), True, None,
                     self.parser_version)
+                trace.update(stage="normalize")
                 for hit in hits:
                     oid = str(hit.get("objectID") or "")
                     if not oid or oid in merged:
@@ -57,7 +67,9 @@ class NewsHnSource(BaseSource):
                         "region": "global",
                         "raw_payload_id": raw_ids[q["q"]],
                     }
+                trace.update(stage="ok")
             except Exception as e:
+                trace.update(error=type(e).__name__)
                 notes.append(f"HN[{q['q']}] 失败: {e}")
         entries = [e for e in merged.values() if e["title"]]
         inserted, got = newslib.save_items(

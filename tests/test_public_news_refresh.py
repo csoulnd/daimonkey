@@ -104,3 +104,74 @@ class TestPublicNews(unittest.TestCase):
                 client.fetch('https://example.org/redirection')
         finally:
             client._client.close()
+
+    def streamed(self, rss, hn, bad_host=None):
+        # Replace only network I/O. Keep iter_bytes, framing, both parsers and publication.
+        class Chunks(n.httpx.SyncByteStream):
+            def __init__(self, body):
+                self.body = body
+
+            def __iter__(self):
+                for offset in range(0, len(self.body), 997):
+                    yield self.body[offset:offset+997]
+
+        def transport(_, request):
+            if request.url.host == bad_host:
+                return n.httpx.Response(403)
+            body = hn if request.url.host == 'hn.algolia.com' else rss
+            return n.httpx.Response(200, stream=Chunks(body))
+
+        with patch.object(n.httpx.HTTPTransport, 'handle_request', transport), \
+                patch.object(n.PublicHttp, '_throttle', lambda c, url: setattr(c, 'request_count', c.request_count+1)), \
+                patch.object(n.db, 'conn', side_effect=AssertionError), \
+                patch.object(n.db, 'DATA_DIR', self.work), patch.object(n.db, 'RAW_DIR', self.work/'raw'):
+            n.main('daily')
+
+    rss = (b'<rss><channel>' + b' '*66000 +
+           b'<item><title>NVIDIA B200 GPU</title><link>https://example.org/gpu</link></item></channel></rss>')
+    hn = b' '*66000 + b'{"hits":[{"objectID":"42","title":"NVIDIA H100 GPU","url":"https://example.org/h100","points":100}]}'
+
+    def check_record(self, expected, added):
+        rec = json.loads((n.STATE/'last-check.json').read_bytes())
+        self.assertEqual((rec['result'], rec['added']), (expected, added))
+        status = (n.DIST/'dir/news-status.html').read_text()
+        self.assertIn(f'本次发布新增 {added} 条', status)
+        for body in (status, str(rec)):
+            self.assertNotIn('secret-marker', body)
+            self.assertNotIn('query=', body)
+        return rec['diagnostics']
+
+    def test_streamed_rss_hn_and_repeat(self):
+        self.streamed(self.rss, self.hn)
+        traces = self.check_record('success', 2)
+        self.assertTrue(all(t['stage']=='ok' and t['parsed']==1 for t in traces))
+        self.assertIn('news_hn', {t['source'] for t in traces})
+        old = (n.STATE/'published.json').read_bytes()
+        self.assertEqual(len(json.loads(old)['rows']), 2)
+        with patch.object(n, 'deploy', side_effect=AssertionError):
+            self.streamed(self.rss, self.hn)
+        self.check_record('unchanged', 0)
+        self.assertEqual((n.STATE/'published.json').read_bytes(), old)
+
+    def test_streamed_partial_and_invalid(self):
+        self.streamed(self.rss, b'{"hits": []}', 'www.qbitai.com')
+        traces = self.check_record('partial', 1)
+        self.assertTrue(any(t.get('status')==403 and t['stage']=='http' for t in traces))
+        old = {p:p.read_bytes() for p in (n.STATE/'published.json', n.DIST/n.INDEX, n.DIST/'dir/nv/news.html')}
+        for rss, hn in [(b'',b''), (b'<secret-marker>',b'secret-marker'), (b'<rss/>',b'{}')]:
+            with self.assertRaises(RuntimeError):
+                self.streamed(rss, hn)
+            traces = self.check_record('failed', 0)
+            self.assertTrue(all(t['stage']=='parse' and t.get('error') for t in traces))
+            for path, data in old.items():
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_streamed_body_limit(self):
+        with patch.object(n.httpx.HTTPTransport, 'handle_request',
+                          lambda _, request: n.httpx.Response(200, stream=n.httpx.ByteStream(b'x'*(8*1024**2+1)))):
+            client = n.PublicHttp()
+            try:
+                with self.assertRaisesRegex(ValueError, 'source too large'):
+                    client.fetch('https://openai.com/')
+            finally:
+                client._client.close()

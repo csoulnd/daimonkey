@@ -81,7 +81,7 @@ class PublicHttp(Http):
                     if len(payload) + len(part) > 8 * 1024**2:
                         raise ValueError('source too large')
                     payload.extend(part)
-                return httpx.Response(200, content=payload, headers={'content-type': r.headers.get('content-type', '')})
+                return httpx.Response(200, content=bytes(payload), headers={'content-type': r.headers.get('content-type', '')})
         except Exception:
             self.status.setdefault(host, []).append(0)
             raise
@@ -98,6 +98,7 @@ def collect(work):
     db.ensure_news_tables(c)
     ids = db.upsert_sources(c, [s for s in reg['sources'] if s['key'] in ('news_hn', 'news_rss') and s.get('enabled', True)])
     ctx = Ctx(c, http, ids, [], config.now_iso())
+    diagnostics = ctx.shared["news_diagnostics"] = []
     failed = []
     try:
         if 'news_rss' in ids:
@@ -112,7 +113,7 @@ def collect(work):
             for r in c.execute("SELECT * FROM news_attributions"):
                 a = dict(r)
                 alt[a.pop("url_hash")].append(a)
-        return dict(checked=config.now_iso(), failed=failed, checks=http.status,
+        return dict(checked=config.now_iso(), failed=failed, checks=http.status, diagnostics=diagnostics,
                     rows=[dict(r, sources=alt[r['url_hash']]) for r in c.execute('SELECT * FROM news_items')])
     finally:
         http._client.close()
@@ -293,6 +294,10 @@ def target(name):
     return DIST/name
 
 
+def retention_floor(batch):
+    return (dt.date.fromisoformat(batch['checked'][:10])-dt.timedelta(days=56)).isoformat()
+
+
 def stage(work, batch):
     incoming = clean(batch)
     previous = read(STATE/'published.json')
@@ -309,7 +314,7 @@ def stage(work, batch):
                     existing.setdefault('sources', []).append(a)
     rows = sorted(by_url.values(), key=lambda n:n['published_at'] or n['fetched_at'], reverse=True)
     # Bounded working set; originals and archived editions remain untouched.
-    floor = (dt.date.fromisoformat(batch['checked'][:10])-dt.timedelta(days=56)).isoformat()
+    floor = retention_floor(batch)
     rows = [r for r in rows if (r['published_at'] or r['fetched_at'])[:10] >= floor]
     src = target(INDEX).read_bytes()
     out = work/'new'
@@ -346,9 +351,22 @@ def stage(work, batch):
 def record_check(batch, state, added=None):
     previous = json.loads(read(STATE/'last-check.json') or b'{}')
     published = json.loads(read(STATE/'published.json') or b'{}')
+    if state in ('failed','unchanged','partial_unchanged','not_modified'):
+        added = 0
     record = dict(checked=batch['checked'], result=state, failed=batch['failed'],
                   checks=batch['checks'], added=added,
+                  diagnostics=batch.get('diagnostics', []),
                   last_success=previous.get('last_success',{}))
+    outcomes = []
+    for trace in record['diagnostics']:
+        source = escape(trace['source'])
+        stage = escape(trace['stage'])
+        error = escape(trace.get('error', ''))
+        parsed = trace.get('parsed', '—')
+        outcomes.append(f"<li>{source} · HTTP {trace.get('status', '—')} · 解析条目 {parsed} · {stage} {error}</li>")
+    detail = ('<h2>来源处理记录</h2><p>各次请求分别列出，解析条目未经去重。— 表示无可用计数。</p><ul>'
+              + ''.join(outcomes) + '</ul>') if outcomes else ''
+    count = str(added) if added is not None else '未统计'
     codes = []
     for host, statuses in sorted(batch['checks'].items()):
         if any(code==200 or code==304 for code in statuses):
@@ -364,7 +382,8 @@ def record_check(batch, state, added=None):
               f'<h1>新闻源检查记录</h1><strong>{label}</strong><p>最近检查 {escape(batch["checked"])}<br>'
               f'已发布批次的采集时间 {escape(published.get("checked","暂无"))}</p>'
               '<p>时间均为 UTC。200 只表示请求返回成功，304 表示未修改，0 表示连接异常。榜单使用独立快照。</p>'
-              '<ul>'+''.join(codes)+'</ul></main></html>')
+              f'<p>本次发布新增 {count} 条（按规范化 URL 计）</p>'
+              '<ul>'+''.join(codes)+'</ul>'+detail+'</main></html>')
     atomic(STATE/'last-check.json',encode(record))
     atomic(DIST/'dir/news-status.html',status.encode())
 
@@ -449,7 +468,9 @@ def main(action=None):
                     record_check(batch, 'not_modified')
                     return batch
                 valid = clean(batch)
-                added = sum(news.url_hash(n['url']) not in old for n in valid)
+                floor = retention_floor(batch)
+                added = len({news.url_hash(n['url']) for n in valid
+                             if (n['published_at'] or n['fetched_at'])[:10] >= floor} - old)
                 def sources(rows):
                     return {(news.url_hash(n['url']),s['source_key']) for n in rows for s in [n,*n.get('sources',[])]}
                 if previous and not added and not (sources(valid)-sources(previous['rows'])) and news.week_key(previous['checked'])==news.week_key(batch['checked']):
