@@ -1,0 +1,35 @@
+<style>
+#route-lab{container-type:inline-size;margin:18px 0;padding:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:9px;font:14px/1.6 system-ui;font-variant-numeric:tabular-nums}
+#route-lab .rt-layout{display:grid;grid-template-columns:minmax(166px,30%) minmax(0,1fr);gap:22px}
+#route-lab label,#route-lab small{display:block;font:inherit}
+#route-lab label{margin:0 0 8px}
+#route-lab output{float:right;font-weight:650}
+#route-lab :is(select,button,input){min-height:44px;font:inherit;cursor:pointer;box-sizing:border-box;width:100%;margin:0}
+#route-lab :is(select,button){color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px}
+#route-lab input{accent-color:var(--acc)}
+#route-lab :disabled{cursor:default;opacity:.48}
+#route-lab :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#route-lab .rt-row{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}
+#route-lab strong{font-size:18px;font-weight:650}
+#route-lab .rt-slots{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin:6px 0}
+#route-lab .rt-slots span{text-align:center;border-radius:3px;color:white;font-size:13px;padding:3px 0}
+#route-lab .rt-bar{display:flex;height:13px;margin:9px 0 6px;background:var(--bg);outline:1px solid var(--line)}
+#route-lab .rt-local{background:#216e61}
+#route-lab .rt-new{background:#3568a5}
+#route-lab .rt-pool{background:#86569c}
+#route-lab .rt-queue{background:repeating-linear-gradient(115deg,#b37731 0 4px,transparent 4px 6px)}
+#route-lab .rt-fixed{background:#727e8a}
+#route-lab .rt-card+.rt-card{border-top:1px solid var(--line);margin-top:13px;padding-top:12px}
+#route-lab small{font-size:13px}
+#route-lab .rt-call{margin-top:14px;border-left:3px solid var(--acc);padding:9px 12px;background:var(--bg)}
+@container(max-width:610px){ #route-lab .rt-layout{grid-template-columns:1fr;gap:12px} #route-lab .rt-slots span{font-size:12px}}
+</style>
+<section id="route-lab" aria-label="前缀路由合成实验" hidden>
+<div class="rt-layout"><div>
+<label>A 排队 <output id="rt-qv" for="rt-q"></output><input id="rt-q" type="range" min="0" max="260" step="10" value="180"></label>
+<label>B 外部候选 · 4096 tokens<select id="rt-mode"><option>跳过加载</option><option>成功恢复</option><option>失败后重算</option></select></label>
+<label>暴露等待 <output id="rt-rv" for="rt-r"></output><input id="rt-r" type="range" min="0" max="240" step="10" value="80" disabled></label>
+<button type="button">恢复初始条件</button>
+</div><div><div class="rt-card"></div><div class="rt-card"></div></div></div>
+<div class="rt-call" role="status"></div>
+</section>

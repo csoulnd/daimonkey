@@ -3,7 +3,7 @@ title: "批处理与调度：Continuous Batching、Chunked Prefill 与 PD 分离
 type: guide
 domain: inference
 status: active
-one_liner: "拆解从静态批、连续批、Chunked Prefill 到 PD 分离的四代调度演进与权衡。"
+one_liner: "从静态批、连续批到 Chunked Prefill 与 PD 分离，动手比较前缀路由、排队和缓存恢复成本。"
 prereq: [model-runner-v2]
 related: []
 sources:
@@ -89,9 +89,30 @@ T_{\text{kv\_transfer}}(S) \;\ll\; T_{\text{prefill\_interference}}
 
 ## 4. 进阶调度策略：Prefix 感知路由与抢占恢复
 
-在真实多实例集群中，调度器还必须联动下一篇的显存管理：
+### 命中率更高的节点，为什么未必更快？ {#prefix-routing}
 
-- **Prefix-Aware Routing（前缀感知路由）**：面对多轮对话或共享超长 System Prompt 的 Agent 请求，网关层不能简单轮询（Round-Robin），而应把相同前缀哈希的请求优先路由到**已经缓存了对应 Prefix KV 的节点**，直接省去整段 Prefill；
+前缀感知路由（Prefix-Aware Routing）要权衡复用和排队。网关要把同一条 8192 token 的请求发给 A 或 B。A 在 HBM 中可复用前 6144 个，B 只有 2048 个。但 A 预计要等 180 ms，B 只等 20 ms。**A 少算的时间，够抵消多等的时间吗？** 这里的命中比例只看这条请求，不用副本过去一小时的平均值。
+
+先假设每新算 1024 个 token 花 30 ms，接入与首次生成合计 20 ms。B 还可以尝试从池中补回紧接本地前缀的 4096 个 token。按完整块复用，图中每格汇总 1024 个位置。所有数值都是教学假设。
+
+```learn-diagram
+sys-prefix-route
+```
+
+<details><summary>先预测再验算 · 不读池，A 最多等多久能和 B 打平？B 又能花多久恢复？</summary>
+<p>A 只需算 2048 个，B 要算 6144 个。A 省下 4 × 30 = 120 ms，最多比 B 多等 120 ms，故平手点是 20 + 120 = <b>140 ms</b>。默认 A 多等 160 ms，反而晚 40 ms。</p>
+<p>B 成功补回连续的 4096 个后也省 120 ms。恢复只暴露 80 ms 时，B 用 20 + 80 + 60 + 20 = <b>180 ms</b>。暴露 120 ms 恰好抵消收益。再慢就该考虑跳过加载。若恢复失败，已花掉的等待仍计时，缺失位置还得重算。</p>
+</details>
+
+<details><summary>两段话结尾完全相同，能跳过中间差异，直接复用末块吗？</summary>
+<p>设每块两个 token，已有 [A B] [C D] [E F]，新请求是 [A B] [X D] [E F]。两者只共享第一块。<a href="https://docs.vllm.ai/en/v0.35.0/design/prefix_caching/">vLLM 0.35.0 APC</a> 的键包含父块哈希、本块 token ID 和适配器等附加信息。第二块不同，第三块的父键也不同。<a href="https://www.lmsys.org/blog/2024-01-17-sglang/">SGLang RadixAttention</a> 在压缩前缀树上沿共同路径匹配，在 C 与 X 处分叉。实际复用粒度还取决于页大小和实现。</p>
+<p>即使整段匹配，<a href="https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/core/kv_cache_manager.py#L317-L324">vLLM 取首个 logits 的路径</a>仍可能重算末 token，块对齐还可能扩大重算范围。本例始终有未命中的尾段。</p>
+</details>
+
+**路由估计会过期。** 看队首还剩多少工作、批次和可用块，再查 worker 接收时前缀是否仍驻留、布局是否兼容。本例将后续开销固定。真实 Prefill 成本随上下文和批形变化，恢复只计未被计算遮住的部分。把请求全送向同一热副本还会拉长后续队列。单条首词更早，未必能提高整场吞吐或照顾冷前缀请求。
+
+[VA 0.35.0rc1 的 GLM-5.3-Flash A2 示例](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/docs/source/tutorials/models/GLM5.3-Flash.md#L1366-L1375)里，P 用 AscendStoreConnector 复用池中前缀，MooncakeConnectorV2 负责 P 到 D 的交接。共享存储本身不决定请求发给谁。实验只比较两条候选路径，真实 PD 的首词还取决于[交接与回包策略](/learn/inference/ttft-diagnosis#trace)。
+
 ### 还剩三个 token 的预算，为什么 B 不能继续？ {#resume-kv-topic}
 
 Token 预算限制本轮可算的位置数，KV 分配还要看每个请求能否拿到所需块。下面固定普通全注意力、同步 FCFS、无前缀命中、无共享、无投机预留或外部存储，块可立即归还。A 比 B 先入队，两者都已在运行。A 本轮采到 EOS，B 每次采到非终止 token。

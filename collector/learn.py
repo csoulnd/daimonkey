@@ -422,6 +422,7 @@ def _render_diagrams(fragment: str, env) -> str:
         "sys-vllm-arch": ("_learn_systems_part1.html", {"kind": "vllm_arch"}),
         "sys-mrv2-compare": ("_learn_systems_part1.html", {"kind": "mrv2_compare"}),
         "sys-batching-timeline": ("_learn_systems_part1.html", {"kind": "batching_timeline"}),
+        "sys-prefix-route": ("_learn_prefix_route.html", {}),
         "sys-serving-readiness": ("_learn_readiness.html", {}),
         "eval-ttft-trace": ("_learn_trace.html", {}),
         "sys-pd-layout": ("_learn_pd_layout.html", {}),

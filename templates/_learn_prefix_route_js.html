@@ -1,0 +1,40 @@
+<script>
+(()=>{
+  const lab=document.getElementById('route-lab');
+  if(!lab)return;
+  const at=s=>lab.querySelector(s);
+  const q=at('#rt-q'), mode=at('#rt-mode'), r=at('#rt-r');
+  const cards=lab.querySelectorAll('.rt-card');
+  function draw(i,queue,local,restored,delay){
+    const fresh=8-local-restored, compute=fresh*30;
+    const costs=[queue,delay,compute,20],total=costs.reduce((a,b)=>a+b);
+    const slots=['local','pool','new'],types=['本地','池','算'];
+    const strip=Array.from({length:8},(_,n)=>{
+      const k=n<local?0:n<local+restored?1:2;
+      return '<span class="rt-'+slots[k]+'">'+types[k]+'</span>';
+    }).join('');
+    const bar=['queue','pool','new','fixed'].map((t,j)=>
+      '<span class="rt-'+t+'" style="width:'+costs[j]*100/460+'%"></span>').join('');
+    cards[i].innerHTML='<div class="rt-row"><b>副本 '+(i?'B':'A')+' · 复用 '+(local+restored)*1024+' / 8192</b><strong>'+total+' ms</strong></div>'+
+      '<div class="rt-slots" aria-hidden="true">'+strip+'</div>'+
+      '<small>本地 '+local*1024+'　读回 '+restored*1024+'　新算 '+fresh*1024+'</small>'+
+      '<div class="rt-bar" aria-hidden="true">'+bar+'</div>'+
+      '<small>排队 '+queue+' + 恢复等待 '+delay+' + 计算 '+compute+' + 固定 20 ms</small>';
+    return total;
+  }
+  function update(){
+    const m=mode.selectedIndex,delay=m?+r.value:0;
+    r.disabled=!m;
+    at('#rt-qv').value=q.value+' ms';
+    at('#rt-rv').value=m?delay+' ms':'未加载';
+    const a=draw(0,+q.value,6,0,0), b=draw(1,20,2,m===1?4:0,delay);
+    const compare=a===b?'两副本打平':(a<b?'A':'B')+' 早 '+Math.abs(a-b)+' ms';
+    const pool=!m?'外部候选未计入复用。':(m===2?'读回失败，等待仍计时。':'')+
+      (b===220?'B 与跳过加载打平。':'B 比跳过加载'+(b<220?'快 ':'慢 ')+Math.abs(b-220)+' ms。');
+    at('.rt-call').textContent=compare+'。'+pool+' 时间条按 0–460 ms 等比显示。';
+  }
+  q.oninput=r.oninput=mode.onchange=update;
+  at('button').onclick=()=>{q.value=180;r.value=80;mode.selectedIndex=0;update()};
+  update();lab.hidden=false;
+})();
+</script>

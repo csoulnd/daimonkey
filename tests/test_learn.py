@@ -169,7 +169,7 @@ class LearnContentTest(unittest.TestCase):
             ("system-intro", 1, ['data-sys-diagram="overview"']),
             ("framework-lifecycle", 1, ['data-sys-diagram="vllm_arch"']),
             ("model-runner-v2", 1, ['data-sys-diagram="mrv2"']),
-            ("batching-scheduling", 1, ['data-sys-diagram="batching"']),
+            ("batching-scheduling", 1, ['data-sys-diagram="batching"', 'id="prefix-routing"', 'id="route-lab"', 'id="resume-kv"']),
             ("kv-memory-management", 1, ['data-sys-diagram="paged_kv"']),
             ("parallel-communication", 1, ['data-sys-diagram="parallel"']),
             ("long-context-serving", 1, ['data-sys-diagram="long_ctx"']),
