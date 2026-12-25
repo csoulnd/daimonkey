@@ -1,0 +1,79 @@
+<style>
+#tt-lab{container-type:inline-size;padding:14px;border:1px solid var(--line);border-radius:9px;margin:18px 0;background:var(--panel);color:var(--ink);font:14px/1.65 system-ui;font-variant-numeric:tabular-nums;--wait:#bf8032;--run:#328b80;--io:#627fce}
+#tt-lab .tt-controls[hidden],#tt-lab [hidden]{display:none}
+#tt-lab button,#tt-lab select{background:var(--panel);color:inherit;font:inherit;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+#tt-lab :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#tt-lab [aria-pressed=true],#tt-lab .tt-open{border-color:var(--acc);color:var(--acc)}
+#tt-lab .tt-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+#tt-lab .tt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
+#tt-lab .tt-grid button{text-align:left;line-height:1.45;padding:7px}
+#tt-lab .tt-grid b{display:block;font-size:15px}
+#tt-lab .tt-row{display:grid;grid-template-columns:146px 1fr;align-items:center;font-size:13px}
+#tt-lab .tt-rail{position:relative;height:42px;background:linear-gradient(to right,var(--line) 1px,transparent 1px) 0 0/25% 100%;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+#tt-lab .tt-rail span{position:absolute;top:8px;height:17px;background:var(--io);border-right:1px solid var(--panel);cursor:pointer}
+#tt-lab .tt-rail .wait{background:repeating-linear-gradient(115deg,var(--wait) 0 4px,transparent 4px 6px);border-block:1px solid var(--wait)}
+#tt-lab .tt-rail .run{background:var(--run)}
+#tt-lab .tt-rail .sel{outline:2px solid var(--ink);outline-offset:1px;z-index:1}
+#tt-lab .tt-rail i{position:absolute;top:29px;width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:var(--ink)}
+#tt-lab .tt-axis{position:relative;height:18px;font:12px monospace}#tt-lab .tt-axis span{white-space:nowrap;position:absolute;transform:translateX(-50%)}#tt-lab .tt-axis span:first-child{transform:none}#tt-lab .tt-axis span:last-child{transform:translateX(-100%)}
+#tt-lab .tt-text{padding:10px 12px;background:color-mix(in srgb,var(--acc) 6%,transparent);border-left:3px solid var(--acc);overflow-wrap:anywhere}
+#tt-lab .tt-key{margin:9px 0;font-size:13px}
+#tt-lab .tt-key b{font-size:17px}
+@container(max-width:560px){ #tt-lab .tt-grid{grid-template-columns:1fr 1fr}#tt-lab .tt-row{grid-template-columns:1fr;margin-top:6px}#tt-lab .tt-rail{height:39px}}
+</style>
+<div id="tt-lab">
+<div class="tt-controls"><label>合成追踪　<select aria-label="请求"><option>请求 A</option><option>请求 B</option><option>请求 C</option><option>基准</option></select></label><strong></strong></div>
+<div class="tt-clock"></div>
+<div class="tt-key">◆ 可见 token　<b style="color:var(--wait)">▨</b> 等待　<b style="color:var(--run)">■</b> 计算　<b style="color:var(--io)">■</b> 收发与交接</div>
+<div class="tt-controls tt-guess"><label>预测　<select aria-label="预测"><option>证据不足</option><option>P 排队</option><option>交接传输</option><option>P 计算</option></select></label><button type="button" class="tt-open">查证时间线</button></div>
+<div aria-live="polite" class="tt-result"></div>
+<div class="tt-grid"></div>
+<div class="tt-text" aria-live="polite" hidden></div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('tt-lab'),el=s=>root.querySelector(s);
+const [req,guess]=root.querySelectorAll('select');
+const base=[20,40,100,20,20,20,30,10],row=[0,1,1,2,2,3,3,0],labels=['入口','P 排队','P 计算','交接准备','暴露传输','D 排队','首次生成','回传'];
+const notes=[
+'核对客户端发出与网关接入。如果接入前耗时稳定，转查服务端，别用网关总时长代替入口耗时。',
+'先查实际到达率与 Waiting、Running 请求数。若到达平稳，核对 KV 块占用和抢占计数增量。排队变长并不能单独证明算力不足。',
+'先对齐输入长度和前缀命中，比较实际新算的 token 数。若工作量相同，再截取 P 侧最小 NPU trace，分开主机派发空隙与设备执行。',
+'核对目标块分配、元数据和提交时刻。若尚未开始传输，先查资源准入，不能把等待算作设备传输时间。',
+'按请求 ID 对齐两端 rank 与有效载荷。若实际传输窗口没变，检查 connector 等待、完成通知与重叠变化，再判断是否受链路限制。',
+'KV 已可用仍不能执行？查 D 的运行名额、token 预算和抢占。加载完成与获得调度可能分属不同轮次。',
+'核对 D 首次执行的批形和上下文长度。若设备执行稳定，检查采样与主机同步，不要把整段当作单个算子时间。',
+'核对首次输出写出与客户端收到事件的间隔。如果服务端早已写出，检查代理缓冲、网络与客户端解析。'];
+let hot,d,starts,tt,open;
+function draw(focus){
+let lines=['Client','P · Scheduler / NPU','P/D · Connector','D · Scheduler / NPU'];
+const pct=x=>100*x/520+'%';
+el('.tt-clock').innerHTML='<div class="tt-row"><div>Elapsed · ms</div><div class="tt-axis">'+[0,130,260,390,520].map(t=>'<span style="left:'+pct(t)+'">'+t+'</span>').join('')+'</div></div>'+lines.map((l,r)=>'<div class="tt-row"><div>'+l+'</div><div class="tt-rail">'+d.map((v,i)=>row[i]===r&&open?'<span data-i="'+i+'" class="'+(['','wait','run','','','wait','run',''][i])+(i===focus?' sel':'')+'" style="left:'+pct(starts[i])+';width:'+pct(v)+'" title="'+labels[i]+' '+v+' ms"></span>':'').join('')+(r?'':[0,40,80,120].map(t=>'<i title="'+(tt+t)+' ms" style="left:'+pct(tt+t)+'"></i>').join(''))+'</div></div>').join('');
+}
+function inspect(i){
+draw(i);
+el('.tt-grid').querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+el('.tt-text').hidden=false;
+el('.tt-text').textContent=labels[i]+' · '+starts[i]+'–'+(starts[i]+d[i])+' ms　'+(i===hot?'比基准多 140 ms。':'本段与基准相同。')+notes[i];
+}
+function reveal(){
+open=true;el('.tt-guess').hidden=true;
+let g=guess.selectedIndex;
+el('.tt-result').textContent=hot===-1?'基准 · 8 段暴露时间（ms）':(g===0?'仅凭客户端记录确实无法区分。':g===req.selectedIndex+1?'猜中延长的阶段，根因仍待核对。':'记录推翻了原猜想。')+labels[hot]+' 从 '+base[hot]+' 增至 '+d[hot]+' ms。';
+el('.tt-grid').innerHTML=d.map((v,i)=>'<button type="button" data-i="'+i+'">'+labels[i]+'<b>'+v+' ms</b></button>').join('');
+inspect(hot<0?0:hot);
+if(hot>=0)el('.tt-grid').children[hot].focus({preventScroll:true});
+}
+function reset(){
+hot=[1,4,2,-1][req.selectedIndex];tt=0;starts=[];
+d=base.map((v,i)=>{starts.push(tt);v+=i===hot?140:0;tt+=v;return v});
+open=false;guess.selectedIndex=0;
+el('strong').textContent='TTFT '+tt+' · TPOT 40 · E2E '+(tt+120)+' ms';
+el('.tt-result').textContent='仅见客户端输出　'+[0,40,80,120].map(x=>x+tt).join(' / ')+' ms';
+el('.tt-text').hidden=true;el('.tt-grid').replaceChildren();el('.tt-guess').hidden=false;
+if(hot<0)reveal();else draw(-1);
+}
+root.addEventListener('click',e=>{const n=e.target.closest('[data-i]');if(n&&open)inspect(+n.dataset.i)});
+el('.tt-open').onclick=reveal;req.onchange=reset;reset();
+})();
+</script>

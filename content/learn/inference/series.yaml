@@ -104,6 +104,7 @@ parts:
     chapters:
       - eval-intro
       - perf-benchmark-metrics
+      - ttft-diagnosis
       - capacity-planning
       - accuracy-eval-methods
       - mainstream-datasets
