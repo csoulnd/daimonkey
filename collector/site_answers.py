@@ -214,6 +214,18 @@ def answer(question, page=""):
                 return ("Roofline 章给出理论时延下界和教学假设，无法据此确认你的机器有实测结果。"
                         "本站问答不能读取设备或运行记录。\n/learn/inference/cost-model")
             return "仅凭站内公开资料无法确认你的设备实测结果。我不能访问设备或运行记录。"
+        # Disambiguate a request-level route from the token-level MoE router.
+        prefix = r"(?:前缀(?:缓存)?(?:感知)?路由|prefix-?(?:cache-?)?(?:aware-?)?routing)"
+        if (re.search(prefix, focus) and not re.search("新闻|资讯|榜|周报|推理前沿", focus)
+                and re.search("moe|专家路由", focus) and re.search("与|和|区别|对比|比较|分别|vs", focus)):
+            return ("前缀路由为请求选择副本，比较可复用前缀、排队和恢复耗时。"
+                    "MoE 路由在层内为 token 选择专家。两者的负载单位不同。"
+                    "\n/learn/inference/batching-scheduling#prefix-routing\n/learn/inference/moe")
+        if re.fullmatch(r"(?:请问|请)?(?:什么是|介绍一下|解释一下|介绍|解释)?" + prefix
+                        + r"(?:是什么|怎么选|怎么做|原理|在哪里|的例子|有什么用|为什么不一定更快)?[。！!]?", focus):
+            return ("前缀路由要把省下的 Prefill 时间和额外排队、恢复耗时一起比较。"
+                    "教学例中 A 多复用 4096 个 token，省下 120 ms，却多等 160 ms，B 反而早 40 ms。"
+                    "\n/learn/inference/batching-scheduling#prefix-routing")
         if "glm-5.3" in focus and "flash" not in focus and re.search("共享|复用|索引|indexer|indexshare", focus):
             return ("GLM-5.3 的 78 层中，21 层重新选择历史位置，57 层复用位置编号。"
                     "例如 L3 沿用 L2 的选择，但用 L3 自己的查询和 KV 计算注意力。省掉的是重复检索，主 KV 没有按比例缩小。"

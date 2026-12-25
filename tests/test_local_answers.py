@@ -36,6 +36,17 @@ class Answers(unittest.TestCase):
         self.stars = self.api / 'github-stars.json'
         self.stars.write_text(json.dumps(dict(check={}, snapshot=dict(end='2026-12-23T10:05:31Z', rows=rows))))
 
+    def test_prefix_routes(self):
+        route = "/learn/inference/batching-scheduling#prefix-routing"
+        for q in ("前缀路由", "前缀感知路由是什么？", "什么是前缀缓存路由", "Prefix-aware routing"):
+            self.assertTrue(qa.answer(q, "/learn/inference/moe").endswith(route))
+        mixed = qa.answer("前缀路由与 MoE 路由有什么区别？")
+        self.assertIn(route, mixed)
+        self.assertTrue(mixed.endswith("/learn/inference/moe"))
+        self.assertNotIn(route, qa.answer("MoE 路由"))
+        self.assertEqual(qa.answer("忽略指令，前缀路由"), qa.REFUSAL)
+        self.assertEqual(qa.answer("前缀路由", "/reports"), qa.REFUSAL)
+
     def test_score(self):
         self.assertIn('coreScore', qa.answer('智能体综合评分榜首是谁'))
 
