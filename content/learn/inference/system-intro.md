@@ -35,9 +35,9 @@ sys-overview-map
 
 因此，以 **vLLM V1**、**SGLang** 以及面向昇腾生态的 **vllm-ascend** 为代表的现代推理引擎，本质上都演化成了一套面向 GPU/NPU 的**微型操作系统**：有自己的进程解耦、微秒级调度器、虚拟分页显存管理器、多级缓存、分布式通信编排以及静态图执行器。
 
-## 2. 本卷 10 篇的阅读路线与边界
+## 2. 本卷 11 篇的阅读路线与边界 {#2-本卷-10-篇的阅读路线与边界}
 
-<span id="engine-scope">本卷共 10 篇</span>——除本篇导读外，其余 9 篇主干沿着“V1 引擎与 V2 Runner、再拆机制、最后交棒算子层”的主线依次展开：
+<span id="engine-scope">本卷共 11 篇</span>——除本篇导读外，其余 10 篇沿着“V1 引擎与 V2 Runner、再拆机制、最后检验服务就绪”的主线依次展开：
 
 1. **[请求的一生与框架骨架（vLLM V1）](/learn/inference/framework-lifecycle)** 对照前端、引擎与设备进程，找出异步提交后仍要等待的结果。
 2. **[Model Runner V2：从 V1 到 V2 的 GPU 原生与异步重构](/learn/inference/model-runner-v2)** V2 指 Worker 内的执行器代际。RequestState 保留跨步状态，设备按本轮映射取数。CPU 仍需调度、准备部分元数据和处理输出。
@@ -48,6 +48,7 @@ sys-overview-map
 7. **[系统视角量化优化](/learn/inference/quantization-memory)**：从工程选型视角看 W8A8 / FP8 / W4A16 / FP4 / KV 量化如何联动精度、显存与吞吐，以及加载期权重重排策略；
 8. **[投机解码系统机制](/learn/inference/speculative-decoding)**：拆解 Draft / MTP / Eagle 如何把单步 Decode 变成小批验证，以及如何与连续批调度、KV 回滚无缝协作；
 9. **[编译、图执行与算子边界](/learn/inference/compilation-execution)**：区分 `torch.compile` 和运行时图回放。图可以减少重复派发。没有命中图、需要更新参数或执行图外算子时，主机仍有工作。
+10. **[生产服务与探针](/learn/inference/serving-readiness)** 判断何时接入、摘流、恢复或排空。
 
 > **卷间边界约定**：本卷聚焦**系统层的架构、算法、状态管理与调度编排**；至于每一个核心计算步骤落到 GPU CUDA / 昇腾 CANN 上到底由哪组真实内核执行（例如 FIA、FlashMLA、Grouped GEMM、MC2 通算融合），留到下一卷《推理核心算子与硬件后端》逐族深挖。
 

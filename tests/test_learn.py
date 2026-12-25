@@ -23,7 +23,9 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 65)
+        self.assertEqual(inference["total"], 66)
+        systems = next(p for p in inference["parts"] if p["id"] == "systems")
+        self.assertEqual(systems["chapters"][-1]["slug"], "serving-readiness")
         practice = next(p for p in inference["parts"] if p["id"] == "practice")
         self.assertEqual([a["slug"] for a in practice["chapters"]][1:4],
                          ["perf-benchmark-metrics", "capacity-planning", "accuracy-eval-methods"])

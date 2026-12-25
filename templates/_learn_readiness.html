@@ -1,0 +1,96 @@
+<style>
+#probe-lab{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:16px;margin:20px 0;container-type:inline-size;font:14px/1.65 system-ui;color:var(--ink);font-variant-numeric:tabular-nums}
+#probe-lab header,#probe-lab footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#probe-lab header{margin-bottom:16px}
+#probe-lab button,#probe-lab select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:5px;min-height:44px;padding:6px 12px;cursor:pointer}
+#probe-lab :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#probe-lab button:disabled{opacity:.45;cursor:default}
+#probe-lab .pr-grid{display:grid;grid-template-columns:40% 1fr;gap:20px}
+#probe-lab .pr-track{border-left:2px solid var(--line);margin:4px 0 5px 7px;align-self:start}
+#probe-lab .pr-track div{display:flex;align-items:center;position:relative;min-height:42px;gap:10px;padding:0 0 0 16px;color:var(--dim)}
+#probe-lab .pr-track div:before{position:absolute;left:-7px;width:10px;height:10px;content:"";background:var(--panel);border:1px solid var(--line);border-radius:50%}
+#probe-lab div[data-phase="done"]:before{background:#378a79}
+#probe-lab div[data-phase="now"]:before{background:var(--acc);outline:3px solid color-mix(in srgb,var(--acc) 19%,transparent)}
+#probe-lab div[data-phase="now"]{color:var(--acc);font-weight:650}
+#probe-lab time{font:13px monospace;min-width:46px}
+#probe-lab .pr-box{padding:14px;background:var(--panel2);border-radius:6px}
+#probe-lab .pr-box div{display:flex;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
+#probe-lab .pr-box strong{color:var(--acc);display:block;margin:10px 0 5px;font-size:16px}
+#probe-lab .pr-step{color:var(--dim);font:13px monospace}
+#probe-lab footer{border-top:1px solid var(--line);padding-top:12px;margin-top:15px}
+@container (max-width:620px){ #probe-lab .pr-grid{grid-template-columns:1fr;gap:12px}#probe-lab .pr-track div{min-height:32px}#probe-lab header select{width:100%}}
+</style>
+<div id="probe-lab">
+<header><b>副本状态 · 合成场景</b>
+<select aria-label="服务场景">
+<option>冷启动</option><option>单次慢 TTFT</option><option>同步与恢复</option>
+<option>持续排队</option><option>持续存活失败</option><option>滚动更新</option>
+</select></header>
+<div class="pr-grid">
+<div class="pr-track" role="group" aria-label="状态顺序"></div>
+<div class="pr-box" aria-live="polite" aria-atomic="true">
+{% for label in ['Startup','Readiness','Liveness','常规新流量'] %}<div>{{ label }}<b></b></div>{% endfor %}
+<strong></strong><span></span>
+</div></div>
+<footer><button type="button">上一步</button><span class="pr-step"></span><button type="button">下一步</button></footer>
+</div>
+<script>
+(() => {
+ const root=document.getElementById('probe-lab');
+ const choose=root.querySelector('select'), [prev,next]=root.querySelectorAll('button');
+ const waiting=['等待','未启动','未启动','关闭'], open=['已通过','通过','通过','接入'];
+ const ready=(r,traffic='摘流')=>['已通过',r,'通过',traffic];
+ const running=['在线','Serving',open,'起点 · 正常服务','以下各场景从已就绪的单个副本开始。'];
+ const cases=[
+  [
+   ['0 s','Boot',waiting,'初始化','拉起进程，初始化设备与并行组。此刻不能用生成延迟判活。'],
+   ['60 s','Weights',waiting,'Worker 已加载','权重已加载，仍要为请求准备 KV。Worker READY 只是进程间信号。'],
+   ['85 s','KV Allocation',waiting,'核算并分配','按各 rank 可用预算制订计划，再分配缓存。预算计算可能包含编译。'],
+   ['110 s','Warmup / Graph',waiting,'条件路径','本例启用预热和捕图。强制 eager 不经过同一捕图分支。'],
+   ['125 s','Engine READY',waiting,'等待 HTTP','引擎已就绪，前端还要完成握手和应用初始化。'],
+   ['130 s','HTTP Alive',['通过','待检查','待检查','关闭'],'放行其他探针','本例 Startup 此刻成功。后续检查以独立探测轮次表示。'],
+   ['检查 1','Generation',ready('成功 1/2','关闭'),'可生成，仍不接流量','第一次生成检查通过，尚未达到连续成功阈值。'],
+   ['检查 2','Serving',open,'允许常规新请求','第二次连续成功。路由更新仍需传播，未预热的形状也可能较慢。']
+  ],
+  [running,['事件 1','Slow TTFT',open,'保留副本','一次长输入使首词变慢，探针均通过。先查输入长度和排队时间。'],['事件 2','Normal',open,'观察分布','队列回落。不要用单个慢样本代替存活判断。']],
+  [running,['检查 1','Sync · 503',ready('失败 1/2','仍有资格'),'尚未达到摘流阈值','进程存活，但暂停生成。计划内同步应主动拒绝新请求，不能只等探针。'],
+   ['检查 2','NotReady',ready('失败 2/2'),'摘流，保留进程','停止常规新流量，继续检查。旧连接可能仍在。'],
+   ['检查 3','Wake · 200',ready('成功 1/2'),'还不能恢复','生成检查已成功一次。存活探针从未失败。'],
+   ['检查 4','Serving',ready('成功 2/2','接入'),'恢复资格','连续两次成功，无需重新加载权重。']],
+  [running,['窗口 1','Queue ↑',open,'先保护服务','探针均通过。限制准入，检查在途请求、队列增长与等待时间。'],
+   ['窗口 2','Decode ↑',open,'优先评估 D 组','本例 P 有余量、KV 交接畅通，D 排队持续增长。核对完整 D 组所需 NPU 和稳定窗口。'],
+   ['窗口 3','Scale pending',open,'新副本尚未可用','扩容请求发出不代表容量已增加。冷启动期间仍要限流。']],
+  [running,['检查 1','No progress',['已通过','失败 1/2','失败 1/3','仍有资格'],'首次超时','本例两个探针各失败一次，尚未达到各自阈值。'],
+   ['检查 2','NotReady',['已通过','失败 2/2','失败 2/3','摘流'],'先摘流','Readiness 到达阈值。Liveness 仍在独立计数。'],
+   ['检查 3','Terminate',['已通过','仍失败','失败 3/3','关闭'],'触发容器终止','本例存活探针持续失败，达到阈值。实际是否不可恢复仍需排查。'],
+   ['重启','Boot',waiting,'重新冷启动','按示例重启策略创建新容器，重新等待启动检查。']],
+  [running,['事件 1','Drain',ready('主动退出','拒新'),'先拒绝新工作','停止新配对，应用拒绝新请求。旧连接和在途交接仍需跟踪。'],
+   ['事件 2','KV in flight',ready('排空中','拒新'),'生成 0 · 交接 1','D 端仍在读 P 的 KV，不能以生成数为零判断排空。'],
+   ['事件 3','Released',ready('排空中','拒新'),'生成 0 · 交接 0','本例收到完成确认并释放引用。若先到期限，应处理超时、取消和失败清理。'],
+   ['退出','Exit',['结束','结束','结束','关闭'],'退出维护副本','这是有计划的终止，不需要制造存活失败。']]
+ ];
+ let i=0;
+ function draw(){
+  const steps=cases[choose.selectedIndex], row=steps[i], track=root.querySelector('.pr-track');
+  track.replaceChildren();
+  steps.forEach(([time,name],j)=>{
+   const node=document.createElement('div'), mark=document.createElement('time');
+   mark.textContent=time;
+   node.append(mark,name);
+   node.dataset.phase=j===i?'now':j<i?'done':'next';
+   if(j===i)node.setAttribute('aria-current','step');
+   track.append(node);
+  });
+  root.querySelectorAll('.pr-box b').forEach((e,n)=>e.textContent=row[2][n]);
+  root.querySelector('.pr-box strong').textContent=row[3];
+  root.querySelector('.pr-box span').textContent=row[4];
+  root.querySelector('.pr-step').textContent=(i+1)+' / '+steps.length;
+  prev.disabled=i===0;
+  next.textContent=i===steps.length-1?'从头看':'下一步';
+ }
+ choose.onchange=()=>{i=0;draw()};
+ next.onclick=()=>{i=(i+1)%cases[choose.selectedIndex].length;draw()};
+ prev.onclick=()=>{i=Math.max(0,i-1);draw();if(!i)next.focus({preventScroll:true})};
+ draw();
+})();
+</script>

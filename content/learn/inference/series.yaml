@@ -86,6 +86,7 @@ parts:
       - quantization-memory
       - speculative-decoding
       - compilation-execution
+      - serving-readiness
   - id: operators
     title: 推理核心算子与硬件后端
     description: 对照 vLLM 与 vllm-ascend 真实后端，解剖六大核心算子族与双栈硬件映射
