@@ -104,7 +104,7 @@ eval-perf-svg
 - **`SGLang bench_serving`**：轻量高速，内置多种随机/多轮 Prefix 压测模式；
 - **`MLPerf Inference` & `InferenceMAX`**：面向跨代硬件与整机方案对比的行业权威标准，强制把性能吞吐与严格精度达标线绑定在一起。
 
-性能数字跑漂亮了，但模型有没有变笨、量化有没有静默掉点？下一篇[精度评测方法与误差归因：量化/优化无损验证与对齐](/learn/inference/accuracy-eval-methods)将拆解三层精度验证体系与逐层二分排障法。
+下一篇用[容量规划与成本](/learn/inference/capacity-planning)比较两种配卡方案。若要查模型输出变化，可直接看[精度评测方法](/learn/inference/accuracy-eval-methods)。
 
 ## 参考资料
 - [vLLM Benchmarking Suite](https://docs.vllm.ai/en/latest/benchmarking/)

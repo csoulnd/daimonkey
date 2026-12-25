@@ -103,6 +103,7 @@ parts:
     chapters:
       - eval-intro
       - perf-benchmark-metrics
+      - capacity-planning
       - accuracy-eval-methods
       - mainstream-datasets
   - id: source

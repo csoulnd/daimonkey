@@ -1,0 +1,122 @@
+{% if mode == "plan" %}
+<style>
+.cap-lab{--cap-ac:var(--acc);margin:22px 0;padding:18px;border:1px solid var(--line);border-radius:9px;background:var(--panel);font-size:14px;line-height:1.65;color:var(--ink);font-variant-numeric:tabular-nums;container-type:inline-size}
+.cap-lab header,.cap-lab label,.cap-lab .cap-label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cap-lab header{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:15px;font-weight:650}
+.cap-lab header span{color:var(--acc);font:600 12px monospace;letter-spacing:.07em}
+.cap-lab .cap-grid{display:grid;grid-template-columns:32% 1fr;gap:24px}
+.cap-lab .cap-input{display:grid;gap:10px;align-content:start}
+.cap-lab select,.cap-lab button{background:var(--panel);color:var(--ink);font:inherit;min-height:40px;border:1px solid var(--line);border-radius:5px;padding:5px 9px;cursor:pointer}
+.cap-lab select:focus-visible,.cap-lab button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.cap-lab .cap-track{background:var(--line);height:12px;margin:5px 0 14px;position:relative}
+.cap-lab .cap-track i{height:100%;background:var(--acc);display:block}
+.cap-lab .cap-track i.low{background:repeating-linear-gradient(120deg,#398778 0 5px,#65b49b 5px 8px)}
+.cap-lab .cap-track em{position:absolute;top:-3px;bottom:-3px;border-left:2px solid var(--ink)}
+.cap-lab output{display:block;color:var(--ink);padding:10px 0 0;border-top:1px solid var(--line);margin-top:10px}
+.cap-lab .cap-note{color:var(--dim);font-size:13px}
+.cap-lab .cap-row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:5px;text-align:right;border-bottom:1px solid var(--line);padding:6px 0}
+.cap-lab .cap-row span:first-child{text-align:left}
+.cap-lab .cap-row.pass{color:var(--acc);font-weight:650}
+.cap-lab output .cap-row{border:0}
+@container (max-width:620px){.cap-lab .cap-grid{grid-template-columns:1fr;gap:17px}.cap-lab .cap-input{gap:6px}.cap-lab select,.cap-lab button{min-height:44px}.cap-lab .cap-row{font-size:13px}}
+</style>
+<div class="cap-lab" id="cap-plan">
+<header><span>01 / CAPACITY</span>供给上界 · 请求/s</header>
+<div class="cap-grid">
+<div class="cap-input">
+{% for key,label,values,initial in [('p','P 组 · TP2',[1,2,3],2),('d','D 组 · TP4',[1,2,3],1),('link','链路 GiB/s',[5,10,20],10),('rate','到达 请求/s',[4,7,8,11],7)] %}
+<label>{{ label }}<select name="{{ key }}">{% for v in values %}<option{% if v==initial %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+{% endfor %}
+<button type="button">恢复初始配卡</button></div>
+<div>
+{% for name in ['Prefill','KV Transfer','Decode'] %}
+<div class="cap-label"><b>{{ name }}</b><span></span></div>
+<div class="cap-track" aria-hidden="true"><i></i><em></em></div>
+{% endfor %}
+<div class="cap-note">竖线为到达率，斜纹为最窄环节。满格 24 请求/s。</div>
+<output aria-live="polite"></output></div></div></div>
+<script>
+(() => {
+ const lab=document.getElementById('cap-plan');
+ const inputs=lab.querySelectorAll('select');
+ function draw(){
+   const [p,d,link,rate]=Array.from(inputs,x=>Number(x.value));
+   const limits=[8*p,link,4*d], cap=Math.min(...limits);
+   lab.querySelectorAll('.cap-track').forEach((track,i)=>{
+     const v=limits[i], bar=track.querySelector('i');
+     track.previousElementSibling.querySelector('span').textContent=
+       [p+' × 8',link+' ÷ 1',d+' × 4'][i]+' = '+v+(v===cap?' · 瓶颈':'');
+     bar.style.width=v/24*100+'%';
+     bar.classList.toggle('low',v===cap);
+     track.querySelector('em').style.left=rate/24*100+'%';
+   });
+   lab.querySelector('output').textContent='P '+p*2+' 卡 + D '+d*4+' 卡 = '+(p*2+d*4)+' 卡。上界 '+cap+' 请求/s，'+
+     (rate>cap?'每秒至少积压或拒绝 '+(rate-cap)+' 条。':rate===cap?'恰好满载，没有排队余量。':'有 '+(cap-rate)+' 请求/s 的理论余量，仍需验证 SLO。');
+ }
+ lab.addEventListener('change',draw);
+ lab.querySelector('button').onclick=()=>{inputs.forEach(x=>x.selectedIndex=Array.from(x.options).findIndex(y=>y.defaultSelected));draw()};
+ draw();
+})();
+</script>
+{% else %}
+<div class="cap-lab" id="cap-ledger">
+<header><span>02 / GOODPUT</span>模拟记录 · 每场 20 秒</header>
+<div class="cap-grid">
+<div class="cap-input">
+{% for key,label,values,initial in [('ttft','TTFT 上限 ms',[150,200,300,450],300),('tpot','TPOT 上限 ms',[15,20,25,35],25),('price','元 / 卡时',[1,1.8,3],1.8),('spare','备用 D 组',[0,1],0),('extra','其他 元 / 时',[0,6,12],0)] %}
+<label>{{ label }}<select name="{{ key }}">{% for v in values %}<option{% if v==initial %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+{% endfor %}
+<button type="button">恢复默认口径</button>
+<div class="cap-note">每个备用 D 组另计 4 卡，不参与本场处理。两套方案各自计费。</div></div>
+<div>
+<div class="cap-row"><span>TTFT / TPOT · ms</span><b>A · 12 卡</b><b>B · 10 卡</b></div>
+{% for x,y,a,b in [(200,20,60,80),(450,20,20,5),(200,35,20,5)] %}
+<div class="cap-row" data-delay="{{ x }},{{ y }}"><span>{{ x }} / {{ y }} <small></small></span><span>{{ a }}</span><span>{{ b }}</span></div>
+{% endfor %}
+<div class="cap-row"><span>失败请求</span><span>0</span><span>10</span></div>
+<div class="cap-note">每行是对应请求数。先预测达标行，再展开核算。</div>
+<details><summary>逐行判定与费用</summary>
+<output aria-live="polite"></output></details>
+</div></div></div>
+<script>
+(() => {
+ const lab=document.getElementById('cap-ledger'), details=lab.querySelector('details');
+ const inputs=lab.querySelectorAll('select');
+ function draw(){
+   const [ttft,tpot,price,spare,extra]=Array.from(inputs,x=>Number(x.value));
+   const good=[0,0];
+   lab.querySelectorAll('[data-delay]').forEach(row=>{
+     const [a,b]=row.dataset.delay.split(',').map(Number);
+     const pass=a<=ttft && b<=tpot;
+     row.classList.toggle('pass',pass && details.open);
+     row.querySelector('small').textContent=details.open?(pass?'✓':'×'):'';
+     if(pass) good.forEach((_,i)=>good[i]+=Number(row.children[i+1].textContent));
+   });
+   const paid=[12+spare*4,10+spare*4], perHour=paid.map(n=>n*price+extra);
+   const rate=good.map(n=>n*128/20);
+   const out=lab.querySelector('output');
+   out.replaceChildren();
+   function line(label,vals){
+     const row=document.createElement('div');
+     row.className='cap-row';
+     for(const v of [label,...vals]){
+       const cell=document.createElement('span');
+       cell.textContent=v;
+       row.append(cell);
+     }
+     out.append(row);
+   }
+   line('计费卡数',paid);
+   line('元 / 时',perHour.map(v=>v.toFixed(2)));
+   line('双达标请求',good);
+   line('Goodput · 请求/s',good.map(n=>(n/20).toFixed(2)));
+   line('有效 token/s',rate);
+   line('元 / 百万有效输出',rate.map((g,i)=>g?(Math.round(perHour[i]*1e8/(3600*g))/100).toFixed(2):'未定义'));
+ }
+ lab.addEventListener('change',()=>{details.open=true;draw()});
+ details.addEventListener('toggle',draw);
+ lab.querySelector('button').onclick=()=>{inputs.forEach(x=>x.selectedIndex=Array.from(x.options).findIndex(y=>y.defaultSelected));details.open=false;draw()};
+ draw();
+})();
+</script>
+{% endif %}
