@@ -28,6 +28,7 @@
 {% endif %}
 {% if 'data-math-interactive' in article_html or 'language-math' in article_html %}<script src="/assets/learn-math.js?v={{ assets_v }}" defer></script>{% endif %}
 {% if article.slug == "batching-scheduling" %}{% include "_learn_prefix_route_js.html" %}{% endif -%}
+{% if article.slug == "quantization-memory" %}{% include "_learn_smoothquant_js.html" %}{% endif -%}
 {% if article.slug == "glm-53-flash" %}{% include "_learn_flash_state.html" %}{% endif -%}
 {% if article.slug in ['glm-5','glm-53'] %}{% include "_learn_glm_script.html" %}
 {% elif article.slug in ['hunyuan-hy4-preview','hunyuan-hy4-flash'] %}{% include '_learn_hy_structure.html' %}

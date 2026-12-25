@@ -173,7 +173,7 @@ class LearnContentTest(unittest.TestCase):
             ("kv-memory-management", 1, ['data-sys-diagram="paged_kv"']),
             ("parallel-communication", 1, ['data-sys-diagram="parallel"']),
             ("long-context-serving", 1, ['data-sys-diagram="long_ctx"']),
-            ("quantization-memory", 1, ['data-sys-diagram="quant_sys"']),
+            ("quantization-memory", 1, ['data-sys-diagram="quant_sys"', 'id="smoothquant"', 'id="sq-lab"', 'id="va-w8a8"']),
             ("speculative-decoding", 1, ['data-sys-diagram="spec_decode"']),
             ("compilation-execution", 1, ['data-sys-diagram="graph_compile"']),
             ("operator-dispatch-and-fusion", 1, ['data-op-diagram="dispatch"']),

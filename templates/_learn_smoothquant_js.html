@@ -1,0 +1,58 @@
+<script>
+(()=>{
+  const root=document.getElementById('sq-lab');
+  if(!root)return;
+  const get=s=>root.querySelector(s),alpha=get('input'),sample=get('select');
+  const X=[1,1024,2,-512],W=[2,-1,1/512,1/256];
+  const dot=(a,b)=>a.map((_,i)=>{
+    const r=i-i%2,c=i%2;
+    return a[r]*b[c]+a[r+1]*b[2+c];
+  });
+  const Y=dot(X,W),peak=a=>Math.max(...a.map(Math.abs));
+  const fmt=n=>Number(n.toPrecision(6)).toString();
+  function quant(a){
+    const step=peak(a)/127||1;
+    const q=a.map(x=>{
+      const u=Math.abs(x/step),lo=Math.floor(u);
+      const mag=Math.abs(u-lo-.5)<1e-10?lo+lo%2:Math.round(u);
+      return Math.sign(x)*Math.min(127,mag);
+    });
+    return {q,step};
+  }
+  function mat(name,a){
+    const limit=peak(a)||1;
+    const cells=a.map(x=>{
+      const color=x<0?'#dc832e':'#3987cf';
+      const digits=Number.isInteger(x)?x:x===1/512?'1/512':x===1/256?'1/256':Math.abs(x)<.001?x.toExponential(1):Number(x.toFixed(4));
+      return '<span title="'+x+'" data-value="'+x+'" style="background:color-mix(in srgb,'+color+' '+(33*Math.abs(x)/limit)+'%,var(--bg))">'+digits+'</span>';
+    });
+    return '<div><b>'+name+'</b><div class="sq-mat">'+cells.join('')+'</div></div>';
+  }
+  const pair=(a,b)=>'<div class="sq-pair">'+a+b+'</div>';
+  get('[data-input]').innerHTML=pair(mat('X · 激活',X),mat('W · 权重',W));
+  function update(smooth){
+    get('[data-answer]').hidden=false;
+    get('[data-adjust]').hidden=!smooth;
+    get('[data-raw]').setAttribute('aria-pressed',!smooth);
+    get('[data-smooth]').setAttribute('aria-pressed',smooth);
+    const t=Number(alpha.value),a=sample.selectedIndex?8:2;
+    const s=smooth?[2**(Math.log2(a*2)*t-1),2**(2*t+8)]:[1,1];
+    const x=X.map((v,i)=>v/s[i%2]),w=W.map((v,i)=>v*s[i>>1]);
+    get('output').value=t.toFixed(2);
+    get('[data-scale]').textContent='s = ['+s.map(fmt).join(', ')+']　·　测试输入固定';
+    get('[data-transform]').innerHTML=pair(mat('X′ · 每列 ÷ s',x),mat('W′ · 每行 × s',w));
+    const l=quant(x),r=quant(w),acc=dot(l.q,r.q);
+    const y=acc.map(v=>v*l.step*r.step),err=y.map((v,i)=>v-Y[i]);
+    get('[data-steps]').innerHTML='ΔX = '+fmt(l.step)+'　 ΔW = '+fmt(r.step)+
+      pair(mat('QX · INT8',l.q),mat('QW · INT8',r.q))+
+      pair(mat('整数累积',acc),mat('Ŷ · 反量化',y))+
+      pair(mat('误差 Ŷ − Y',err),'<div><b>最大绝对误差</b><br>'+fmt(peak(err))+'<br><small>Ŷ = 累积值 × ΔX × ΔW</small></div>');
+    get('.sq-info').textContent=(smooth?'两个通道都能贡献乘积。':'X 第一列与 W 第二行归零，每个乘积都有一项为零。')+
+      ' 右上角为 '+acc[1]+' × '+fmt(l.step*r.step)+' ≈ '+y[1].toFixed(4);
+  }
+  get('[data-raw]').onclick=()=>update(false);
+  get('[data-smooth]').onclick=()=>update(true);
+  alpha.oninput=sample.onchange=()=>update(true);
+  root.hidden=false;
+})();
+</script>

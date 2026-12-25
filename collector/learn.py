@@ -430,6 +430,7 @@ def _render_diagrams(fragment: str, env) -> str:
         "sys-parallel-tbo": ("_learn_systems_part2.html", {"kind": "parallel_tbo"}),
         "sys-long-ctx": ("_learn_systems_part2.html", {"kind": "long_ctx"}),
         "sys-quant-system": ("_learn_systems_part2.html", {"kind": "quant_system"}),
+        "sys-smoothquant": ("_learn_smoothquant.html", {}),
         "sys-spec-decode": ("_learn_systems_part2.html", {"kind": "spec_decode"}),
         "sys-graph-compile": ("_learn_systems_part2.html", {"kind": "graph_compile"}),
         "op-dispatch-svg": ("_learn_operators_part1.html", {"kind": "dispatch_svg"}),

@@ -1,0 +1,31 @@
+<style>
+#sq-lab{container-type:inline-size;font:14px/1.6 system-ui;color:var(--ink);border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:14px;margin:18px 0;font-variant-numeric:tabular-nums}
+#sq-lab .sq-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+#sq-lab :is(select,button,input){color:inherit;min-height:44px;cursor:pointer;box-sizing:border-box;font:inherit;max-width:100%;margin:0;accent-color:var(--acc)}
+#sq-lab :is(button,select){border:1px solid var(--line);border-radius:5px;background:var(--bg);padding:6px 10px}
+#sq-lab :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#sq-lab [aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+#sq-lab .sq-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:9px 0}
+#sq-lab .sq-mat{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:4px}
+#sq-lab .sq-mat span{text-align:center;padding:6px 0;font:14px/1.45 ui-monospace,monospace;border-radius:3px;background:var(--bg)}
+#sq-lab .sq-info{border-left:3px solid var(--acc);padding:9px 11px;background:var(--bg);margin:10px 0}
+#sq-lab small{font-size:13px}
+@container(max-width:550px){ #sq-lab .sq-pair{gap:8px} #sq-lab .sq-mat span{font-size:12px} #sq-lab .sq-pair b{font-size:13px}}
+@container(max-width:312px){ #sq-lab .sq-pair{grid-template-columns:1fr}}
+</style>
+<section id="sq-lab" aria-label="INT8 对称量化实验" hidden>
+<b>2 × 2 GEMM　·　合成输入</b>
+<div data-input></div>
+<small>实数 Y = [[4, 3], [3, −4]]　·　每个热图以零为中心，蓝正、橙负，深浅按本矩阵最大绝对值缩放。</small>
+<div class="sq-controls"><button type="button" data-raw>揭晓原始 INT8</button><button type="button" data-smooth>应用平滑</button></div>
+<div data-adjust hidden>
+<div class="sq-controls"><label>校准峰值 a　<select><option>[2, 1024]</option><option>[8, 1024]</option></select></label>
+<label for="sq-alpha">α = <output for="sq-alpha"></output></label><input type="range" id="sq-alpha" min="0" max="1" step="0.05" value="0.5"></div>
+<div data-scale></div>
+<div data-transform></div>
+</div>
+<div data-answer hidden>
+<div data-steps></div>
+<div class="sq-info" role="status"></div>
+</div>
+</section>

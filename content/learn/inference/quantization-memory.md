@@ -3,7 +3,7 @@ title: "系统视角量化优化：精度、显存与吞吐权衡"
 type: guide
 domain: inference
 status: active
-one_liner: "从离线准备、加载期 Marlin/NZ 重排到线上选型，权衡量化对精度、显存与吞吐的影响。"
+one_liner: "用 SmoothQuant 校准实验定位 INT8 误差，再看权重重排、动态量化与 KV 缓存成本。"
 prereq: [long-context-serving]
 related: []
 sources:
@@ -17,13 +17,32 @@ version: "v0.1"
 
 同一模型换成 INT4，权重文件小了，为什么首字延迟还可能上升？要分开看存储的字节、加载时的转换，以及每轮前向真正执行的算子。
 
-本篇站在**推理系统与引擎视角**（底层矩阵乘核留到第七卷），完整打通量化的“离线准备 → 加载重排 → 线上选型”全链路。先看全景图：
+先看离线校准在哪里改变数值，再看加载和执行时谁使用这些比例尺。
 
 ```learn-diagram
 sys-quant-system
 ```
 
 ## 1. 为什么量化不是“把权重存小一点”那么简单？
+
+### 同样是 INT8，为什么校准后误差能差这么多？ {#smoothquant}
+
+设两行输入代表两个 token，权重按「输入通道 × 输出通道」排列。第一项输出是 `1 × 2 + 1024 × (1/512) = 4`。**两个乘积贡献相等，小数一旦舍成零，会丢掉哪一项？**
+
+课堂实验对 X 和 W 各用一把对称量尺。每个张量的步长 Δ 为最大绝对值除以 127，全零时取 1。元素除以 Δ，取最近整数，恰好一半时向偶数舍入，再截到 [−127,127]。先看原始结果，再打开平滑。
+
+```learn-diagram
+sys-smoothquant
+```
+
+[SmoothQuant](https://arxiv.org/abs/2211.10438) 从校准样本取 X 每列的绝对峰值 a，从权重取 W 每行的绝对峰值 w。令 `sᵢ = aᵢ^α / wᵢ^(1−α)`，组成对角矩阵 S。将 X 的列除以 s，同时把 W 的对应行乘以 s。实数下 `(X S⁻¹)(S W) = X W`，变化的是舍入前各通道占用的范围。
+
+<details><summary>为什么默认样本拖动 α，误差竟然不动？</summary>
+<p>默认 a = [2,1024]，w = [2,1/256]，两个通道的 aᵢwᵢ 都等于 4。于是 sᵢ = 4^α / wᵢ，改变 α 只给两个通道乘上同一因子。重新计算每张量的步长后，这个因子抵消了。换成校准集曾见过第一列峰值 8，再试一次。</p>
+<p>α = 0.5 且默认峰值时，s = [1,512]，两把量尺都是 2/127。右上角为 (64 × −64 + 127 × 127) × 4/16129 ≈ 2.9842。这里只用校准统计确定 S，每次仍从变换后的测试张量取步长。实际应在独立验证集上选参数，不能从这两行判断最优 α。</p>
+</details>
+
+**校准决定什么？** PTQ 可用代表性样本确定缩放，无需梯度训练；QAT 把量化误差带入训练并更新参数。这里演示 W8A8 的难度迁移。[AWQ](https://arxiv.org/abs/2306.00978) 在 W4A16 等方案中利用激活识别重要权重通道并缩放，无需固定保留 1% BF16。[GPTQ](https://arxiv.org/abs/2210.17323) 逐层用二阶信息补偿权重量化误差。[KIVI](https://arxiv.org/abs/2402.02750) 针对 KV，2-bit 部分的 K 按通道、V 按 token 分组。具体后端支持要另查。
 
 ### 1.1 哪些层保留高精度？ {#11-敏感层白名单回退高精度}
 
@@ -69,6 +88,13 @@ sys-quant-system
 以 62 层、8 个 KV 头、头维 128 为例，TP=4 均分 KV 头。8192 个输入位置共 2 × 62 × 8 × 128 × 8192 个元素。固定权重、负载和缓存初态，关闭投机，只将每元素 2 B 的 BF16 换成 1 B 的 FP8，记录缩放方案。
 
 仅算已写入的 prompt 数据，逻辑总量从 1984 降到 992 MiB，每 rank 从 496 降到 248 MiB，未计 scale 和页管理。减半的是 KV 元素占用，权重不变，缩放因子还会占用空间。反量化也有开销，因此要对照 TTFT、TPOT、输出吞吐和失败数。固定输入先做[跨页精度检查](/learn/inference/accuracy-eval-methods#execution-case)，再查长文检索和任务得分。
+
+<details><summary>GLM-5.2 的 W4A4C8，为什么还要分三处核对？</summary>
+<p>仅看 <a href="https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/tutorials/models/GLM5.2.html">VA 0.35.0rc 的 950PR/950DT 示例</a>，与下文动态 Linear 的代码快照分开。</p>
+<ul><li><a href="https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/user_guide/feature_guide/quantization.html">ModelSlim</a> 的 checkpoint 描述决定各层权重与激活方案，敏感层可以保留更高精度。</li>
+<li>主注意力 SFA 启用 FP8 缓存时，压缩 latent 每 128 个元素一组，共用 scale；RoPE 部分仍为 BF16。</li>
+<li>Indexer 另配缓存类型。该 FP8 路径先旋转 Q、K，再逐 token 量化，缓存旋转后的 K 及对应 FP32 scale。敏感层可配置高精度回退，需逐层查实际 dtype、布局和启用项。</li></ul>
+</details>
 
 ## 4. 两行 INT8 完全相同，为什么输出差一倍？ {#va-w8a8}
 
