@@ -33,7 +33,7 @@
 #ak-lab [aria-pressed=true]{border-color:var(--acc);box-shadow:inset 3px 0 var(--acc);font-weight:bold}
 #ak-lab header,#ak-lab footer{display:flex;gap:6px;flex-wrap:wrap;align-items:center;position:static;background:none;padding:0;min-height:0;margin:0;border:none}
 #ak-lab select{margin-left:auto}
-#ak-lab .akbar{display:grid;grid-template-columns:64px 1fr 76px;gap:5px;width:100%;align-items:center;text-align:left;margin:6px 0}
+#ak-lab .akbar{display:grid;grid-template-columns:minmax(230px,40%) 1fr 76px;gap:5px;width:100%;align-items:center;text-align:left;margin:6px 0}
 #ak-lab .akbar b{text-align:right}
 #ak-lab .akbar span{background:var(--line);height:12px}
 #ak-lab i{display:block;height:100%;background:#3183bc}
@@ -44,8 +44,15 @@
 #ak-lab .akcold{display:grid;grid-template-columns:1.4fr 1fr 1fr;align-items:center;text-align:right;font-size:13px;gap:6px 3px;margin:10px 0}
 #ak-lab .akcold :nth-child(3n+1){text-align:left}
 #ak-lab footer{justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}
-@container(max-width:530px){ #ak-lab .akgrid{grid-template-columns:1fr} #ak-lab select{width:100%} #ak-lab .akbar{grid-template-columns:56px 1fr 70px;font-size:13px} }
+@container(max-width:530px){ #ak-lab .akgrid{grid-template-columns:1fr} #ak-lab select{width:100%} #ak-lab .akbar{grid-template-columns:1fr 74px;font-size:13px} #ak-lab .akbar small{grid-column:1/-1} }
+#ak-lab .akbar small{font-size:13px;pointer-events:none}
+#ak-table table{display:table;width:100%;margin:0;font-size:13px;white-space:nowrap;text-align:right}
+#ak-table :is(th,td){text-align:right;padding:8px 6px}
+#ak-table{overflow:auto;margin:10px 0;font-variant-numeric:tabular-nums}
+#ak-table :is(th,td):nth-child(3){text-align:left}
 </style>
+<div id="ak-table" tabindex="0" role="region" aria-label="六点实测结果，可横向滚动"><table>
+<thead><tr><th>Input<br>tokens</th><th>Output<br>tokens</th><th>并发上限 / 目标 QPS</th><th>在途<br>平均 / 峰值</th><th>输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>Max ITL<br>ms</th></tr></thead><tbody></tbody></table></div>
 <section id="ak-lab" aria-label="4P4D 实测比较">
 <header><button aria-pressed="true">Offline</button><button aria-pressed="false">Online</button>
 <select aria-label="比较指标">
@@ -69,16 +76,22 @@ const rows=[
 const cold=[[1,null,153.44,null,null,null,null,null,null,32224,99.609,null],
 [5,null,663.64,null,null,29578,null,null,null,32713,6.64,null]]
 const modes=lab.querySelectorAll('header button'),bars=lab.querySelectorAll('.akbar')
+const occ=[[0.9992,1],[15.6719,16],[30.3398,32],[6.9781,17],[17.4964,31],[27.9944,41]]
+const mode=(r,i)=>i<3?'Offline · 上限 '+r[0]:'Online · 目标 '+r[0]+' QPS'
+const load='输入 1024 / 13888 · 输出 128'
+document.querySelector('#ak-table tbody').innerHTML=rows.map((r,i)=>'<tr>'+[
+ '1024 / 13888',128,mode(r,i),occ[i].join(' / '),r[2].toFixed(2),r[5].toFixed(3),r[8].toFixed(3),r[9].toFixed(3)
+].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')
 let m=0,j=0
 function render(){
  const data=rows.slice(3*m,3*m+3),k=+el('select').value,r=data[j]
- const unit=x=>m?x+' QPS':'C'+x
+ const unit=x=>m?'目标 '+x+' QPS':'并发上限 '+x
  const top=Math.max(...data.map(x=>x[k]))
  modes.forEach((b,i)=>b.setAttribute('aria-pressed',i===m))
  bars.forEach((b,i)=>{
    b.setAttribute('aria-pressed',i===j)
    const v=data[i][k]
-   b.innerHTML=unit(data[i][0])+'<span><i style="width:'+100*v/top+'%"></i></span><b>'+v.toFixed(k===11?5:2)+'</b>'
+   b.innerHTML='<small>'+load+'<br>'+unit(data[i][0])+' · 在途均值 / 峰值 '+occ[m*3+i].join(' / ')+'</small><span><i style="width:'+100*v/top+'%"></i></span><b>'+v.toFixed(k===11?5:2)+'</b>'
  })
  el('.akgrid').innerHTML=[
  [unit(r[0])+' · 实际 / Goodput (req/s)',r[1]+' / '+r[11]],
@@ -87,15 +100,15 @@ function render(){
  ['TPOT P50 / P90 (ms)',r[7].toFixed(3)+' / '+r[8].toFixed(3)],
  ['Max-ITL (ms)',r[9]],['Strict SLO',r[10]+'%']
  ].map(([a,b])=>'<div>'+a+'<b>'+b+'</b></div>').join('')
- el('.aklabel').textContent='首点对照 · '+unit(data[0][0])+'（— 未列出）'
+ el('.aklabel').textContent='首点对照 · '+load+' · '+unit(data[0][0])+'（— 未列出）'
  el('.akcold').innerHTML=['指标','首轮','暖补测',...[[2,'输出 tok/s'],[5,'TTFT P90 ms'],[9,'Max-ITL ms'],[10,'达标率 %']].flatMap(([i,s])=>[s,cold[m][i]??'—',i===2?data[0][i].toFixed(2):data[0][i]])].map(x=>'<span>'+x+'</span>').join('')
 }
 modes.forEach((b,i)=>b.onclick=()=>{m=i;j=0;render()})
 bars.forEach((b,i)=>b.onclick=()=>{j=i;render()})
 el('select').onchange=render
 el('footer button').onclick=()=>{
- const csv=['date,mode,measured,cold_label,concurrency_or_qps,req_s,out_tok_s,avg_per_card,ttft50_ms,ttft90_ms,ttft99_ms,tpot50_ms,tpot90_ms,max_itl_ms,strict_pct,goodput_req_s',
- ...rows.concat(cold).map((r,i)=>['2026-12-26',i<3||i===6?'offline':'online',true,i>=6?'cold_first':i%3?'original':'warm_retest',...r].join(','))].join('\r\n')
+ const csv=['date,mode,measured,cold_label,input_short_tokens,input_long_tokens,short_requests,long_requests,input_mean_tokens,output_tokens,concurrency_limit,target_qps,avg_inflight,peak_inflight,req_s,out_tok_s,avg_per_card,ttft50_ms,ttft90_ms,ttft99_ms,tpot50_ms,tpot90_ms,max_itl_ms,strict_pct,goodput_req_s',
+ ...rows.concat(cold).map((r,i)=>['2026-12-26',i<3||i===6?'offline':'online',true,i>=6?'cold_first':i%3?'original':'warm_retest',1024,13888,192,64,4240,128,i<3||i===6?r[0]:null,i<3||i===6?null:r[0],...(occ[i]||[null,null]),...r.slice(1)].join(','))].join('\r\n')
  const a=document.createElement('a')
  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
  a.download='autokernel-4p4d-20261226.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)

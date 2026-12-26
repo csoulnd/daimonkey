@@ -358,6 +358,8 @@ def _finalize_site(env, seo_exclude: set[str] | None = None) -> dict:
 
     from .frontier import render as render_frontier
     (DIST_DIR / 'inference.html').write_text(render_frontier())
+    from . import benchmarks
+    benchmarks.build(DIST_DIR)
 
     # 2) 站内搜索索引：只读连接，绝不写库
     try:
@@ -382,7 +384,7 @@ def _finalize_site(env, seo_exclude: set[str] | None = None) -> dict:
         seo_exclude = _seo_exclude(registry())
     try:
         result["sitemap"] = str(seo.write_sitemap(
-            DIST_DIR, seo.site_base_url(), exclude=seo_exclude))
+            DIST_DIR, seo.site_base_url(), exclude=set(seo_exclude) | {benchmarks.LEGACY}))
     except Exception:
         log.exception("[sitegen] sitemap.xml 生成失败（已跳过）")
 

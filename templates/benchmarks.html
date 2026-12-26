@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ report.title if report else '测试报告' }} · InferTech 观察站{% endblock %}
+{% block head_extra %}
+<style>
+.bm{max-width:1040px;margin:12px auto 80px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bm h1{font-size:clamp(24px,3vw,34px);line-height:1.35;margin:14px 0}
+.bm .bm-meta,.bm nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}
+.bm .bm-meta{font-size:14px;color:var(--dim)}
+.bm .bm-status{color:var(--acc);font-weight:650}
+.bm nav{margin:20px 0;border-block:1px solid var(--line);padding:6px 0}
+.bm nav a,.bm .bm-read{display:inline-flex;min-height:44px;align-items:center}
+.bm .bm-record{padding:clamp(16px,3vw,32px);margin-top:22px;border:1px solid var(--line);border-top:3px solid var(--acc);border-radius:8px;background:var(--panel)}
+.bm h2{line-height:1.45;scroll-margin-top:85px}
+.bm .markdown-body{min-width:0;max-width:100%}
+.bm pre{max-width:100%;overflow:auto;white-space:pre}
+.bm :not(pre)>code{white-space:normal;overflow-wrap:anywhere}
+.bm p{max-width:80ch}
+</style>
+{% endblock %}
+{% block content %}
+<div class="bm">
+{% if report %}
+<a href="{{ index }}">← 测试报告</a>
+<h1{% if report.slug == "autokernel-4p4d" %} id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊"{% endif %}>{{ report.title }}</h1>
+<div class="bm-meta"><time>{{ report.date }}</time><span>{{ report.hardware }}</span><span class="bm-status">{{ report.status }}</span></div>
+<nav aria-label="报告目录">{% for id,name in [('summary','结论'),('bench','结果与 CSV'),('topology','拓扑'),('deploy','部署'),('workload','负载'),('run','测试命令'),('metrics','指标'),('jit','异常'),('limits','边界与回收')] %}<a href="#{{ id }}">{{ name }}</a>{% endfor %}</nav>
+<article class="markdown-body">{{ body|safe }}</article>
+{% else %}
+<h1>测试报告</h1>
+<p class="dim">按测试日期收录运行环境、复现命令、实测结果与异常记录。</p>
+{% for r in reports %}
+<article class="bm-record">
+<div class="bm-meta"><time>{{ r.date }}</time><span class="bm-status">{{ r.status }}</span></div>
+<h2><a href="{{ index }}/{{ r.slug }}">{{ r.title }}</a></h2>
+<strong>{{ r.hardware }}</strong>
+<p>{{ r.mode }}</p>
+<a class="bm-read" href="{{ index }}/{{ r.slug }}">查看报告 →</a>
+</article>
+{% endfor %}
+{% endif %}
+</div>
+{% endblock %}

@@ -50,14 +50,13 @@ eval-overview-svg
 3. **同长度分布与同冷热缓存**：性能压测必须显式声明 `(ISL, OSL)` 长度分布以及 Prefix Cache 是冷启动还是指定命中率；
 4. **基线优先**：所有优化结果必须与同一套受控环境下的 **BF16 官方基线** 并排呈现。
 
-## 3. 本卷 7 篇导览 {#3-本卷-4-篇导览}
+## 3. 本卷 6 篇导览 {#3-本卷-4-篇导览}
 
 1. **[性能评测指标与压测方法](/learn/inference/perf-benchmark-metrics)**：系统梳理 TTFT、TPOT、ITL 分位、Goodput、MFU/MBU 与帕累托前沿曲线，拆解五大“假跑分”陷阱与主流压测工具；
 2. **[故障诊断](/learn/inference/ttft-diagnosis)** 用三条同样慢的请求区分排队、计算与交接。
 3. **[容量规划与成本](/learn/inference/capacity-planning)** 通过 P/D 组级供给和逐请求达标记录估算单位成本。
-4. **[AutoKernel 4P+4D 实战](/learn/inference/autokernel-4p4d-practice)** 复现单机八卡测试，比较首轮和暖缓存下的达标率。
-5. **[精度评测方法与误差归因](/learn/inference/accuracy-eval-methods)**：拆解「L1 Logits 微观对齐 → L2 分布快筛 → L3 生成式回归」三层金字塔，以及 5 分钟锁定故障层的逐层二分诊断法；
-6. **[主流评测数据集地图](/learn/inference/mainstream-datasets)**：盘点 2026 年通用、数学推理、代码/SWE、长上下文与 Agent/多模态五大维度的权威数据集，并给出不同推理变更的“黄金最小回归组合”。
+4. **[精度评测方法与误差归因](/learn/inference/accuracy-eval-methods)**：拆解「L1 Logits 微观对齐 → L2 分布快筛 → L3 生成式回归」三层金字塔，以及 5 分钟锁定故障层的逐层二分诊断法；
+5. **[主流评测数据集地图](/learn/inference/mainstream-datasets)**：盘点 2026 年通用、数学推理、代码/SWE、长上下文与 Agent/多模态五大维度的权威数据集，并给出不同推理变更的“黄金最小回归组合”。
 
 接下来进入[性能评测指标与压测方法：TTFT、TPOT、Goodput 与压测工具](/learn/inference/perf-benchmark-metrics)，先把性能这笔账测准。
 

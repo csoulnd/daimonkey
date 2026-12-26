@@ -173,6 +173,7 @@
       {% endfor %}
       <a href="/inference" data-path="/inference"><svg class="ti" aria-hidden="true"><use href="#i-index"/></svg>推理前沿</a>
       <a href="/learn" data-path="/learn"><svg class="ti" aria-hidden="true"><use href="#i-learn"/></svg>推理基础</a>
+      <a href="/test-reports" data-path="/test-reports"><svg class="ti" aria-hidden="true"><use href="#i-report"/></svg>测试报告</a>
       <div class="tree-group auth-only">个人工作台</div>
       <a href="/reports" data-path="/reports" class="auth-only"><svg class="ti" aria-hidden="true"><use href="#i-report"/></svg>报告厅</a>
       <a href="/knowledge" data-path="/knowledge" class="auth-only"><svg class="ti" aria-hidden="true"><use href="#i-book"/></svg>个人知识库</a>
@@ -201,6 +202,8 @@
           <button id="btn-kb-update" type="button" class="auth-only" title="从 GitHub 同步知识库代码仓（约 10~60 秒），不重采榜单数据"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> 同步知识库</button>
           {% elif learn_page %}
           <span class="asof">{{ learn_meta.count }}/{{ learn_meta.total }} 篇 · 课程更新 {{ learn_meta.updated[:10] if learn_meta.updated else '—' }}</span>
+          {% elif benchmark_page %}
+          <span class="asof">公开测试报告</span>
           {% elif frontier_page %}
           <span class="asof">精选核验 {{ review }}</span>
           {% elif reports_page %}
@@ -230,6 +233,8 @@
         <p class="dim">内容来自 <a href="{{ kb.url }}">csoulnd / InferTechNote</a>，以 GitHub 仓库为准；本站提供只读快照。外部子模块通过原仓库链接访问。</p>
         {% elif learn_page %}
         <p class="dim">学习篇建立理解，专题笔记与实验记录帮助查证和复用。</p>
+        {% elif benchmark_page %}
+        <p class="dim">测试结果仅适用于报告所列环境、版本与负载。</p>
         {% elif frontier_page %}
         <p class="dim">技术精选由本站核对原文。版本线索仅供追踪。</p>
         {% elif reports_page %}
