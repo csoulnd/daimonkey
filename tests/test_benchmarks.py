@@ -13,8 +13,10 @@ class Reports(unittest.TestCase):
             url = '/test-reports/autokernel-4p4d'
             self.assertIn(url, (root/'test-reports.html').read_text())
             detail = (root/(url[1:]+'.html')).read_text()
-            for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-lab'):
+            for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
+            self.assertNotIn('ak-lab', detail)
+            self.assertEqual(detail.count('<pre>'), 3)
             self.assertIn('27.9944', detail)
             self.assertNotIn('noindex', detail)
             redirect = (root/(benchmarks.LEGACY[1:]+'.html')).read_text()

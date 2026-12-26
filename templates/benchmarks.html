@@ -15,15 +15,18 @@
 .bm pre{max-width:100%;overflow:auto;white-space:pre}
 .bm :not(pre)>code{white-space:normal;overflow-wrap:anywhere}
 .bm p{max-width:80ch}
+.bm .markdown-body h2{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:20px 0 8px;font-size:18px}
+.bm button{background:var(--panel);color:var(--acc);border:1px solid var(--line);border-radius:6px;min-height:40px;font:14px system-ui;padding:8px;cursor:pointer;white-space:nowrap}
+.bm [id]{scroll-margin-top:84px}
+.bm pre code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
 </style>
 {% endblock %}
 {% block content %}
 <div class="bm">
 {% if report %}
 <a href="{{ index }}">← 测试报告</a>
-<h1{% if report.slug == "autokernel-4p4d" %} id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊"{% endif %}>{{ report.title }}</h1>
-<div class="bm-meta"><time>{{ report.date }}</time><span>{{ report.hardware }}</span><span class="bm-status">{{ report.status }}</span></div>
-<nav aria-label="报告目录">{% for id,name in [('summary','结论'),('bench','结果与 CSV'),('topology','拓扑'),('deploy','部署'),('workload','负载'),('run','测试命令'),('metrics','指标'),('jit','异常'),('limits','边界与回收')] %}<a href="#{{ id }}">{{ name }}</a>{% endfor %}</nav>
+<div id="summary"><h1{% if report.slug == "autokernel-4p4d" %} id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊"{% endif %}>{{ report.title }}</h1></div>
+<div class="bm-meta" id="hardware">{{ report.date }} · 1017 真实权重 · 8 × 950DT（96 GiB、28 Cube / 卡）· 4P+4D · arm64 · 驱动 25.6.t6 · CANN 9.2.1 <a href="#bench">数据汇总 ↓</a></div>
 <article class="markdown-body">{{ body|safe }}</article>
 {% else %}
 <h1>测试报告</h1>

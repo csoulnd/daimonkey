@@ -43,11 +43,10 @@ def build(dist):
             md = (ROOT/'content/test-reports'/(r['slug']+'.md')).read_text()
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list'])
             if r['slug'] == 'autokernel-4p4d':
-                for kind in ('topology', 'results'):
-                    marker = '<!-- '+kind+' -->'
-                    if body.count(marker) != 1:
-                        raise ValueError(marker)
-                    body = body.replace(marker, env.get_template('_benchmark_ak.html').render(kind=kind))
+                marker = '<!-- results -->'
+                if body.count(marker) != 1:
+                    raise ValueError(marker)
+                body = body.replace(marker, env.get_template('_benchmark_ak.html').render())
         html = env.get_template('benchmarks.html').render(
             site=reg['site'], meta={}, benchmark_page=True, nav_directions=nav,
             report=r, reports=REPORTS, body=body, index=INDEX,
