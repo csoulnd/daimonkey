@@ -2,7 +2,7 @@
 # MODEL_DIR=/absolute/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh [--prepare-only]
 # WORKDIR optional: new or empty directory. Use only on an idle, dedicated 8 x 950DT host.
 # Review pinned Compose first: privileged, host IPC/network, devices, driver mounts.
-# Reserve >=256 GiB /dev/shm. The container and JIT cache are retained.
+# Allow space for two ~189 GiB Engram tables plus runtime headroom in /dev/shm. The container and JIT cache are retained.
 set -euo pipefail
 : "${MODEL_DIR:?Specify an absolute MODEL_DIR containing the 1017 weights and tokenizer}"
 [[ $# == 0 || ( $# == 1 && $1 == --prepare-only ) ]] || exit 2
@@ -64,6 +64,10 @@ if [[ ${1:-} == --prepare-only ]]; then
 fi
 existing=$(docker ps -aq --filter 'name=^/autokernel-4p4d$')
 [[ -z $existing ]] || { echo "Container autokernel-4p4d already exists"; exit 2; }
+# Private namespace for this run. A .ready marker cannot identify weights.
+# Never remove other jobs' files. Reclaim only this directory after all users exit.
+shm=$(mktemp -d /dev/shm/ak-4p4d.XXXXXXXXXXXX)
+printf 'Engram directory: %s\n' "$shm"
 docker compose --env-file test-configs/compose.env \
   -f source/dt950/docker/docker-compose.yml run -d -T --no-deps \
   --pull never --name autokernel-4p4d \
@@ -74,7 +78,13 @@ bench() {
   local name=$1
   shift
   test ! -e "$OUTPUT_DIR/$name"
-  docker exec -e DEEPINFER_ENGRAM_SHM_PATH=/dev/shm/autokernel-example.bin \
+  local file="$shm/$2.bin"
+  [[ $1 == --mode && ( $2 == offline || $2 == online ) ]] || exit 2
+  if [[ $name == "$2" ]]; then
+    [[ ! -e $file && ! -L $file && ! -e $file.ready && ! -L $file.ready ]] ||
+      { echo "Engram path already exists: $file"; exit 2; }
+  fi
+  docker exec -e DEEPINFER_ENGRAM_SHM_PATH="$file" \
     -w "$root" autokernel-4p4d bash -c '
       source /usr/local/Ascend/ascend-toolkit/set_env.sh &&
       source /usr/local/Ascend/cann-9.2.1/share/info/ascendnpu-ir/bin/set_env.sh &&

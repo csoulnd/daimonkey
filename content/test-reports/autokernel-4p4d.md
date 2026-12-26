@@ -22,20 +22,21 @@ docker compose --env-file test-configs/compose.env \
 docker exec -it -w /workspace/autokernel-deepseek-v4.1-flash-dt950-4p4d autokernel-4p4d bash
 ```
 
-## 容器内环境 {#run}
+## 同一容器 Shell 内执行 {#run}
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
 source /usr/local/Ascend/cann-9.2.1/share/info/ascendnpu-ir/bin/set_env.sh
 source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=${ATB_CXX_ABI:-1}
-export DEEPINFER_ENGRAM_SHM_PATH=/dev/shm/autokernel-example.bin
+AK_SHM=$(mktemp -d /dev/shm/ak-4p4d.XXXXXXXXXXXX)
 ```
 
-Compose 注入 `DEEPINFER_ACCELERATOR=ascend` 和 `DEEPINFER_MODEL_DIR=/models/DeepSeek-V4.1-Flash-1017`。TILELANG_CACHE_ROOT 持久化编译缓存，DEEPINFER_ENGRAM_SHM_PATH 指定 Engram 共享内存文件。
+Compose 注入 `DEEPINFER_ACCELERATOR=ascend` 和 `DEEPINFER_MODEL_DIR=/models/DeepSeek-V4.1-Flash-1017`。TILELANG_CACHE_ROOT 持久化编译缓存，两种模式各留一份约 189 GiB 的 Engram 共享表，需另留运行余量。
 
 ## Offline {#offline}
 
 ```bash
+export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/offline.bin"
 python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 1 16 32 \
   --d-slots 12 --treespark 1 --qkv-comp 1 \
   --output-tokens 128 --workload /datasets/workload_eval.json \
@@ -45,13 +46,14 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 
 ## Online {#online}
 
 ```bash
+export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/online.bin"
 python benchmarks/run_dt950_bench.py --system 4p4d --mode online --qps 5 10 13 \
   --d-slots 12 --treespark 1 --qkv-comp 1 \
   --output-tokens 128 --workload /datasets/workload_eval.json \
   --warmup /datasets/workload_warmup.json --output-dir runs/online
 ```
 
-原生 runner 直接初始化引擎。暖补测分别改用 `--concurrency 1 --output-dir runs/warm-c1` 和 `--qps 5 --output-dir runs/warm-q5`，其余参数不变。
+原生 runner 直接初始化引擎。暖补测分别改用 `--concurrency 1 --output-dir runs/warm-c1` 和 `--qps 5 --output-dir runs/warm-q5`，复用各自的共享表。首轮含延迟编译，缓存状态会影响耗时。
 
 **可调**：并发、QPS、输出长度、每个 D rank 的槽位数、TreeSpark 和 QKV 补偿。后三项按默认值 12 / 1 / 1 显式传入。
 
