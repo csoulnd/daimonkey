@@ -52,6 +52,8 @@ def build(dist):
             report=r, reports=REPORTS, body=body, index=INDEX,
             meta_desc=r['title'] if r else '公开性能测试报告、版本与运行条件、实测结果。')
         write(INDEX + ('/'+r['slug'] if r else ''), re.sub(r'/(assets/[\w.-]+)\?v=', version, html))
+    write_script = dist / "test-reports/autokernel-4p4d.sh"
+    write_script.write_bytes((ROOT / "content/test-reports/autokernel-4p4d.sh").read_bytes())
     write(LEGACY, """<!doctype html><html lang="zh"><meta charset="utf-8">
 <meta name="robots" content="noindex"><title>测试报告已迁移</title>
 <a href="/test-reports/autokernel-4p4d">打开 AutoKernel 4P+4D 测试报告</a>

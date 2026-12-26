@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# MODEL_DIR=/absolute/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh [--prepare-only]
+# WORKDIR optional: new or empty directory. Use only on an idle, dedicated 8 x 950DT host.
+# Review pinned Compose first: privileged, host IPC/network, devices, driver mounts.
+# Reserve >=256 GiB /dev/shm. The container and JIT cache are retained.
+set -euo pipefail
+: "${MODEL_DIR:?Specify an absolute MODEL_DIR containing the 1017 weights and tokenizer}"
+[[ $# == 0 || ( $# == 1 && $1 == --prepare-only ) ]] || exit 2
+for tool in git python3 docker; do command -v "$tool" >/dev/null; done
+docker compose version
+docker info >/dev/null
+[[ $MODEL_DIR == /* && -r "$MODEL_DIR/config.json" && -r "$MODEL_DIR/tokenizer.json" ]] || exit 2
+compgen -G "$MODEL_DIR/*.safetensors" >/dev/null || { echo "Missing weights"; exit 2; }
+if [[ -z ${WORKDIR:-} ]]; then WORKDIR=$(mktemp -d /var/tmp/ak-4p4d.XXXXXXXX); fi
+for path in "$MODEL_DIR" "$WORKDIR"; do
+  [[ $path =~ ^/[a-zA-Z0-9_./-]+$ ]] || { echo "Use simple absolute paths"; exit 2; }
+done
+mkdir -p "$WORKDIR"
+[[ -z $(ls -A "$WORKDIR") ]] || { echo "WORKDIR must be empty"; exit 2; }
+export MODEL_DIR WORKDIR
+printf 'WORKDIR=%s\n' "$WORKDIR"
+export DATASET_DIR="$WORKDIR/datasets" OUTPUT_DIR="$WORKDIR/runs"
+test -r "$MODEL_DIR/tokenizer.json" && test -r "$MODEL_DIR/config.json" || { echo "检查 MODEL_DIR"; exit 1; }
+mkdir -p "$DATASET_DIR" "$OUTPUT_DIR" "$WORKDIR"/{jit-cache,test-configs}
+cd "$WORKDIR"
+git clone https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d.git source
+git -C source checkout --detach 4aaa869f6602bab0a4d872414565f67b68a03255
+export IMAGE_TAG=autokernel-opensource.tencentcloudcr.com/deepinfer-opensource/autokernel-deepseek-v4.1-flash-dt950-4p4d@sha256:5a09b35dba887c194645afe19493319e29824336568d16f07161cc465bf49e35
+docker pull "$IMAGE_TAG"
+python3 - <<'PY'
+import hashlib, json, os, random
+from pathlib import Path
+
+tok = json.loads((Path(os.environ["MODEL_DIR"]) / "tokenizer.json").read_bytes())
+vocab, added = tok["model"]["vocab"], tok.get("added_tokens", [])
+ids = set(vocab.values() if isinstance(vocab, dict) else range(len(vocab)))
+ids.difference_update(t["id"] for t in added if t.get("special"))
+ids = sorted(i for i in ids if 100 <= i < 30000)
+
+for name, count, seed, expected in [
+    ("eval", 256, 20261226, "2ef49b2057897af67117583ae167e908c399b71ddacd0e9ca06cd3450be07c3e"),
+    ("warmup", 16, 20261227, "3f05cb4dd36be85cf641556e99a7be893b875b5a81d5250e400c40438d194aef"),
+]:
+    rng, rows = random.Random(seed), []
+    for i in range(count):
+        long = (i // 4) % 4 == i % 4
+        n = 13886 if long else 1022
+        src = "synthetic_long_13888" if long else "synthetic_short_1024"
+        rows.append(dict(req_idx=i, source=src, prompt_len=n,
+                         prompt_token_ids=rng.choices(ids, k=n), max_tokens=128))
+    path = Path(os.environ["DATASET_DIR"]) / f"workload_{name}.json"
+    path.write_bytes(json.dumps(rows, separators=(",", ":")).encode())
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    print(path.name, actual)
+    if actual != expected:
+        raise SystemExit("SHA-256 不匹配，请核对 1017 词表和特殊 ID")
+PY
+printf '%s\n' "IMAGE_TAG=$IMAGE_TAG" "MODEL_DIR=$MODEL_DIR" \
+  "DATASET_DIR=$DATASET_DIR" "OUTPUT_DIR=$OUTPUT_DIR" > test-configs/compose.env
+
+if [[ ${1:-} == --prepare-only ]]; then
+  printf 'cd %q\n' "$WORKDIR"
+  exit 0
+fi
+existing=$(docker ps -aq --filter 'name=^/autokernel-4p4d$')
+[[ -z $existing ]] || { echo "Container autokernel-4p4d already exists"; exit 2; }
+docker compose --env-file test-configs/compose.env \
+  -f source/dt950/docker/docker-compose.yml run -d -T --no-deps \
+  --pull never --name autokernel-4p4d \
+  -v "$WORKDIR/jit-cache:/workspace/ak-jit-cache" \
+  -e TILELANG_CACHE_ROOT=/workspace/ak-jit-cache autokernel-4p4d sleep infinity
+root=/workspace/autokernel-deepseek-v4.1-flash-dt950-4p4d
+bench() {
+  local name=$1
+  shift
+  test ! -e "$OUTPUT_DIR/$name"
+  docker exec -e DEEPINFER_ENGRAM_SHM_PATH=/dev/shm/autokernel-example.bin \
+    -w "$root" autokernel-4p4d bash -c '
+      source /usr/local/Ascend/ascend-toolkit/set_env.sh &&
+      source /usr/local/Ascend/cann-9.2.1/share/info/ascendnpu-ir/bin/set_env.sh &&
+      source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=${ATB_CXX_ABI:-1} &&
+      exec "$@"' -- python benchmarks/run_dt950_bench.py \
+    --system 4p4d "$@" --d-slots 12 --treespark 1 --qkv-comp 1 --output-tokens 128 \
+    --workload /datasets/workload_eval.json --warmup /datasets/workload_warmup.json \
+    --output-dir "$root/runs/$name" 2>&1 | tee "$OUTPUT_DIR/$name.log"
+}
+bench offline --mode offline --concurrency 1 16 32
+bench online --mode online --qps 5 10 13
+# 缓存就绪后，仅补测两组首点，保留原始目录
+bench warm-c1 --mode offline --concurrency 1
+bench warm-q5 --mode online --qps 5

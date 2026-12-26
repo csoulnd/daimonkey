@@ -16,7 +16,9 @@ class Reports(unittest.TestCase):
             for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 4)
+            self.assertEqual(detail.count('<pre>'), 5)
+            self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
+            self.assertNotIn('import hashlib', detail)
             self.assertIn('27.9944', detail)
             self.assertNotIn('noindex', detail)
             redirect = (root/(benchmarks.LEGACY[1:]+'.html')).read_text()
