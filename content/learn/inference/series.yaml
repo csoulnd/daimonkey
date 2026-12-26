@@ -106,6 +106,7 @@ parts:
       - perf-benchmark-metrics
       - ttft-diagnosis
       - capacity-planning
+      - autokernel-4p4d-practice
       - accuracy-eval-methods
       - mainstream-datasets
   - id: source

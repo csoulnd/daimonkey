@@ -23,12 +23,12 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 67)
+        self.assertEqual(inference["total"], 68)
         systems = next(p for p in inference["parts"] if p["id"] == "systems")
         self.assertEqual(systems["chapters"][-1]["slug"], "serving-readiness")
         practice = next(p for p in inference["parts"] if p["id"] == "practice")
-        self.assertEqual([a["slug"] for a in practice["chapters"]][1:5],
-                         ["perf-benchmark-metrics", "ttft-diagnosis", "capacity-planning", "accuracy-eval-methods"])
+        self.assertEqual([a["slug"] for a in practice["chapters"]][1:6],
+                         ["perf-benchmark-metrics", "ttft-diagnosis", "capacity-planning", "autokernel-4p4d-practice", "accuracy-eval-methods"])
         self.assertEqual(inference["parts"][-1]["chapters"][2]["slug"], "ascend-graph")
         self.assertEqual(inference["parts"][-1]["chapters"][1]["slug"], "ascend-token")
         self.assertEqual(len(inference["parts"]), 9)
@@ -37,6 +37,17 @@ class LearnContentTest(unittest.TestCase):
         planned = [c for p in inference["parts"] for c in p["chapters"] if c.get("planned")]
         self.assertEqual(planned, [])
         self.assertTrue(all(c.get("title") and c.get("url") is None for c in planned))
+
+    def test_ak_practice(self) -> None:
+        articles = {a["slug"]: a for s in learn.load_all() for a in s["articles"]}
+        env = Environment(loader=FileSystemLoader(learn.ROOT / "templates"), autoescape=True)
+        slug = "autokernel-4p4d-practice"
+        fragment, _ = learn._render_markdown(
+            articles[slug]["body"], "inference", slug, set(articles), set())
+        html = learn._render_diagrams(fragment, env)
+        for marker in ('id="ak-lab"', 'id="ak-title"', 'id="bench"', '1668.03849',
+                       '1574.56343', '32713', '99.609', 'TILELANG_CACHE_ROOT'):
+            self.assertIn(marker, html)
 
     def test_ttft_trace(self) -> None:
         articles = {a["slug"]: a for s in learn.load_all() for a in s["articles"]}

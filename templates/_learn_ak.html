@@ -1,0 +1,106 @@
+{% if kind == 'topology' %}
+<svg viewBox="0 0 472 454" role="img" aria-labelledby="ak-title ak-desc" style="display:block;width:100%;max-width:628px;margin:20px auto;color:var(--ink);font:20px system-ui;font-variant-numeric:tabular-nums" fill="currentColor" text-anchor="middle">
+<title id="ak-title">8 × 950DT · 单机 YoCo 交接</title>
+<desc id="ak-desc">NPU 0 到 3 分别将共享状态和至多 140 个尾部位置的边界激活送到 4 到 7。Decode 组完成尾段，生成首个 token，随后执行完整模型。</desc>
+<rect x="1" y="1" width="470" height="452" fill="var(--panel)" stroke="var(--line)" rx="12"/>
+<text x="18" y="32" text-anchor="start" font-weight="700">01  Prefill</text><text x="454" y="32" text-anchor="end">L0–19 + L20 boundary</text>
+<rect x="16" y="46" width="440" height="50" fill="#3887d8" opacity=".12"/>
+<rect x="16" y="265" width="440" height="50" fill="#149c86" opacity=".13"/>
+{% for i in range(4) %}
+<g transform="translate({{71+i*110}},0)">
+<rect x="-48" y="51" width="96" height="40" rx="4" fill="none" stroke="#408ed5"/>
+<text y="78" font-weight="600">NPU {{i}}</text>
+<path d="M0 91V131 M0 226V260" stroke="#4395b9" stroke-width="2.5"/>
+<path d="M-6 255H6L0 264Z" fill="#4395b9"/>
+<rect x="-48" y="270" width="96" height="40" rx="4" fill="none" stroke="#189c88"/>
+<text y="297" font-weight="600">NPU {{i+4}}</text>
+</g>
+{% endfor %}
+<rect x="16" y="131" width="440" height="95" fill="none" rx="6" stroke="#4395b9" stroke-dasharray="5 4"/>
+<text x="236" y="157" font-weight="700">HCCL × 4 · YoCo</text>
+<text x="236" y="186">Shared KV · SWA · Index · State</text>
+<text x="236" y="213">Compressed activations ≤ 140 tokens</text>
+<text x="18" y="350" text-anchor="start" font-weight="700">02  Decode</text><text x="454" y="350" text-anchor="end">Tail Prefill · L20–39</text>
+<path d="M20 374H452" stroke="var(--line)"/>
+<text x="236" y="405" font-weight="600">First token → Full model ↻</text>
+<text x="236" y="434">8 × 950DT · UB 1DMESH</text>
+</svg>
+{% else %}
+<style>
+#ak-lab{container-type:inline-size;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;color:var(--ink);font:14px/1.6 system-ui;font-variant-numeric:tabular-nums;margin:18px 0}
+#ak-lab :is(button,select){min-height:44px;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 9px;font:inherit;cursor:pointer;max-width:100%}
+#ak-lab :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#ak-lab [aria-pressed=true]{border-color:var(--acc);box-shadow:inset 3px 0 var(--acc);font-weight:bold}
+#ak-lab header,#ak-lab footer{display:flex;gap:6px;flex-wrap:wrap;align-items:center;position:static;background:none;padding:0;min-height:0;margin:0;border:none}
+#ak-lab select{margin-left:auto}
+#ak-lab .akbar{display:grid;grid-template-columns:64px 1fr 76px;gap:5px;width:100%;align-items:center;text-align:left;margin:6px 0}
+#ak-lab .akbar b{text-align:right}
+#ak-lab .akbar span{background:var(--line);height:12px}
+#ak-lab i{display:block;height:100%;background:#3183bc}
+#ak-lab [aria-pressed=true] i{background:#159784}
+#ak-lab .akgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0}
+#ak-lab .akgrid div{border-top:1px solid var(--line);padding:4px 0}
+#ak-lab b{display:block;font-size:15px}
+#ak-lab .akcold{display:grid;grid-template-columns:1.4fr 1fr 1fr;align-items:center;text-align:right;font-size:13px;gap:6px 3px;margin:10px 0}
+#ak-lab .akcold :nth-child(3n+1){text-align:left}
+#ak-lab footer{justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}
+@container(max-width:530px){ #ak-lab .akgrid{grid-template-columns:1fr} #ak-lab select{width:100%} #ak-lab .akbar{grid-template-columns:56px 1fr 70px;font-size:13px} }
+</style>
+<section id="ak-lab" aria-label="4P4D 实测比较">
+<header><button aria-pressed="true">Offline</button><button aria-pressed="false">Online</button>
+<select aria-label="比较指标">
+<option value="2">整机输出 · tok/s</option><option value="5">TTFT P90 · ms</option>
+<option value="9">Max-ITL · ms</option><option value="11">Goodput · req/s</option></select></header>
+<div class="akrows">{% for i in range(3) %}<button class="akbar"></button>{% endfor %}</div>
+<div aria-live="polite"><div class="akgrid"></div><strong class="aklabel"></strong><div class="akcold"></div></div>
+<footer>实测 · 2026-12-26 <button>下载 8 条记录 CSV</button></footer>
+</section>
+<script>
+(()=>{
+const lab=document.getElementById('ak-lab'), el=s=>lab.querySelector(s)
+const rows=[
+[1,1.40818,180.24696,22.53087,77.005,461.840,468.243,4.261,6.135,87.822,100,1.40818],
+[16,8.57519,1097.62388,137.20298,501.855,842.959,1038.497,10.120,15.188,68.257,100,8.57519],
+[32,13.03155,1668.03849,208.50481,625.211,1101.164,1893.448,12.100,19.860,76.336,100,13.03155],
+[5,5.24993,671.99135,83.99892,377.169,719.825,919.469,6.789,11.817,88.547,100,5.24993],
+[10,9.35298,1197.18128,149.64766,562.725,908.989,1182.151,9.488,15.280,70.704,100,9.35298],
+[13,12.30128,1574.56343,196.82043,642.711,1069.892,1394.184,11.443,19.479,74.345,100,12.30128]
+]
+const cold=[[1,null,153.44,null,null,null,null,null,null,32224,99.609,null],
+[5,null,663.64,null,null,29578,null,null,null,32713,6.64,null]]
+const modes=lab.querySelectorAll('header button'),bars=lab.querySelectorAll('.akbar')
+let m=0,j=0
+function render(){
+ const data=rows.slice(3*m,3*m+3),k=+el('select').value,r=data[j]
+ const unit=x=>m?x+' QPS':'C'+x
+ const top=Math.max(...data.map(x=>x[k]))
+ modes.forEach((b,i)=>b.setAttribute('aria-pressed',i===m))
+ bars.forEach((b,i)=>{
+   b.setAttribute('aria-pressed',i===j)
+   const v=data[i][k]
+   b.innerHTML=unit(data[i][0])+'<span><i style="width:'+100*v/top+'%"></i></span><b>'+v.toFixed(k===11?5:2)+'</b>'
+ })
+ el('.akgrid').innerHTML=[
+ [unit(r[0])+' · 实际 / Goodput (req/s)',r[1]+' / '+r[11]],
+ ['整机 / 每卡均摊 (tok/s)',r[2].toFixed(2)+' / '+r[3].toFixed(2)],
+ ['TTFT P50 / P90 / P99 (ms)',r.slice(4,7).map(n=>n.toFixed(3)).join(' / ')],
+ ['TPOT P50 / P90 (ms)',r[7].toFixed(3)+' / '+r[8].toFixed(3)],
+ ['Max-ITL (ms)',r[9]],['Strict SLO',r[10]+'%']
+ ].map(([a,b])=>'<div>'+a+'<b>'+b+'</b></div>').join('')
+ el('.aklabel').textContent='首点对照 · '+unit(data[0][0])+'（— 未列出）'
+ el('.akcold').innerHTML=['指标','首轮','暖补测',...[[2,'输出 tok/s'],[5,'TTFT P90 ms'],[9,'Max-ITL ms'],[10,'达标率 %']].flatMap(([i,s])=>[s,cold[m][i]??'—',i===2?data[0][i].toFixed(2):data[0][i]])].map(x=>'<span>'+x+'</span>').join('')
+}
+modes.forEach((b,i)=>b.onclick=()=>{m=i;j=0;render()})
+bars.forEach((b,i)=>b.onclick=()=>{j=i;render()})
+el('select').onchange=render
+el('footer button').onclick=()=>{
+ const csv=['date,mode,measured,cold_label,concurrency_or_qps,req_s,out_tok_s,avg_per_card,ttft50_ms,ttft90_ms,ttft99_ms,tpot50_ms,tpot90_ms,max_itl_ms,strict_pct,goodput_req_s',
+ ...rows.concat(cold).map((r,i)=>['2026-12-26',i<3||i===6?'offline':'online',true,i>=6?'cold_first':i%3?'original':'warm_retest',...r].join(','))].join('\r\n')
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
+ a.download='autokernel-4p4d-20261226.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+render()
+})()
+</script>
+{% endif %}

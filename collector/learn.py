@@ -425,6 +425,8 @@ def _render_diagrams(fragment: str, env) -> str:
         "sys-prefix-route": ("_learn_prefix_route.html", {}),
         "sys-serving-readiness": ("_learn_readiness.html", {}),
         "eval-ttft-trace": ("_learn_trace.html", {}),
+        "eval-ak-topology": ("_learn_ak.html", {"kind": "topology"}),
+        "eval-ak-results": ("_learn_ak.html", {"kind": "results"}),
         "sys-pd-layout": ("_learn_pd_layout.html", {}),
         "sys-paged-kv": ("_learn_systems_part1.html", {"kind": "paged_kv"}),
         "sys-parallel-tbo": ("_learn_systems_part2.html", {"kind": "parallel_tbo"}),
