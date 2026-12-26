@@ -16,7 +16,7 @@ class Reports(unittest.TestCase):
             for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 3)
+            self.assertEqual(detail.count('<pre>'), 4)
             self.assertIn('27.9944', detail)
             self.assertNotIn('noindex', detail)
             redirect = (root/(benchmarks.LEGACY[1:]+'.html')).read_text()

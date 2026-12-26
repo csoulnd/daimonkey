@@ -26,7 +26,7 @@
 {% if report %}
 <a href="{{ index }}">← 测试报告</a>
 <div id="summary"><h1{% if report.slug == "autokernel-4p4d" %} id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊"{% endif %}>{{ report.title }}</h1></div>
-<div class="bm-meta" id="hardware">{{ report.date }} · 1017 真实权重 · 8 × 950DT（96 GiB、28 Cube / 卡）· 4P+4D · arm64 · 驱动 25.6.t6 · CANN 9.2.1 <a href="#bench">数据汇总 ↓</a></div>
+<div class="bm-meta" id="hardware"><span id="topology">{{ report.date }} · 单机 8 × 950DT · 1017 真实权重</span> <a href="#bench">数据汇总 ↓</a></div>
 <article class="markdown-body">{{ body|safe }}</article>
 {% else %}
 <h1>测试报告</h1>

@@ -1,24 +1,62 @@
-## 1. 拉取镜像 {#image}
+## 1. 获取代码与镜像 {#image}
+
+同一 Bash 会话按顺序执行。只需替换模型绝对路径（含权重、config.json、tokenizer.json）。宿主机需 Git、Python 3、Docker Compose v2 和可用的 Ascend 驱动。
 
 ```bash
 set -euo pipefail
-export IMAGE_TAG=autokernel-opensource.tencentcloudcr.com/deepinfer-opensource/autokernel-deepseek-v4.1-flash-dt950-4p4d@sha256:5a09b35dba887c194645afe19493319e29824336568d16f07161cc465bf49e35
-docker pull "$IMAGE_TAG"
-```
-
-## 2. 启动固定容器 {#deploy}
-
-同一 Bash 会话顺序执行。替换两个绝对路径，首次使用空工作目录。Compose 使用特权模式和宿主 IPC，需独占八卡并预留至少 256 GiB 共享内存。
-{#topology}
-
-```bash
-export WORKDIR=/path/to/new-workdir
+WORKDIR=$(mktemp -d /var/tmp/ak-4p4d.XXXXXXXX)
+export WORKDIR
 export MODEL_DIR=/path/to/DeepSeek-V4.1-Flash-1017
 export DATASET_DIR="$WORKDIR/datasets" OUTPUT_DIR="$WORKDIR/runs"
+test -r "$MODEL_DIR/tokenizer.json" && test -r "$MODEL_DIR/config.json" || { echo "检查 MODEL_DIR"; exit 1; }
 mkdir -p "$DATASET_DIR" "$OUTPUT_DIR" "$WORKDIR"/{jit-cache,test-configs}
 cd "$WORKDIR"
 git clone https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d.git source
 git -C source checkout --detach 4aaa869f6602bab0a4d872414565f67b68a03255
+export IMAGE_TAG=autokernel-opensource.tencentcloudcr.com/deepinfer-opensource/autokernel-deepseek-v4.1-flash-dt950-4p4d@sha256:5a09b35dba887c194645afe19493319e29824336568d16f07161cc465bf49e35
+docker pull "$IMAGE_TAG"
+```
+
+## 2. 生成并校验负载 {#workload}
+
+每四条轮换一个长请求。runner 追加两个隔离 token，1022 / 13886 对应实际输入 1024 / 13888。1017 原词表再生成的两份文件与原件逐字节一致；换词表需重新核对。SHA-256 不匹配即停止。
+
+```bash
+python3 - <<'PY'
+import hashlib, json, os, random
+from pathlib import Path
+
+tok = json.loads((Path(os.environ["MODEL_DIR"]) / "tokenizer.json").read_bytes())
+vocab, added = tok["model"]["vocab"], tok.get("added_tokens", [])
+ids = set(vocab.values() if isinstance(vocab, dict) else range(len(vocab)))
+ids.difference_update(t["id"] for t in added if t.get("special"))
+ids = sorted(i for i in ids if 100 <= i < 30000)
+
+for name, count, seed, expected in [
+    ("eval", 256, 20261226, "2ef49b2057897af67117583ae167e908c399b71ddacd0e9ca06cd3450be07c3e"),
+    ("warmup", 16, 20261227, "3f05cb4dd36be85cf641556e99a7be893b875b5a81d5250e400c40438d194aef"),
+]:
+    rng, rows = random.Random(seed), []
+    for i in range(count):
+        long = (i // 4) % 4 == i % 4
+        n = 13886 if long else 1022
+        src = "synthetic_long_13888" if long else "synthetic_short_1024"
+        rows.append(dict(req_idx=i, source=src, prompt_len=n,
+                         prompt_token_ids=rng.choices(ids, k=n), max_tokens=128))
+    path = Path(os.environ["DATASET_DIR"]) / f"workload_{name}.json"
+    path.write_bytes(json.dumps(rows, separators=(",", ":")).encode())
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    print(path.name, actual)
+    if actual != expected:
+        raise SystemExit("SHA-256 不匹配，请核对 1017 词表和特殊 ID")
+PY
+```
+
+## 3. 创建固定容器 {#deploy}
+
+Compose 使用特权模式与宿主 IPC，需独占八卡，预留至少 256 GiB 共享内存。模型与负载只读挂载，输出和 JIT 缓存保留在工作目录。
+
+```bash
 printf '%s\n' "IMAGE_TAG=$IMAGE_TAG" "MODEL_DIR=$MODEL_DIR" \
   "DATASET_DIR=$DATASET_DIR" "OUTPUT_DIR=$OUTPUT_DIR" > test-configs/compose.env
 docker compose --env-file test-configs/compose.env \
@@ -28,14 +66,9 @@ docker compose --env-file test-configs/compose.env \
   -e TILELANG_CACHE_ROOT=/workspace/ak-jit-cache autokernel-4p4d sleep infinity
 ```
 
-模型和数据只读挂载，结果与 JIT 缓存保存在宿主机。停止后用 `docker start autokernel-4p4d` 复用，重测时更换输出名。
+## 4. 启动引擎并测试 {#run}
 
-## 3. 初始化引擎并执行测试 {#run}
-
-原生 runner 启动引擎并执行测试，无独立 HTTP 服务。Offline 限制并发，Online 在引擎内模拟 Poisson 到达，无固定并发上限。
-
-在 `$DATASET_DIR` 预置 `workload_eval.json`（256 条）和 `workload_warmup.json`（16 条）。JSON 数组字段为 `req_idx, source, prompt_len, prompt_token_ids, max_tokens`。合成输入 1022 / 13886 各占 75% / 25%，runner 加 2 个隔离 token，greedy 输出 128。
-{#workload}
+原生 runner 初始化引擎并直接测试，无 HTTP 服务。Online 为内部 Poisson 到达。首轮可能触发延迟编译，完整跑完两轮后复用缓存补测首点。
 
 ```bash
 root=/workspace/autokernel-deepseek-v4.1-flash-dt950-4p4d
@@ -60,9 +93,9 @@ bench warm-c1 --mode offline --concurrency 1
 bench warm-q5 --mode online --qps 5
 ```
 
-## 4. 数据汇总 {#bench}
+## 5. 数据汇总 {#bench}
 
-每点完成 256/256。输入 1024 × 192 条、13888 × 64 条，平均 4240 tokens。在途为实测均值与峰值。
+每点完成 256/256。输入 1024 × 192 条、13888 × 64 条，平均 4240 tokens。短 / 长占 75% / 25%。Online 无固定并发上限，在途为实测均值和峰值。
 
 <!-- results -->
 
