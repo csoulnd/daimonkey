@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# MODEL_DIR=/absolute/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh [--prepare-only]
+# MODEL_DIR=/absolute/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh [--prepare-only | --fixed-1024]
 # WORKDIR optional: new or empty directory. Use only on an idle, dedicated 8 x 950DT host.
 # Review pinned Compose first: privileged, host IPC/network, devices, driver mounts.
 # Allow space for two ~189 GiB Engram tables plus runtime headroom in /dev/shm. The container and JIT cache are retained.
 set -euo pipefail
 : "${MODEL_DIR:?Specify an absolute MODEL_DIR containing the 1017 weights and tokenizer}"
-[[ $# == 0 || ( $# == 1 && $1 == --prepare-only ) ]] || exit 2
+[[ $# == 0 || ( $# == 1 && ( $1 == --prepare-only || $1 == --fixed-1024 ) ) ]] || exit 2
 for tool in git python3 docker; do command -v "$tool" >/dev/null; done
 docker compose version
 docker info >/dev/null
@@ -54,6 +54,22 @@ for name, count, seed, expected in [
     print(path.name, actual)
     if actual != expected:
         raise SystemExit("SHA-256 不匹配，请核对 1017 词表和特殊 ID")
+fixed = Path(os.environ["DATASET_DIR"]) / "fixed-1024-128"
+fixed.mkdir()
+for name, count, seed, expected in [
+    ("eval", 256, 2026122700+1024, "5df7ad17ff58144cb85c9c807fe0a9c1393ba36788effd83b8efce4a02f5bfd3"),
+    ("warmup", 16, 2026122800+1024, "e48d100e71c289f9c023d1355e9b80cb1873ef77a62e2f443cfd6fc6343fbda1"),
+]:
+    rng = random.Random(seed)
+    rows = [dict(req_idx=i, source="synthetic_fixed_1024", prompt_len=1022,
+                 prompt_token_ids=rng.choices(ids, k=1022), max_tokens=128)
+            for i in range(count)]
+    path = fixed / f"workload_{name}.json"
+    path.write_bytes(json.dumps(rows, separators=(",", ":")).encode())
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    print("fixed-1024-128", path.name, actual)
+    if actual != expected:
+        raise SystemExit("Fixed input checksum mismatch")
 PY
 printf '%s\n' "IMAGE_TAG=$IMAGE_TAG" "MODEL_DIR=$MODEL_DIR" \
   "DATASET_DIR=$DATASET_DIR" "OUTPUT_DIR=$OUTPUT_DIR" > test-configs/compose.env
@@ -78,9 +94,13 @@ bench() {
   local name=$1
   shift
   test ! -e "$OUTPUT_DIR/$name"
-  local file="$shm/$2.bin"
+  local file="$shm/$2.bin" dataset=/datasets
+  if [[ $name == fixed-1024-128 ]]; then
+    dataset=/datasets/fixed-1024-128
+    file="$shm/fixed-1024-128.bin"
+  fi
   [[ $1 == --mode && ( $2 == offline || $2 == online ) ]] || exit 2
-  if [[ $name == "$2" ]]; then
+  if [[ $name == "$2" || $name == fixed-1024-128 ]]; then
     [[ ! -e $file && ! -L $file && ! -e $file.ready && ! -L $file.ready ]] ||
       { echo "Engram path already exists: $file"; exit 2; }
   fi
@@ -91,9 +111,13 @@ bench() {
       source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=${ATB_CXX_ABI:-1} &&
       exec "$@"' -- python benchmarks/run_dt950_bench.py \
     --system 4p4d "$@" --d-slots 12 --treespark 1 --qkv-comp 1 --output-tokens 128 \
-    --workload /datasets/workload_eval.json --warmup /datasets/workload_warmup.json \
+    --workload "$dataset/workload_eval.json" --warmup "$dataset/workload_warmup.json" \
     --output-dir "$root/runs/$name" 2>&1 | tee "$OUTPUT_DIR/$name.log"
 }
+if [[ ${1:-} == --fixed-1024 ]]; then
+  bench fixed-1024-128 --mode offline --concurrency 16
+  exit 0
+fi
 bench offline --mode offline --concurrency 1 16 32
 bench online --mode online --qps 5 10 13
 # 缓存就绪后，仅补测两组首点，保留原始目录

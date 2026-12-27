@@ -16,10 +16,13 @@ class Reports(unittest.TestCase):
             for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 5)
+            self.assertEqual(detail.count('<pre>'), 6)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
             self.assertNotIn('import hashlib', detail)
             self.assertIn('27.9944', detail)
+            for marker in ('1171.816', '14/256', 'Max-ITL P99', 'SIGABRT', 'max_itl_p90_ms'):
+                self.assertIn(marker, detail)
+            self.assertIn('--fixed-1024', (root/'test-reports/autokernel-4p4d.sh').read_text())
             self.assertNotIn('noindex', detail)
             redirect = (root/(benchmarks.LEGACY[1:]+'.html')).read_text()
             self.assertIn(url, redirect)

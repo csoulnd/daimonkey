@@ -9,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
-    dict(slug='autokernel-4p4d', date='2026-12-26',
+    dict(slug='autokernel-4p4d', date='2026-12-26 至 27',
          title='DeepSeek-V4.1-Flash AutoKernel 单机 4P+4D 性能测试报告',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='性能用例通过 · 两项暖补测',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='混长六点与定长 1024 已完成 · 其余暂停',
          mode='真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
 ]
 

@@ -1,4 +1,4 @@
-<a id="workload" href="/test-reports/autokernel-4p4d.sh" download>下载完整复现脚本（只需指定 MODEL_DIR）</a> · 1017 词表生成的两份负载已与原件逐字节核对。
+<a id="workload" href="/test-reports/autokernel-4p4d.sh" download>下载完整复现脚本（只需指定 MODEL_DIR）</a> · 默认测混长；仅测定长时追加 `--fixed-1024`。
 
 `MODEL_DIR=/path/to/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh`
 
@@ -59,14 +59,44 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode online --qps 5 10 13 \
 
 **版本内置**：P/D 均为 DP4、EP4、CP1；本次两侧 max_num_batched_tokens 为 16384/2048，max_num_seqs 为 8/12，显存利用率配置为 0.85/0.96，max_model_len 为 32768。该版本未提供这些同名通用 CLI 参数。
 
-## 数据汇总 {#bench}
+## 定长 1024 → 128 · C16 {#fixed}
+
+```bash
+export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/fixed-1024-128.bin"
+python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 16 \
+  --d-slots 12 --treespark 1 --qkv-comp 1 --output-tokens 128 \
+  --workload /datasets/fixed-1024-128/workload_eval.json \
+  --warmup /datasets/fixed-1024-128/workload_warmup.json --output-dir runs/fixed-1024-128
+```
+
+**12 月 27 日实测** · Offline 并发上限 16，同一 1017 权重及容器，输入 1022 + 2 个隔离 token。预热 16 条，完成 256/256，耗时 27.9634 s。
+
+| 指标 | 实测 |
+|---|---:|
+| 输出吞吐 | 1171.816 tok/s |
+| TTFT P90 | 117.941 ms |
+| TPOT P90 | 17.982 ms |
+| Max-ITL P90 | 65.308 ms |
+| Max-ITL P99 | 108.168 ms |
+| 全局最大间隔 | 108.168 ms |
+| Strict SLO | 256/256 |
+
+Max-ITL 先取每条请求的最大间隔，再跨请求取分位。14/256 条超过 100 ms；本点达标条件为 TTFT ≤2 s、TPOT ≤35 ms、**请求内 P95 ITL ≤120 ms**。
+
+## 混长六点 · 12 月 26 日 {#bench}
 
 每点完成 256/256。输入 1024 × 192 条、13888 × 64 条，平均 4240 tokens。短 / 长占 75% / 25%。Online 无固定并发上限，在途为实测均值和峰值。
 
 <!-- results -->
 
-并发 1 和 5 QPS 采用暖补测，CSV 保留两条冷首点。未做 VA 对比。
+并发 1 和 5 QPS 采用暖补测，CSV 保留两条冷首点。
 {#jit}
 
-Max ITL 为全局最大间隔。Strict SLO 逐请求检查 TTFT（短 ≤2 s、长 ≤4 s）、TPOT ≤35 ms 和 P95 ITL ≤120 ms。
+混长表列出全局最大间隔。Strict SLO 逐请求检查 TTFT（短 ≤2 s、长 ≤4 s）、TPOT ≤35 ms 和 P95 ITL ≤120 ms。
 {#limits}
+
+### 对照状态 · 暂停 {#comparison}
+
+AutoKernel 13888 → 128、并发 16 待测。vLLM-Ascend 0.35 单机混部两次加载完 48 个分片后 Worker 收到 SIGABRT，未 Ready，无 HTTP 压测数据，原因未定。
+
+计划用同一 1017 权重和冻结 token IDs，在 DP8 / TP1 / EP8 下对照混长并发 1、16、32，在线 5、10、13 QPS 及两个定长并发 16。AutoKernel 记录引擎发射，VA 计划记录客户端 SSE 到达，两者计时边界不同，暂不比较性能。

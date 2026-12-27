@@ -5,8 +5,8 @@
 #ak-table :is(th,td):nth-child(3){text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
 </style>
 <div id="metrics"><div id="ak-table" tabindex="0" role="region" aria-label="六点实测结果，可横向滚动"><table>
-<thead><tr><th>Input<br>tokens</th><th>Output<br>tokens</th><th>并发上限 / 目标 QPS</th><th>在途<br>平均 / 峰值</th><th>输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>Max ITL<br>ms</th><th>Strict<br>SLO</th><th>Goodput<br>req/s</th></tr></thead><tbody></tbody></table></div></div>
-<button type="button" id="ak-csv">下载 CSV · 6 个正式点 + 2 个冷首点</button>
+<thead><tr><th>Input<br>tokens</th><th>Output<br>tokens</th><th>并发上限 / 目标 QPS</th><th>在途<br>平均 / 峰值</th><th>输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>全局最大 ITL<br>ms</th><th>Strict<br>SLO</th><th>Goodput<br>req/s</th></tr></thead><tbody></tbody></table></div></div>
+<button type="button" id="ak-csv">下载 CSV · 7 个测点 + 2 个冷首点</button>
 <script>
 (()=>{
 for(const pre of document.querySelectorAll('.bm pre')){
@@ -45,11 +45,12 @@ document.querySelector('#ak-table tbody').innerHTML=rows.map((r,i)=>'<tr>'+[
  '1024 / 13888',128,mode(r,i),occ[i].join(' / '),r[2].toFixed(2),r[5].toFixed(3),r[8].toFixed(3),r[9].toFixed(3),r[10]+'%',r[11]
 ].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')
 document.getElementById('ak-csv').onclick=()=>{
- const csv=['date,mode,measured,cold_label,input_short_tokens,input_long_tokens,short_requests,long_requests,input_mean_tokens,output_tokens,concurrency_limit,target_qps,avg_inflight,peak_inflight,req_s,out_tok_s,avg_per_card,ttft50_ms,ttft90_ms,ttft99_ms,tpot50_ms,tpot90_ms,max_itl_ms,strict_pct,goodput_req_s',
- ...rows.concat(cold).map((r,i)=>['2026-12-26',i<3||i===6?'offline':'online',true,i>=6?'cold_first':i%3?'original':'warm_retest',1024,13888,192,64,4240,128,i<3||i===6?r[0]:null,i<3||i===6?null:r[0],...(occ[i]||[null,null]),...r.slice(1)].join(','))].join('\r\n')
+ const csv=['date,mode,measured,cold_label,input_short_tokens,input_long_tokens,short_requests,long_requests,input_mean_tokens,output_tokens,concurrency_limit,target_qps,avg_inflight,peak_inflight,req_s,out_tok_s,avg_per_card,ttft50_ms,ttft90_ms,ttft99_ms,tpot50_ms,tpot90_ms,max_itl_global_ms,strict_pct,goodput_req_s,workload,max_itl_p90_ms,max_itl_p99_ms,success,requests,warmup,wall_s,requests_max_itl_gt100_ms',
+ ...rows.concat(cold).map((r,i)=>['2026-12-26',i<3||i===6?'offline':'online',true,i>=6?'cold_first':i%3?'original':'warm_retest',1024,13888,192,64,4240,128,i<3||i===6?r[0]:null,i<3||i===6?null:r[0],...(occ[i]||[null,null]),...r.slice(1),'mixed',null,null,256,256,16,null,null].join(',')),
+ '2026-12-27,offline,true,original,1024,,256,0,1024,128,16,,15.559490939475308,16,9.154812474573227,1171.815996745373,146.47699959317163,90.67395504098386,117.94070503674448,380.5817981250584,12.244491457506486,17.98209145584503,108.16830000840127,100,9.154812474573227,fixed,65.308284945786,108.16830000840127,256,256,16,27.96343461005017,14'].join('\r\n')
  const a=document.createElement('a')
  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
- a.download='autokernel-4p4d-20261226.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ a.download='autokernel-4p4d-20261227.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 })()
 </script>
