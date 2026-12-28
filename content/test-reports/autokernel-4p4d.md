@@ -227,7 +227,7 @@ AK 全组 TPOT 的 P50 / P90 为 10.033 / 15.283 ms，VA 为 41.195 / 79.211 ms�
 
 #### 异常复核与计时边界 {#evidence}
 
-<span id="jit"></span>**AK 混长 C1 含冷编译异常。** 256 条中只有首请求出现 32.586 s 生成间隔，表中保留 151.785 tok/s，不作稳态值。VA 九组正式窗口均无前缀命中、无抢占。
+<span id="jit"></span>**AK 混长 C1 含冷编译异常。** 256 条中只有首请求出现 32.586 s 生成间隔，表中保留 151.785 tok/s，不作稳态值。VA 零命中验收 9/9，1,144/1,144 条请求成功，正式窗口均无抢占。
 
 <details markdown="1"><summary>展开原始记录、敏感性估计与 SLO 口径</summary>
 
@@ -239,21 +239,26 @@ AK 全组 TPOT 的 P50 / P90 为 10.033 / 15.283 ms，VA 为 41.195 / 79.211 ms�
 
 ### D　框架显存占用分析 {#memory}
 
-<span id="physical-hbm"></span>**Ready 空闲实测**　VA 图捕获完成后，6 次请求前快照中，8 个 DP 的 Running 和 Waiting 均为零。单卡物理 96 GiB 还剩 **5.41–6.25 GiB**，已分配的 KV 池包含在占用中。AK 预热后立即提交请求，30 秒采样未捕获独立空闲快照。
+<span id="physical-hbm"></span>**Ready 空闲 · 每卡 GiB**　AK 取八卡同步预热完成、首条正式请求前的快照。VA 取 6 次请求前快照，所有 rank 的运行和等待请求均为零。整卡读数已包含预分配的 KV。
 
-| 每卡 GiB | AK P · EP4 | AK D · EP4 | VA · EP8 |
+| 角色 | 整卡 HBM | 物理余量 | 已分配 KV |
 |---|---:|---:|---:|
-| Ready 空闲整卡 HBM | — | — | 89.75–90.59 |
+| AK P | 82.117–82.119 | 13.881–13.883 | 26.00 |
+| AK D | 91.715–91.717 | 4.283–4.285 | 4.75 |
+| VA 混部 | 89.75–90.59 | 5.41–6.25 | 29.76 |
+
+**启动 Profile · 每卡 GiB**　AK 初始 Torch 包含加载与转换，未单列纯权重。各行存在重叠，不能相加还原整卡读数。
+
+| 项目 | AK P · EP4 | AK D · EP4 | VA · EP8 |
+|---|---:|---:|---:|
 | 纯权重 | — | — | 46.52 |
-| 加载适配后 Torch | 39.43 | 78.66 | — |
+| 初始 Torch | 39.43 | 78.66 | — |
 | 峰值 Torch（增量） | 42.02 (+2.59) | 79.11 (+0.45) | — |
 | 激活峰值 | — | — | 1.31 |
-| 非 Torch | 9.02 | 3.67–3.68 | 4.99 |
+| 非 Torch | 8.84 | 3.67–3.68 | 4.99 |
 | State 预算 | 0.18 | 0.30 | — |
 | NPU Graph | — | — | 1.02 |
-| KV 预算 / 分配 | 26.77 / 26 | 4.99 / 4.75 | — / 29.76 |
-
-AK 分项取同一次 16K 入、1 出的 C1 启动 Profile，初始 Torch 含运行时适配。VA 分项取混部启动日志。横线表示无独立读数，峰值和初值不可相加。
+| KV 预算 | 26.95 | 4.99 | — |
 
 <span id="kv-per-token"></span><span id="kv-unit-proof"></span>**持久 KV**　AK 每块 114,048 B ÷ 128 = 891 B/token，滑窗和状态另计。VA 单个 DP 引擎的统一池可容纳约 812 万逻辑 tokens，含分组对齐约 3,937 B/token。两端均预分配，池内按块增长。
 
@@ -271,76 +276,49 @@ AK 分项取同一次 16K 入、1 出的 C1 启动 Profile，初始 Torch 含运
 
 从 EP8 改为两组 EP4，若沿用混部的运行开销，90% 预算在分配 KV 前就已不足。按当前池约 27.2 万 tokens/GiB 折算，3.45 GiB 只是理论余量。P 采用 Eager、停用 DSpark 或调整 TP/EP 都会改变结果，单机 4P4D 尚未实测。
 
-## 5. 实验进展分析 {#progress}
+## 5. 性能分析 {#progress}
 
-<span id="limits"></span>**12 月 28 日 20:39:27 · VA 零命中验收 9/9。** 第 4 节 1,144/1,144 条请求成功。C1 × 4 表示四条请求依次运行，排除其他请求的 P/D 互扰。
+<span id="limits"></span>两端使用相同的冻结输入，闭环 C1，每组 4 条正式请求依次执行，全部成功。以下为整机吞吐（tok/s），按成功 token 数除以正式测量时长。AK 计到引擎发射，VA 计到 HTTP 客户端接收。
 
 <style>
-.bm #limits-table table{display:table;width:100%;white-space:normal;table-layout:fixed;font-size:14px}
-.bm #limits-table :is(th,td){white-space:normal;min-width:0;vertical-align:top;padding:8px;text-align:left}
-.bm #limits-table th:first-child{width:20%}
-.bm #limits-table th:nth-child(2){width:22%}
-@media(max-width:680px){
-.bm #limits-table :is(table,tbody,tr){display:block}
-.bm #limits-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-.bm #limits-table td{display:grid;grid-template-columns:3em 1fr;border:none;padding:5px 8px}
-.bm #limits-table td:first-child{font-weight:650;color:var(--acc);padding-top:12px}
-.bm #limits-table td:before{content:"问题"}
-.bm #limits-table td:nth-child(2):before{content:"条件"}
-.bm #limits-table td:nth-child(3):before{content:"现状"}
-.bm #limits-table td:nth-child(4):before{content:"待验"}
-}
+.bm #limits-table{max-width:100%;overflow:auto}
+.bm #limits-table table{width:100%;display:table;table-layout:auto;font-variant-numeric:tabular-nums}
+.bm #limits-table :is(td,th){min-width:0;white-space:nowrap;text-align:right;padding:8px}
+.bm #limits-table :is(td,th):first-child{text-align:left}
+@media(max-width:560px){.bm #limits-table :is(td,th){font-size:12px;padding:7px 3px}.bm #limits-table :is(td,th):nth-child(-n+2){background:var(--panel)}}
+@media(max-width:350px){.bm #limits-table :is(td,th){padding-inline:1px;letter-spacing:-.15px}}
 </style>
-<div id="limits-table" markdown="1">
+<div id="limits-table" tabindex="0" role="region" aria-label="单并发整机吞吐，单位 token 每秒" markdown="1">
 
-| 问题 | 条件 | 现状 | 待验 |
-|---|---|---|---|
-| ① 前缀命中已排除吗？ | VA C13 关闭 APC，独立预热 13 条，正式 52 条 | 已通过。九组正式窗口均无命中、无抢占 | 本轮已验收，后续仍按正式窗口检查计数器 |
-| ② 窗口与并发能到哪里？ | C1 扩窗，核对槽位配置 | VA C1 达 1M。AK 副本 64K 成功，128K 的 P 侧 KV 预算归零 | 提高 P 预算或分块 Prefill 尚待验证。两端满窗并发未验 |
-| ③ 首 token 时间花在哪？ | 16K 入、1 出，C1 × 4 | 暂缓，待实测。AK 半栈 P 还需 D 补尾，VA 做全模型预填充 | 对照分阶段耗时、TTFT 和输入 tok/s，不能把 TTFT 全算作 P |
-| ④ 持续生成每步有多快？ | 128 入、1K 出，C1 × 4 | 暂缓，待实测。短输入、长输出突出 Decode | 核对 TPOT、每步输出数及 D 步耗时 |
-| ⑤ 额外树分支值得吗？ | 同④，仅切 AK TreeSpark 1 / 0，固定 QKV 补偿 | 两端均用 5 步投机。AK 还利用图填充空位验分支，对照暂缓，独立收益待测 | 保留 DFlash，对照每步产出、步长和输出吞吐 |
-| ⑥ 分卡后 D 仍会等吗？ | 混长请求与原生 trace 按请求对齐 | D 需交接、同步、补算至多 140 个位置并首次采样，可能推迟下一步 | 核对大间隔与交接窗口的重叠，不能仅凭重叠判因 |
+| 输入 → 输出 | 框架 | 输入 | 输出 | 总计 |
+|---|---|---:|---:|---:|
+| 16384 → 1 | AK | **28,613.950** | 1.747 | 28,615.697 |
+| 16384 → 1 | VA | **11,638.144** | 0.710 | 11,638.854 |
+| 128 → 1024 | AK | 49.160 | **393.279** | 442.439 |
+| 128 → 1024 | VA | 33.919 | **271.356** | 305.275 |
 
 </div>
 
-**时延归因**　[逐请求复核](#tpot-check)排除了 TPOT 公式差异。混部时 Prefill 与 Decode 争用资源可能延长等待，仍需单并发对照才能判断。
+### 5.1　生成首 token 需要多久？ {#single-request}
 
-**容量归因**　[AK 的 KV 更紧凑](#kv-per-token)，但 P 全量预填充的工作区会挤压 KV 预算，D 还要容纳完整模型权重并受槽位限制。判断[长窗与并发容量](#memory-window)时，两侧都要核对。
+长输入组的平均 TTFT 为 AK **536.8 ms**、VA **1,404.8 ms**，AK 输入吞吐为 VA 的 **2.46 倍**。AK 前 20 层计算至同步约 498.9 ms，D 补算尾段至首采样约 30.0 ms。VA 全模型 Prefill 平均 1,388.3 ms。两边阶段覆盖不同，不能据此推算单个算子的加速比。仅输出一个 token 时，TPOT 和 ITL 不适用。
 
-<details markdown="1"><summary>查看投机步数、图填充与交接证据</summary>
+### 5.2　没有其他请求插入，Decode 还有差距吗？ {#decode-c1}
 
-AK 16K / 1K C13 每条活跃序列每个 target 步平均输出 5.104 tokens，图填充 22.9%。仅凭这组记录不能推出 TreeSpark 的独立收益。
+长输出组平均 TPOT 为 AK **2.472 ms**、VA **3.411 ms**，AK 输出吞吐为 VA 的 **1.45 倍**。此时没有另一条请求的 Prefill 插入，说明 P/D 隔离无法解释全部差距。混长并发下，Prefill 对 Decode 等待时间的影响尚未量化。
 
-VA 混长 C1 的 4 条请求共起草 795、接受 358 个 token，159 轮。每轮另计一个基础输出，名义产出为 `1 + 358 / 159 ≈ 3.252`。AK 混长 C1 有 256 条，样本与统计口径均不同。
+### 5.3　TreeSpark 多验分支，吞吐提高了吗？ {#treespark-check}
 
-同机分卡后 P 仅有 4 张卡，半栈又改变了计算量。[D 侧交接路径](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py#L809-L941) 显示交接可占用两次 Decode 之间的时间，未证明正在执行的内核被打断。
+**基础投机。** AK 的 DFlash 和 VA 的 DSpark 都使用 5 个草稿 token，一次目标验证可产出多个 token。长输出 C1 下，VA 为 271.356 tok/s，约 4.85 token/轮。两端步数和末尾裁剪口径略有不同，本次未关闭基础投机，无法估算其整体收益。
 
-</details>
+**额外树分支。** TreeSpark 利用计算图剩余填充位验证备选分支。保持 AK 的 DFlash 开启，只关 TreeSpark，每步有效产出从 4.966 降到 4.918，整机输出却从 393.279 升至 **406.223 tok/s**（+3.29%）。每组仅 4 条，未观察到额外分支的净收益。
 
-<details id="migration" markdown="1"><summary>下一步 · 迁移候选与验证依据</summary>
+[Ascend 树解码 RFC](https://github.com/vllm-project/vllm-ascend/issues/18797) 可作为复用起点。[Qwen 实验 PR](https://github.com/vllm-project/vllm-ascend/pull/23877) 利用矩阵对齐空位为低置信请求增加分支，每步接受量提高，但吞吐下降。评估图填充复用时还要计入额外计算、临时 KV 和状态提交成本。
 
-#### P0　先辨认已执行的路径
+## 6. 总结 {#conclusion}
 
-下列上游代码用于迁移研究，实际镜像分派需独立核验。本次 VA 没有显式指定 attention、linear 或 sparse indexer top-k 后端。应先核对启动选择、实际 kernel、权重打包、图捕获及回退记录，再评估是否需要改代码。特别区分已合入的输入投影和 WoA/WoB（#24599）、C1/C2 的 MQA 与 DeepSelect（#24482）、POD A4W4 MegaMoE（#25709）和仍属草案的 [target/draft 槽位打包](https://github.com/vllm-project/vllm-ascend/pull/24623)。
+**同机八卡下，AK 在本次九组负载的整机输出吞吐均高于 VA 混部。** 单并发对照也显示首 token 和持续生成更快。部分组样本量不同，结果限于本次执行路径。
 
-#### P1　把融合与数值补偿拆开验证
+**主要取舍是上下文与服务能力。** AK 用 YoCo 半栈预填充和紧凑 KV，但全量 Prefill 工作区与固定 Decode 槽限制容量。AK 扩窗副本单请求跑通 64K，VA 混部跑通 1M，并提供 HTTP 服务。
 
-**QKV。** VA 的 [pack_qkv_weights → project_qkv → project_decode_qkv](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/models/deepseek_v41/input_projections.py#L32-L153) 已有 K32 FP8 打包、DeepGEMM、归一化与转换、SWA 并流写和 Q-B 投影。未确认存在 [AK 的内部 2× 缩放](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/model_executor/models/v4_modules/v41f_projections.py#L62-L85)，直接折半可能改错数值。仅在确认内核契约后改局部投影，核对 Q、索引查询、KV 字节、RoPE 边界及图内外回退，再看 TPOT。
-
-**树验证。** VA 的 DSpark 5 步不代表已回收空行。[V4.1 树解码开发 PR](https://github.com/vllm-project/vllm-ascend/pull/28454) 展示 1017 的 28 层路径，尚不能证明完整 40 层端到端收益。优先评估复用其写时复制和回滚机制，再试 [TreeSpark](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/model_executor/models/mtp/treespark.py#L141-L188) 在空行至少 2 且占图容量至少 12.5%、活跃序列及缓存满足限制时填入低置信位置的兄弟分支。需限制暂存预算，核对贪心逐 token、随机采样分布、拒绝后 C2 / Engram 状态，联看接受长度、单步耗时、ITL 和额外 HBM。接受更多也可能更慢。
-
-#### P2　容量优化要看能否多容纳有效请求
-
-- **KV 页布局**　VA [A5 packed cache](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/models/deepseek_v41/cache_config.py#L32-L90) 已有 FP8 滑窗与 FP4 长程缓存。含 scale 的默认记录分别为 544 / 320 B，[FlashMLA](https://github.com/vllm-project/vllm-ascend/pull/24599) 特化为 528 / 288 B。单行不能与 AK 整块 114,048 B 相除。先核对 128-token 块、算子 ABI、TP/PP/PCP/DCP 均为 1、关闭 SP 等适用条件。变更读写两端布局前，按相同逻辑覆盖验证每请求字节、有效槽数、精度与图稳定性。
-- **Engram**　VA 本次已用 CPU offload 和 DP 共享。[跨 DP HBM 行分片](https://github.com/vllm-project/vllm-ascend/pull/24606) 依赖 DeepEP 和图支持，要求启用 embedding_across_dp、关闭 DP 共享内存且 TP/PCP/DCP 为 1。AK 可借鉴的是 P 热行预取与晋升、D 不驻留的差异策略。混部没有固定 P/D 卡，先核对热度分布，再衡量命中、DDR 流量、查表 P99 和挤出的 KV。
-- **普通词嵌入**　VA 已有 [跨 DP 分片](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/ops/vocab_parallel_embedding.py#L400-L430)，先核对 embedding_tensor_parallel_size。其路径是收集 ID、本地查表、ReduceScatter。改成 UB 单边取行涉及通信和图重放，需比较临时缓冲、填充及延迟，覆盖空闲 rank、主草稿共享、远端失败与回退。
-- **长短聚批**　Chunked Prefill 控制计算切块，[ShortRequestFirst](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/user_guide/feature_guide/short_request_first.html) 才管优先级。RC 文档中默认关闭，支持混部和独立 P，不支持独立 D。先评估 threshold 和 long_max_wait_ms。再考虑 [AK 的五整数跨 DP 投票](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/adaptive_scheduler.py#L1-L91)，积压时将已到请求的查找范围由 4 扩到 12，聚合同长输入。比较短长 TTFT、队列尾部、跨卡步长差和长请求饥饿风险。
-
-#### P3　改写交接协议之前，先比较两种重放代价
-
-[核心 RFC 57383](https://github.com/vllm-project/vllm/issues/57383) 让 P 处理前 N−W 个位置。[RFC 57738](https://github.com/vllm-project/vllm/issues/57738) 让 P 处理整段并传全局 KV，D 从 H−W 重放到 N。N 为输入长度，W 为窗口，H 是对齐后的命中边界，重算长度未必等于 128。两者仍是提案。有界重放本身也不会自动卸掉 P 的后半权重。
-
-AK 直接传尾段 Hidden 与 Residual，减少 D 前半栈重算，代价是同时协调分段权重、KV / SWA / 索引状态、激活与请求元数据。需联改 ModelRunner、调度器和 KV connector，验证异构 DP/EP 映射、取消、超时、重试与状态回收。应先比较重算时间、交接流量、D 的 ITL 与端到端达标率。固定槽有利于图形状稳定，也可能闲置容量，不能直接取代分页调度。
-
-</details>
+<span id="migration"></span>**可借鉴方向**　VA 可分别验证分段预填充、P/D 调度和 KV 状态布局。AK 可先补轻量 HTTP 服务，再统一客户端计时对照。以上均为候选方向。

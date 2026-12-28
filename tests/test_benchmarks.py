@@ -18,10 +18,13 @@ class Reports(unittest.TestCase):
                 self.assertIn('id="'+marker+'"', detail)
             for marker in ('architecture', 'ak-sequence', 'ak-steps', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','框架显存占用分析','−5.72','1,048,448 + 128','89.75–90.59','ACL 507011','65,520 + 16','891 B/token','ak-window-profile','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
+            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','框架显存占用分析','−5.72','1,048,448 + 128','89.75–90.59','82.117–82.119','91.715–91.717','4.283–4.285','26.95','4.75','ACL 507011','65,520 + 16','891 B/token','ak-window-profile','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
                 self.assertIn(marker,detail if marker != '9/9' else (root/'test-reports.html').read_text())
             for old in ('扩窗参数、逐档时延','六次单请求验证','D 活跃峰值','3027.4499','734.6698','6.11%','复测中','r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
                 self.assertNotIn(old,detail)
+            for marker in ('5. 性能分析','6. 总结','conclusion','decode-c1','single-request','treespark-check','28,613.950','11,638.144','393.279','271.356','406.223','2.46 倍','1.45 倍'):
+                self.assertIn(marker,detail)
+            self.assertNotIn('暂缓，待实测',detail)
             self.assertNotIn('ak-lab', detail)
             self.assertGreaterEqual(detail.count('<pre>'), 8)
             latest = detail.split('id="va-latest"')[1].split('</details>')[0]
@@ -29,7 +32,7 @@ class Reports(unittest.TestCase):
                 self.assertIn(flag, latest)
             for flag in ('--enable-scale-out', '--attention-backend', 'r371'):
                 self.assertNotIn(flag, latest)
-            self.assertEqual(detail.count('<h2 '), 5)
+            self.assertEqual(detail.count('<h2 '), 6)
             self.assertIn('class="kb-reading"', detail)
             self.assertIn('AutoKernel 框架技术报告与性能分析', detail)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
