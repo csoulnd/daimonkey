@@ -244,11 +244,58 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 
 ## 5. 实验进展分析 {#progress}
 
-<span id="limits"></span>**九组已完成。** VA 1,144/1,144 成功，20:00:36 正常退出，八卡已释放。16K / 1K 同为 52 条时，AK 与 VA 整机输出分别为 1,908.7376 和 734.6698 tok/s。测量工具、输入前缀及运行路径有差异，未验证输出等价，不能用两者之比衡量 PD 分离的独立收益。
+<span id="limits"></span>**12 月 28 日 20:37 · 零命中验收 8/9。** 第 4 节 VA 请求 1,144/1,144 成功，但 16K / 1K C13 的统计含重复预热，命中率 6.11%，暂不能用作零命中基线。以下各项均要求正式窗口前缀命中为零。C1 × 4 表示四条请求依次运行，排除其他请求的 P/D 互扰。
 
-- **隔离收益**　P 与 D 分卡可减少计算争用，D 仍需[接收交接并同步](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py#L809-L941)，补算最多 140 个位置并首次采样，再继续 Decode。这可能推迟下一步，不能据此推断运行中的内核被打断或量化延迟。
-- **算力代价**　同机分组后，P 只有 4 张卡，面对突发长输入，比八卡混部少一半可调度卡数。
-- **模型特化**　AK 又省去 P 侧后半栈计算，由 D 补尾段并负责全层生成。减少的层数不能直接换算成 FLOPs 降幅。
+<style>
+.bm #limits-table table{display:table;width:100%;white-space:normal;table-layout:fixed;font-size:14px}
+.bm #limits-table :is(th,td){white-space:normal;min-width:0;vertical-align:top;padding:8px;text-align:left}
+.bm #limits-table th:first-child{width:20%}
+.bm #limits-table th:nth-child(2){width:22%}
+@media(max-width:680px){
+.bm #limits-table :is(table,tbody,tr){display:block}
+.bm #limits-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.bm #limits-table td{display:grid;grid-template-columns:3em 1fr;border:none;padding:5px 8px}
+.bm #limits-table td:first-child{font-weight:650;color:var(--acc);padding-top:12px}
+.bm #limits-table td:before{content:"问题"}
+.bm #limits-table td:nth-child(2):before{content:"条件"}
+.bm #limits-table td:nth-child(3):before{content:"现状"}
+.bm #limits-table td:nth-child(4):before{content:"待验"}
+}
+</style>
+<div id="limits-table" markdown="1">
+
+| 问题 | 条件 | 现状 | 待验 |
+|---|---|---|---|
+| ① 缓存影响有多大？ | VA 关闭 APC，独立预热 13 条，正式 52 条 | 服务已就绪，C13 复测中。其余八组正式窗口均为零命中 | 核对启动参数、正式命中增量及逐条长度，通过后仅替换 C13 |
+| ② 窗口与并发能到哪里？ | 16K / 1K 加并发，单请求逐级加长 | AK 吞吐在 C32 附近趋平，C64 等待明显增加。32K 单条未通过 | VA 关闭 APC 逐级测 32K 至 1M，采样 HBM。AK 32/64/128K 参数化副本仅过 CPU 校验 |
+| ③ 首 token 时间花在哪？ | 16K 入、1 出，C1 × 4 | 待测。AK 半栈 P 还需 D 补尾，VA 做全模型预填充 | 对照分阶段耗时、TTFT 和输入 tok/s，不能把 TTFT 全算作 P |
+| ④ 持续生成每步有多快？ | 128 入、1K 出，C1 × 4 | 待测。短输入、长输出突出 Decode | 核对 TPOT、每步输出数及 D 步耗时 |
+| ⑤ 额外树分支值得吗？ | 同④，仅切 AK TreeSpark 1 / 0，固定 QKV 补偿 | 两端均用 5 步投机。AK 还利用图填充空位验分支，独立收益待测 | 保留 DFlash，对照每步产出、步长和输出吞吐 |
+| ⑥ 分卡后 D 仍会等吗？ | 混长请求与原生 trace 按请求对齐 | D 需交接、同步、补算至多 140 个位置并首次采样，可能推迟下一步 | 核对大间隔与交接窗口的重叠，不能仅凭重叠判因 |
+
+</div>
+
+<details markdown="1"><summary>查看 AK 并发实测与长窗失败记录</summary>
+
+| 16K / 1K | 成功 | D 活跃峰值 | 输出 tok/s | TTFT P90 ms | Strict SLO |
+|---|---:|---:|---:|---:|---:|
+| C32 | 128/128 | 32 | 3024.13 | 4047 | 87.5% |
+| C48 | 192/192 | 46 | 3027.45 | 6539 | 79.17% |
+| C64 | 256/256 | 48 | 2951.14 | 10991 | 19.14% |
+
+C48 到 C64，D 活跃峰值只多 2 条，首 token 等待继续上升。另测单条 16K 入、16K 出，D 侧报 MegaMoE source count timeout（ACL 507011）。这次失败无法证明 KV 内存耗尽，也不能据此划定模型窗口上限。
+
+</details>
+
+<details markdown="1"><summary>查看投机步数、图填充与交接证据</summary>
+
+AK 16K / 1K 的 C13、C32、C48、C64 每条活跃序列每个 target 步平均输出 5.104、5.162、4.940、4.741 tokens，对应图填充 22.9%、9.2%、6.8%、6.5%。填充空间随负载而变，不能直接推出 TreeSpark 的收益。
+
+VA 混长 C1 的 4 条请求共起草 795、接受 358 个 token，159 轮。每轮另计一个基础输出，名义产出为 `1 + 358 / 159 ≈ 3.252`。AK 混长 C1 有 256 条，样本与统计口径均不同。
+
+同机分卡后 P 仅有 4 张卡，半栈又改变了计算量。[D 侧交接路径](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py#L809-L941) 显示交接可占用两次 Decode 之间的时间，未证明正在执行的内核被打断。
+
+</details>
 
 <details id="migration" markdown="1"><summary>下一步 · 迁移候选与验证依据</summary>
 
