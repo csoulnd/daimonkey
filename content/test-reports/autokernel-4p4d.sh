@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# MODEL_DIR=/absolute/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh [--prepare-only | --fixed-1024]
+# MODEL_DIR=/absolute/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh [--prepare-only | --fixed-1024 | --fixed-13888]
 # WORKDIR optional: new or empty directory. Use only on an idle, dedicated 8 x 950DT host.
 # Review pinned Compose first: privileged, host IPC/network, devices, driver mounts.
 # Allow space for two ~189 GiB Engram tables plus runtime headroom in /dev/shm. The container and JIT cache are retained.
 set -euo pipefail
 : "${MODEL_DIR:?Specify an absolute MODEL_DIR containing the 1017 weights and tokenizer}"
-[[ $# == 0 || ( $# == 1 && ( $1 == --prepare-only || $1 == --fixed-1024 ) ) ]] || exit 2
+[[ $# == 0 || ( $# == 1 && ( $1 == --prepare-only || $1 == --fixed-1024 || $1 == --fixed-13888 ) ) ]] || exit 2
+# AK_HOST=67 uses this machine's local rootinfo and skips historical warm retests.
+mounts=()
+if [[ ${AK_HOST:-} == 67 ]]; then
+  info=/home/cann/atlas_850_2_uboe.json
+  [[ -f $info && -r $info ]] || { echo "Missing local rootinfo"; exit 2; }
+  mounts=(-v "$info:$info:ro")
+fi
 for tool in git python3 docker; do command -v "$tool" >/dev/null; done
 docker compose version
 docker info >/dev/null
@@ -70,6 +77,17 @@ for name, count, seed, expected in [
     print("fixed-1024-128", path.name, actual)
     if actual != expected:
         raise SystemExit("Fixed input checksum mismatch")
+# Same shape and rank split. The long fixture is illustrative, not an archived hash.
+fixed = fixed.parent / "fixed-13888-128"
+fixed.mkdir()
+for name, count, seed in [("eval",256,2026122700+13888),("warmup",16,2026122800+13888)]:
+    rng = random.Random(seed)
+    rows = [dict(req_idx=i, source="synthetic_fixed_13888", prompt_len=13886,
+                 prompt_token_ids=rng.choices(ids, k=13886), max_tokens=128)
+            for i in range(count)]
+    data = json.dumps(rows,separators=(",",":")).encode()
+    (fixed / f"workload_{name}.json").write_bytes(data)
+    print(fixed.name,name,hashlib.sha256(data).hexdigest())
 PY
 printf '%s\n' "IMAGE_TAG=$IMAGE_TAG" "MODEL_DIR=$MODEL_DIR" \
   "DATASET_DIR=$DATASET_DIR" "OUTPUT_DIR=$OUTPUT_DIR" > test-configs/compose.env
@@ -87,7 +105,7 @@ printf 'Engram directory: %s\n' "$shm"
 docker compose --env-file test-configs/compose.env \
   -f source/dt950/docker/docker-compose.yml run -d -T --no-deps \
   --pull never --name autokernel-4p4d \
-  -v "$WORKDIR/jit-cache:/workspace/ak-jit-cache" \
+  "${mounts[@]}" -v "$WORKDIR/jit-cache:/workspace/ak-jit-cache" \
   -e TILELANG_CACHE_ROOT=/workspace/ak-jit-cache autokernel-4p4d sleep infinity
 root=/workspace/autokernel-deepseek-v4.1-flash-dt950-4p4d
 bench() {
@@ -95,12 +113,11 @@ bench() {
   shift
   test ! -e "$OUTPUT_DIR/$name"
   local file="$shm/$2.bin" dataset=/datasets
-  if [[ $name == fixed-1024-128 ]]; then
-    dataset=/datasets/fixed-1024-128
-    file="$shm/fixed-1024-128.bin"
+  if [[ $name == fixed-*-128 ]]; then
+    dataset=/datasets/$name
   fi
   [[ $1 == --mode && ( $2 == offline || $2 == online ) ]] || exit 2
-  if [[ $name == "$2" || $name == fixed-1024-128 ]]; then
+  if [[ $name == "$2" || ${only:-} == --fixed-* ]]; then
     [[ ! -e $file && ! -L $file && ! -e $file.ready && ! -L $file.ready ]] ||
       { echo "Engram path already exists: $file"; exit 2; }
   fi
@@ -114,12 +131,18 @@ bench() {
     --workload "$dataset/workload_eval.json" --warmup "$dataset/workload_warmup.json" \
     --output-dir "$root/runs/$name" 2>&1 | tee "$OUTPUT_DIR/$name.log"
 }
-if [[ ${1:-} == --fixed-1024 ]]; then
-  bench fixed-1024-128 --mode offline --concurrency 16
+only=${1:-}
+if [[ $only == --fixed-* ]]; then
+  bench "${1#--}-128" --mode offline --concurrency 16
   exit 0
 fi
 bench offline --mode offline --concurrency 1 16 32
 bench online --mode online --qps 5 10 13
+if [[ ${AK_HOST:-} == 67 ]]; then
+  bench fixed-1024-128 --mode offline --concurrency 16
+  bench fixed-13888-128 --mode offline --concurrency 16
+  exit 0
+fi
 # 缓存就绪后，仅补测两组首点，保留原始目录
 bench warm-c1 --mode offline --concurrency 1
 bench warm-q5 --mode online --qps 5

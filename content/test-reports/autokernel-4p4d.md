@@ -1,6 +1,6 @@
-<a id="workload" href="/test-reports/autokernel-4p4d.sh" download>下载完整复现脚本（只需指定 MODEL_DIR）</a> · 默认测混长；仅测定长时追加 `--fixed-1024`。
+<a id="workload" href="/test-reports/autokernel-4p4d.sh" download>下载运行脚本</a> · 67 号机按混长、定长顺序跑八点。长输入脚本生成同规格样本，未逐条核对原始 ID。
 
-`MODEL_DIR=/path/to/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh`
+`AK_HOST=67 MODEL_DIR=/path/to/DeepSeek-V4.1-Flash-1017 bash autokernel-4p4d.sh`
 
 ## 拉取镜像 {#image}
 
@@ -11,12 +11,13 @@ docker pull "$IMAGE_TAG"
 
 ## 启动固定容器 {#deploy}
 
-手动执行时，给上面的脚本命令追加 `--prepare-only`，进入输出的工作目录。全流程脚本已自动执行以下步骤，无需重复启动。
+67 号机按原路径只读挂载本机 rootinfo。手动操作时给脚本追加 `--prepare-only`，进入输出的工作目录。全流程脚本已自动执行以下步骤，无需重复启动。
 
 ```bash
 docker compose --env-file test-configs/compose.env \
   -f source/dt950/docker/docker-compose.yml run -d -T --no-deps \
   --pull never --name autokernel-4p4d \
+  -v /home/cann/atlas_850_2_uboe.json:/home/cann/atlas_850_2_uboe.json:ro \
   -v "$PWD/jit-cache:/workspace/ak-jit-cache" \
   -e TILELANG_CACHE_ROOT=/workspace/ak-jit-cache autokernel-4p4d sleep infinity
 docker exec -it -w /workspace/autokernel-deepseek-v4.1-flash-dt950-4p4d autokernel-4p4d bash
@@ -53,23 +54,32 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode online --qps 5 10 13 \
   --warmup /datasets/workload_warmup.json --output-dir runs/online
 ```
 
-原生 runner 直接初始化引擎。暖补测分别改用 `--concurrency 1 --output-dir runs/warm-c1` 和 `--qps 5 --output-dir runs/warm-q5`，复用各自的共享表。首轮含延迟编译，缓存状态会影响耗时。
+原生 runner 直接初始化引擎。67 号机复用同一容器和 TileLang 缓存，保留混长 C1 首点。
 
 **可调**：并发、QPS、输出长度、每个 D rank 的槽位数、TreeSpark 和 QKV 补偿。后三项按默认值 12 / 1 / 1 显式传入。
 
 **版本内置**：P/D 均为 DP4、EP4、CP1；本次两侧 max_num_batched_tokens 为 16384/2048，max_num_seqs 为 8/12，显存利用率配置为 0.85/0.96，max_model_len 为 32768。该版本未提供这些同名通用 CLI 参数。
 
-## 定长 1024 → 128 · C16 {#fixed}
+## 定长 1024 或 13888 → 128 · C16 {#fixed}
 
 ```bash
-export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/fixed-1024-128.bin"
+N=1024  # 长输入改为 13888
+export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/offline.bin"
 python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 16 \
   --d-slots 12 --treespark 1 --qkv-comp 1 --output-tokens 128 \
-  --workload /datasets/fixed-1024-128/workload_eval.json \
-  --warmup /datasets/fixed-1024-128/workload_warmup.json --output-dir runs/fixed-1024-128
+  --workload /datasets/fixed-${N}-128/workload_eval.json \
+  --warmup /datasets/fixed-${N}-128/workload_warmup.json --output-dir runs/fixed-${N}-128
 ```
 
-**12 月 27 日实测** · Offline 并发上限 16，同一 1017 权重及容器，输入 1022 + 2 个隔离 token。预热 16 条，完成 256/256，耗时 27.9634 s。
+## 67 号机 · 12 月 28 日实测 {#bench}
+
+每点成功 256/256。混长为 192 × 1024 加 64 × 13888，定长每条等长，输出均为 128 tokens。两组定长均为 Offline。C 表示闭环并发上限，QPS 表示开放到达目标。
+
+<!-- results -->
+
+### 定长 1024 → 128 · 12 月 27 日
+
+**93 号机** · Offline 并发上限 16，同一 1017 权重及容器，输入 1022 + 2 个隔离 token。预热 16 条，完成 256/256，耗时 27.9634 s。
 
 | 指标 | 实测 |
 |---|---:|
@@ -82,21 +92,3 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 
 | Strict SLO | 256/256 |
 
 Max-ITL 先取每条请求的最大间隔，再跨请求取分位。14/256 条超过 100 ms；本点达标条件为 TTFT ≤2 s、TPOT ≤35 ms、**请求内 P95 ITL ≤120 ms**。
-
-## 混长六点 · 12 月 26 日 {#bench}
-
-每点完成 256/256。输入 1024 × 192 条、13888 × 64 条，平均 4240 tokens。短 / 长占 75% / 25%。Online 无固定并发上限，在途为实测均值和峰值。
-
-<!-- results -->
-
-并发 1 和 5 QPS 采用暖补测，CSV 保留两条冷首点。
-{#jit}
-
-混长表列出全局最大间隔。Strict SLO 逐请求检查 TTFT（短 ≤2 s、长 ≤4 s）、TPOT ≤35 ms 和 P95 ITL ≤120 ms。
-{#limits}
-
-### 对照状态 · 暂停 {#comparison}
-
-AutoKernel 13888 → 128、并发 16 待测。vLLM-Ascend 0.35 单机混部两次加载完 48 个分片后 Worker 收到 SIGABRT，未 Ready，无 HTTP 压测数据，原因未定。
-
-计划用同一 1017 权重和冻结 token IDs，在 DP8 / TP1 / EP8 下对照混长并发 1、16、32，在线 5、10、13 QPS 及两个定长并发 16。AutoKernel 记录引擎发射，VA 计划记录客户端 SSE 到达，两者计时边界不同，暂不比较性能。

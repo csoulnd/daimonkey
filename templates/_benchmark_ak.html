@@ -1,12 +1,30 @@
 <style>
-#ak-table table{display:table;width:100%;margin:0;font-size:13px;white-space:nowrap;text-align:right}
-#ak-table :is(th,td){text-align:right;padding:8px 6px}
-#ak-table{overflow:auto;margin:10px 0;font-variant-numeric:tabular-nums}
-#ak-table :is(th,td):nth-child(3){text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
+.ak-scroll table{display:table;width:100%;margin:0;font-size:13px;white-space:nowrap;text-align:right}
+.ak-scroll :is(th,td){text-align:right;padding:8px 6px}
+.ak-scroll{overflow:auto;margin:10px 0;font-variant-numeric:tabular-nums}
+#ak-table :is(th,td):nth-child(3), #ak67 :is(th,td):first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
 </style>
-<div id="metrics"><div id="ak-table" tabindex="0" role="region" aria-label="六点实测结果，可横向滚动"><table>
-<thead><tr><th>Input<br>tokens</th><th>Output<br>tokens</th><th>并发上限 / 目标 QPS</th><th>在途<br>平均 / 峰值</th><th>输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>全局最大 ITL<br>ms</th><th>Strict<br>SLO</th><th>Goodput<br>req/s</th></tr></thead><tbody></tbody></table></div></div>
-<button type="button" id="ak-csv">下载 CSV · 7 个测点 + 2 个冷首点</button>
+<div id="metrics">
+<div class="ak-scroll" id="ak67" tabindex="0" role="region" aria-label="67 号机八个测点，可横向滚动">
+<table><thead><tr><th>发压条件</th><th>有效输入<br>tokens</th><th>输出<br>tokens</th><th>整机输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>全局最大 ITL<br>ms</th><th>Strict SLO</th></tr></thead>
+<tbody>
+{% for load,rate,ttft,tpot,gap,slo in points %}
+<tr><td>{{ 'Online · %s QPS'|format(load) if 4 <= loop.index <= 6 else ('1024 · C16' if loop.index == 7 else '13888 · C16' if loop.index == 8 else 'Offline · C%s'|format(load)) }}</td><td>{{ '1024 / 13888' if loop.index <= 6 else ('1024' if loop.index == 7 else '13888') }}</td><td>128</td>
+<td>{{ '%.3f'|format(rate) }}</td><td>{{ '%.3f'|format(ttft) }}</td><td>{{ '%.3f'|format(tpot) }}</td><td>{{ '%.3f'|format(gap) }}</td><td>{{ slo }}%</td></tr>
+{% endfor %}
+</tbody></table></div>
+<button type="button" id="ak67-csv">下载 67 号机 CSV · 8 个测点</button>
+<p id="jit">C1 首个请求为长输入。最大间隔 32.586 s 与约 32 s 的首次 JIT 编译同期出现，保留原值，未确认因果。</p>
+<p id="limits">Strict SLO 逐请求判断，短 / 长 TTFT ≤ 2 / 4 s，TPOT ≤ 35 ms，请求内 P95 ITL ≤ 120 ms。全局最大 ITL 超过 100 ms 仍可能全部达标。</p>
+<p id="comparison"><strong>vLLM-Ascend 0.35 · 67 号机待测，尚无有效数据。</strong>计划复用相同 token IDs 和冻结的到达计划。AutoKernel 记录引擎发射，VA 记录客户端 SSE 到达，计时边界不同。</p>
+</div>
+<h2 id="history">历史记录 · 93 号机 · 12 月 26–27 日</h2>
+<p>两台机器驱动不同。1017 权重的配置、索引和词表哈希相同，未逐一核验全部权重分片。以下数据单列，不作同机对照。</p>
+<h3>混长六点 · 12 月 26 日</h3>
+<p>并发 1 和 5 QPS 采用暖补测，历史 CSV 保留冷首点。Online 在途为实测均值 / 峰值。</p>
+<div class="ak-scroll" id="ak-table" tabindex="0" role="region" aria-label="六点实测结果，可横向滚动"><table>
+<thead><tr><th>Input<br>tokens</th><th>Output<br>tokens</th><th>并发上限 / 目标 QPS</th><th>在途<br>平均 / 峰值</th><th>输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>全局最大 ITL<br>ms</th><th>Strict<br>SLO</th><th>Goodput<br>req/s</th></tr></thead><tbody></tbody></table></div>
+<button type="button" id="ak-csv">下载 93 号机 CSV · 7 个测点 + 2 个冷首点</button>
 <script>
 (()=>{
 for(const pre of document.querySelectorAll('.bm pre')){
@@ -28,6 +46,16 @@ for(const pre of document.querySelectorAll('.bm pre')){
    }
    setTimeout(()=>button.textContent='复制命令',2200)
  }
+}
+document.getElementById('ak67-csv').onclick=()=>{
+ const csv=['date,host,mode,short_requests,long_requests,input_short_tokens,input_long_tokens,output_tokens,concurrency_limit,target_qps,out_tok_s,ttft90_ms,tpot90_ms,max_itl_global_ms,strict_pct,success,requests',
+ ...{{ points|tojson }}.map(([load,...stats],i)=>{
+   const online=i>=3&&i<6
+   return ['2026-12-28',67,online?'online':'offline',i<6?192:i===6?256:0,i<6?64:i===7?256:0,i===7?null:1024,i===6?null:13888,128,online?null:load,online?load:null,...stats,256,256].join(',')
+ })].join('\r\n')
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
+ a.download='autokernel-4p4d-67-20261228.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 const rows=[
 [1,1.40818,180.24696,22.53087,77.005,461.840,468.243,4.261,6.135,87.822,100,1.40818],

@@ -9,10 +9,23 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
-    dict(slug='autokernel-4p4d', date='2026-12-26 至 27',
+    dict(slug='autokernel-4p4d', date='2026-12-28',
          title='DeepSeek-V4.1-Flash AutoKernel 单机 4P+4D 性能测试报告',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='混长六点与定长 1024 已完成 · 其余暂停',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='67 号机 · AutoKernel 八点完成 · VA 待测',
          mode='真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
+]
+
+
+# Load, output tok/s, TTFT P90, TPOT P90, global Max-ITL (ms), strict SLO (%).
+AK67 = [
+    (1, 151.7850942933, 476.133630145, 6.149633111, 32585.8666501, 99.609375),
+    (16, 1088.50537952, 867.805345217, 15.283043859, 67.884860095, 100),
+    (32, 1625.09901228, 1123.017669888, 20.032047795, 76.887689997, 100),
+    (5, 671.8327127718, 753.998508113, 11.911639133, 91.361099854, 100),
+    (10, 1197.242767001, 936.719939184, 16.151144765, 71.239039768, 100),
+    (13, 1565.511830906, 1134.39602164, 19.778727321, 77.655139845, 100),
+    (16, 1143.711113158, 119.410719955, 18.495588659, 111.26262974, 100),
+    (16, 686.751301878, 2465.178634971, 9.609657243, 102.374359965, 100),
 ]
 
 
@@ -46,7 +59,7 @@ def build(dist):
                 marker = '<!-- results -->'
                 if body.count(marker) != 1:
                     raise ValueError(marker)
-                body = body.replace(marker, env.get_template('_benchmark_ak.html').render())
+                body = body.replace(marker, env.get_template('_benchmark_ak.html').render(points=AK67))
         html = env.get_template('benchmarks.html').render(
             site=reg['site'], meta={}, benchmark_page=True, nav_directions=nav,
             report=r, reports=REPORTS, body=body, index=INDEX,
