@@ -22,7 +22,7 @@ class Reports(unittest.TestCase):
             self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
             self.assertNotIn('93 号机', detail)
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 8)
+            self.assertEqual(detail.count('<pre>'), 9)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
             self.assertNotIn('import hashlib', detail)
             self.assertNotIn('1171.816', detail)
