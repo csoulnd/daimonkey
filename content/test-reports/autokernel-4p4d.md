@@ -132,12 +132,54 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 
 
 两次均为 DP8 / TP1 / EP8 混部。新镜像用 1M 长度上限测试 C13，八组对照用 r371 和 32K 上限。两套启动参数分列，避免混用。
 
-<details id="va-latest"><summary><strong>VA 新镜像 · 服务配置与启动条件</strong></summary>
+<details id="va-latest"><summary><strong>VA 新镜像 · 容器与起服命令 · DP8 / TP1 / EP8</strong></summary>
 <h4>拉取单测镜像</h4>
 <pre><code>docker pull swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222</code></pre>
-<p>仅用 MODEL_PATH 将脚本默认 1214 换为 1017。DP8 / TP1 / EP8，模型上限 1,048,576，调度 4096 / 64，block 128，HBM 0.90，CPU 共享 Engram、FULL_DECODE_ONLY、DSpark 5。GLOO 走 lo，启用 Fastokens、ASCEND_LOCAL_COMM_RES 1.3 和 CANNBOTDSL 缓存。未指定 1P1D 专用 FlashMLA 后端，未开外部池或额外 scale-out。</p>
-
-<p>容器挂载本机设备、驱动和模型目录。此处记录启动配置，未附本次完整容器及起服脚本。服务就绪后使用第 4.2 节的 AISBench 命令。</p>
+<h4>主机 · 启动容器</h4>
+<p>将 HIXLEP_FILE、ROUTE_FILE 设为本机通信配置文件的绝对路径，WORKDIR 和 CACHE_DIR 分别指定工作目录与独立持久缓存目录。核对本机 rootinfo 和设备挂载。服务监听所有网卡的 8000 端口，仅在已限制访问的专用网络使用。</p>
+<pre><code>IMAGE=swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222
+ROOTINFO=/home/cann/atlas_850_2_uboe.json
+: "${HIXLEP_FILE:?}" "${ROUTE_FILE:?}" "${CACHE_DIR:?}"
+docker run -it --name va-newimage-1017-c13-20261228-67 --runtime runc --net=host --shm-size=512g \
+  --ulimit memlock=-1:-1 --cap-add IPC_LOCK --privileged \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  --device=/dev/davinci{0..7} --device=/dev/{davinci_manager,hisi_hdc,ummu,uburma,ubcore,ubmempfd,ubagg} \
+  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+  -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
+  -v /usr/local/sbin/npu-smi:/usr/local/sbin/npu-smi:ro \
+  -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
+  -v /etc/hccl_rootinfo.json:/etc/hccl_rootinfo.json:ro \
+  -v /etc/hccn.conf:/etc/hccn.conf:ro -v "$ROOTINFO:$ROOTINFO:ro" \
+  -v /usr/local/dcmi:/usr/local/dcmi:ro \
+  -v "$HIXLEP_FILE:$HIXLEP_FILE:ro" -v "$ROUTE_FILE:$ROUTE_FILE:ro" \
+  -v /home/weights/DeepSeek-V4.1-Flash-1017:/home/weights/DeepSeek-V4.1-Flash-1017:ro \
+  -v "$CACHE_DIR:/var/cache/cannbotdsl" \
+  -v "${WORKDIR:?}:/work" --entrypoint /bin/bash "$IMAGE"</code></pre>
+<h4>容器内 · 启动 1017 混部服务</h4>
+<p>用 MODEL_PATH 覆盖默认 1214 权重，显式指定显存比例 0.90 并禁用遥测。未指定 1P1D 专用注意力后端，未启用外部池或额外 scale-out。</p>
+<pre><code>set -eu
+MODEL_PATH=/home/weights/DeepSeek-V4.1-Flash-1017
+SINGLE_GPU_MEMORY_UTILIZATION=0.90
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+set +u
+source /usr/local/Ascend/cann/set_env.sh
+if [[ -f /usr/local/Ascend/nnal/atb/set_env.sh ]]; then source /usr/local/Ascend/nnal/atb/set_env.sh; fi
+set -u
+export GLOO_SOCKET_IFNAME=lo VLLM_USE_V2_MODEL_RUNNER=1 VLLM_USE_FASTOKENS=1
+export HCCL_OP_EXPANSION_MODE=CCU_SCHED HCCL_BUFFSIZE=1600
+export HCCL_CONNECT_TIMEOUT=1200 HCCL_EXEC_TIMEOUT=3600 VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=3000
+export OMP_PROC_BIND=false OMP_NUM_THREADS=10 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export ASCEND_LOCAL_COMM_RES='{"version":"1.3"}' CANNBOTDSL_CACHE_DIR=/var/cache/cannbotdsl
+export VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
+vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
+  --data-parallel-size 8 --tensor-parallel-size 1 --enable-expert-parallel \
+  --max-model-len 1048576 --max-num-batched-tokens 4096 --enable-prefix-caching --max-num-seqs 64 \
+  --gpu-memory-utilization "$SINGLE_GPU_MEMORY_UTILIZATION" --block-size 128 --quantization deepseek_v4_fp8 \
+  --engram-config '{"cpu_offload":true,"dp_shared_memory":true}' --tokenizer-mode deepseek_v41 --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41 \
+  --enable-auto-tool-choice --trust-remote-code --no-swa-bounded-replay \
+  --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' --speculative-config '{"method":"dspark","num_speculative_tokens":5}' \
+  --additional-config '{"multistream_overlap_shared_expert":true,"combine_quant_mode":4}'</code></pre>
+<p>服务就绪后，按<a href="#va-new-16k1k-c13">第 4.2 节</a>的 AISBench 命令测试。</p>
 </details>
 
 <details id="va"><summary><strong>VA · r371 nightly · vLLM 0.35.0 · DP8、TP1、EP8</strong></summary>

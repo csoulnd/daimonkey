@@ -27,7 +27,12 @@ class Reports(unittest.TestCase):
             for ext in ('png','csv'):
                 self.assertTrue((root/'test-reports'/('ais67-c13.'+ext)).is_file())
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 11)
+            self.assertEqual(detail.count('<pre>'), 13)
+            latest = detail.split('id="va-latest"')[1].split('</details>')[0]
+            for flag in ('--enable-prefix-caching', '--max-model-len 1048576', 'VLLM_USE_FASTOKENS=1', 'CANNBOTDSL_CACHE_DIR=', '--port 8000', 'SINGLE_GPU_MEMORY_UTILIZATION=0.90'):
+                self.assertIn(flag, latest)
+            for flag in ('--enable-scale-out', '--attention-backend', 'r371'):
+                self.assertNotIn(flag, latest)
             self.assertEqual(detail.count('<h2 '), 5)
             self.assertIn('class="kb-reading"', detail)
             self.assertIn('AutoKernel 框架技术报告与性能分析', detail)
