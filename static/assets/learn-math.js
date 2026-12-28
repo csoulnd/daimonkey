@@ -4743,17 +4743,50 @@ m.onclick=()=>show(true);h.onclick=()=>show(false);k.oninput=()=>show(m.getAttri
 })()
 }
 
-if(document.getElementById('ak-selection')){
-(()=>{
- const fig=document.getElementById('ak-selection').closest('figure')
- const keys=fig.querySelectorAll('[data-ak-t]')
- for(const key of keys)key.addEventListener('click',()=>{
-   const t=Number(key.dataset.akT)
-   const values={t,half:Math.floor(t/2),win:Math.min(128,t)}
-   for(const field of fig.querySelectorAll('[data-n]'))field.textContent=values[field.dataset.n]
-   for(const other of keys)other.setAttribute('aria-pressed',String(key===other))
-   const total=Math.ceil(t/8)
-   fig.querySelector('#ak-selection').textContent='最后一个查询最多可见 '+t+' 行全局历史，共 '+total+' 个块，最多保留 '+Math.min(total,2048)+' 个候选块。重选层最多选 '+Math.min(t,512)+' 行。'
+// One logical request. Shapes omit batch and physical cache packing.
+;document.querySelectorAll('.v41-wrap').forEach(fig=>{
+ if(!fig.querySelector('[data-step41]'))return
+ const all=s=>[...fig.querySelectorAll(s)]
+ const field=k=>fig.querySelector('[data-v="'+k+'"]')
+ let t=4096, step=0, ak=false
+ function draw(){
+   const n=ak?Math.min(140,t):t
+   const last=step===5, rows=t+Number(last), blocks=Math.ceil(t/8)
+   const h=r=>'['+r+',4,5120]'
+   const steps=[
+    ['一个 token 怎样变成四路？','Token IDs\n['+t+']','↓ Embedding ['+t+',5120] → 复制四路','Residual X\n'+h(t),'四路起点相同，初始 pre 为 [1,0,0,0]。它们属于同一个位置，不会把序列长度乘四。'],
+    ['前 20 层输出了什么？','Residual X\n'+h(t),'↓ L0–19 · 每层 Attention → MoE','H '+h(t)+'\npre_mix ['+t+',4]','L1、L14 在进入 Block 前先用 Engram 更新四路，再由 mHC 聚合给子层。二合一只压缩缓存分支，传给 L20 的 H 仍有 '+t+' 行。'],
+    ['共享池由什么组成？','H '+h(t)+'\npre_mix ['+t+',4]','↓ mHC → RMSNorm','X ['+t+',5120]\n↓ Wkv → Norm\nlatent ['+t+',512]','每个位置的四路先聚合成一行 X。由旋转前的 latent 生成索引键，latent 经 RoPE 写成全局 KV。两者都来自 L20 本次投影，三份 C2 没有拼进来。'],
+    [ak?'为什么只重放末尾的位置？':'后 20 层怎样使用同一份历史？','L20 残差输入\n'+h(n),'↓ L20–39 · 本层 Q + SWA + 共享 KV → MoE','L39 输出\n'+h(n),'最后一个查询面对 '+blocks+' 个 8 行块，一级最多保留 '+Math.min(blocks,2048)+' 块，二级最多选 '+Math.min(t,512)+' 行。L24/28/32/36 在候选内重选，其余沿用位置。'+(ak?'D 只重放尾段，仍可读完整共享历史。':'共享位置不共享输出。切换 AK 4P4D，对照左侧行数。')],
+    ['首个输出来自哪个位置？','H '+h(n)+'\n末层 pre ['+n+',4]','↓ mHC → RMSNorm → 取位置 '+(t-1)+' → LM Head','Logits [129280]\n→ 采样得到 y₀','本步只需要最后位置的词表分数。y₀ 是刚选出的 ID，还没有经过模型，右侧缓存只覆盖原输入。'],
+    ['新 token 怎样走完整网？','输入 y₀ · 位置 '+t+'\nEmbedding → '+h(1),'↓ L0–39 → 聚合 → Norm → LM Head','Logits [129280]\n→ 采样得到 y₁','本步将 y₀ 写进各层滑窗和 L20 全局历史。原长度是偶数，三个 C2 分支各暂存一个未配对位置。y₁ 留到下一次输入。'+(ak?'此时由 D 执行完整主干。':'')]
+   ]
+   const [title,input,op,out,note]=steps[step]
+   const fields={title,input,op,out,note,counter:(step+1)+' / 6',phase:(ak?(step<3?'P · ':'D · '):'Reference · ')+(last?'Decode':'Prefill'),
+    swa:step?'SWA · L0–'+(step<3?'19':'39')+'\n各自最近 128 个位置':'SWA · 未写入',
+    c2:step?'C2 · 各自独立\n'+[2,8,14].map(k=>'L'+k+' ['+Math.floor(t/2)+',512]').join('\n')+'\n各有索引键 ['+Math.floor(t/2)+',128]':'C2 · 未写入',
+    global:step>=2?'L20 · 全局 KV\n['+rows+',512]':'L20 · 尚未投影',
+    index:step>=2?'Index K\n['+rows+',128]':'Index K · 未写入',
+    range:'后半层处理位置 '+(t-n)+'–'+(t-1)+' · '+n+' / '+t}
+   for(const [key,value] of Object.entries(fields))field(key).textContent=value
+   field('scale').hidden=step!==3
+   fig.querySelector('.v41-track i').style.width=(100*n/t)+'%'
+   for(const key of ['swa','c2','global','index'])field(key).classList.toggle('idle',step<(['swa','c2'].includes(key)?1:2))
+   all('[data-step41]').forEach((b,i)=>{b.setAttribute('aria-current',i===step?'step':'false');b.classList.toggle('done',i<step)})
+   all('[data-ak-t]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.akT===t)))
+   all('[data-path41]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.path41==='ak')===ak)))
+   all('[data-move]').forEach(b=>b.disabled=step+Number(b.dataset.move)<0||step+Number(b.dataset.move)>=steps.length)
+ }
+ fig.addEventListener('click',e=>{
+   const b=e.target.closest('button')
+   if(!b)return
+   const d=b.dataset
+   if(d.step41!==undefined)step=Number(d.step41)
+   if(d.akT)t=Number(d.akT)
+   if(d.path41)ak=d.path41==='ak'
+   if(d.move)step+=Number(d.move)
+   draw()
+   if(b.disabled)fig.querySelector('[aria-current="step"]').focus({preventScroll:true})
  })
-})()
-}
+ draw()
+})

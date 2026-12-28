@@ -152,7 +152,7 @@ class LearnContentTest(unittest.TestCase):
             ("deepseek-v4", 0, ['id="v4pro-cache"', 'id="v4flash-cache"', '/deepseek-v4-pro#v4pro-cache', '/deepseek-v4-flash#v4flash-cache']),
             ("deepseek-v4-pro", 1, ['data-fam-model="v4pro"', 'id="v4pro-cache"']),
             ("deepseek-v4-flash", 1, ['data-fam-model="v4flash"', 'id="v4flash-cache"']),
-            ("deepseek-v41-flash", 3, ['data-fam-macro="ds-v41"', 'data-fam-model="v41flash"', 'data-fam-budget="ds-v41"']),
+            ("deepseek-v41-flash", 3, ['id="v41-flow"', 'data-step41="5"', 'data-path41="ak"', 'data-ak-t="4096"', 'data-fam-macro="ds-v41"', 'data-fam-model="v41flash"', 'data-fam-budget="ds-v41"']),
             ("hunyuan-hy4-preview", 1, ['data-fam-model="hy4p"']),
             ("hunyuan-hy4-flash", 1, ['data-fam-model="hy4f"']),
             ("qwen-family", 0, ['id="q35-state"', '/qwen35-397b-a17b#q35-state', '/qwen38-flash-next#q38-block']),

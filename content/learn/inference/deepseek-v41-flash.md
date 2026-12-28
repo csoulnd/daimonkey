@@ -12,7 +12,7 @@ sources:
   - https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py
   - https://github.com/CalvinXKY/InfraTech/tree/main/models/deepseek_v4
   - https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash
-version: "v0.3"
+version: "v0.4"
 ---
 
 # DeepSeek-V4.1-Flash：CED 非对称双塔、FP4 KV 与 Engram
@@ -51,30 +51,35 @@ fam-ds-v41-macro
 fam-ds-v41-flash
 ```
 
-## L19 输出的 T 个位置，怎样变成 L20 共享历史？ {#v41-flow}
+## 从 4096 个输入到两个输出，整网怎样走？ {#v41-flow}
 
-**仍有 T 个位置。** 输入 1024 个 token，L19 输出的 H 是 `[1024, 4, 5120]`，每个位置保留四条 5120 维残差流。另有 `pre_mix [1024, 4]`，给出下一次逐位置聚合的四个系数。与此同时，各层已经写下供后续查询的历史。**继续往下算的 H，与留给以后读的缓存，是两类不同的输出。**
-
-下图省略 batch 维，按零基层号画出逻辑张量。切换输入长度可以对照H 保留的位置数、二合一缓存的行数和重选时的候选上限。形状不代表物理打包格式或实际传输字节。
+先沿「参考实现」走六步。左边看**本步传出的激活**，右边看**下个位置还能读到什么**。到第 4 步切换 AK 4P4D，观察哪一个行数变了。图中省略 batch 维，按零基层号和逻辑形状计数，不代表物理打包或传输字节。
 
 ```learn-diagram
 v41-flow
 ```
 
-### 512 行和 1024 行分别从哪来？
+### 前 20 层输出了什么？
 
-**前 20 层留下三份独立的全局历史。** 每层有自己的 128 位置滑窗。L2、L8、L14 还分别从本层输入投影，再用学得的门控权重把相邻两个位置聚合为一行。以 L2 为例，位置 0 和 1 形成第 0 行，2 和 3 形成第 1 行。1024 个位置形成 512 行，每行 512 维，另有 128 维索引键。三层各保存一份，供各自层组共享。二合一只作用于这条缓存分支；遇到奇数长度时，末尾未成对的位置先留在压缩状态里。
+以位置 4095 为例。走完 L19，它仍有四条 5120 维向量，另有四个读出系数。把四条向量按系数加权相加，才得到 L20 的一条子层输入。**4096 个位置各做一次，整段不会被压成一个向量。** 这一步的矩阵计算见 [mHC 手算](/learn/inference/mhc#mhc-lab)。
 
-**L20 从 H 重新投影，完全不需要拼接上面三份 KV。** 取最后一个输入位置 1023，四条残差各乘该位置的系数再求和，得到一条 5120 维向量。对所有位置分别做同一操作，经 RMSNorm 得到 `X [1024, 5120]`。L20 用 Wkv 投影并归一化，每个位置生成一行 512 维 latent。此处比例是 1:1，不再把相邻位置合并。
+<span id="512-行和-1024-行分别从哪来"></span>
 
-- **读什么**　latent 经 RoPE 形成共享全局 KV，逻辑形状 `[1024, 512]`。L20–39 共用这份历史，每层另算自己的局部 SWA。
-- **读哪里**　从旋转前的 latent 另投影出索引键 `[1024, 128]`。L20 选位置并给出候选块，L24、L28、L32、L36 在候选范围内用自己的查询重选，其余后半层沿用最近一次选择。沿用位置的层仍独立计算注意力输出。
+### 共享池由什么组成？
 
-用最后一个查询复算：1024 行按每块 8 行划分，只有 128 块。一级最多保留 2048 块，二级每个查询最多选 512 个有效位置。更早的查询还受因果限制。这里的 8 行是索引分组，与显存账本里 128 tokens 的分配块不同。
+L2、L8、L14 分别投影本层输入，用学得的门控将位置 0、1 聚成第 0 行，2、3 聚成第 1 行。每层各得 2048 行，分别给自己的层组使用。L20 则从 L19 传来的四路状态重新计算，一位置一行。**512 维 KV 提供内容，128 维索引键帮助选择位置。** 每层仍有自己的滑窗和查询，早期查询只能看见因果允许的历史。
 
-**普通 forward 与尾段重放。** [参考实现](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L1255-L1274) 逐层传递四路状态和下一次聚合的系数。Prefill 一次处理多个位置，Decode 增加新位置并读取既有历史。末层聚合后再经 Norm 和 LM Head。
+### AK 为什么只重放末尾的位置？
 
-[1017 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/config.json) 决定层型和索引上限。对局部窗口做有界重放需要另行验证回溯范围和掩码。[AutoKernel 的跨卡交接](/test-reports/autokernel-4p4d#architecture) 只传最多 140 个位置的尾段激活，这是特定部署的实现选择。
+[参考 forward](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L1255-L1274) 逐层处理全部输入。[AK 的 4P4D 实现](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py) 让 P 先完成前 20 层和覆盖全长的 L20 共享 KV，D 无需用全部位置重建这份历史。D 还要填好后半层各自的局部滑窗，所以保留 **128 个窗口位置和回溯余量**，本配置最多 140 个位置。这个界限依赖具体掩码和回溯规则，需[校验有界重放](https://github.com/deepseek-ai/DeepInfer/blob/main/examples/yoco/README.md)，不能仅凭窗口宽度推广到其他模型。
+
+### 新 token 怎样走完整网？
+
+<details><summary>预测一下：已经看见 y₀，L20 有 4096 行还是 4097 行？生成 y₁ 又要算几层？</summary>
+<p>刚采样出 y₀ 时只有 4096 行。把 y₀ 作为第 4097 个输入时，它从 L0 走到 L39，经过 L20 时新增一行。末层根据这个新位置预测 y₁。这里用单步自回归解释，未展开投机验证与多 token 同步发射。</p>
+</details>
+
+[1017 层配置](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/config.json) · [AutoKernel 部署与显存](/test-reports/autokernel-4p4d#architecture)
 
 ## 4. 显存占用分析
 
