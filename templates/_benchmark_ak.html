@@ -1,59 +1,69 @@
 <style>
-.ak-scroll{overflow:auto;margin:12px 0;font-variant-numeric:tabular-nums}
-.ak-scroll table{display:table;width:100%;margin:0;font-size:13px;white-space:nowrap}
-.ak-scroll :is(th,td){text-align:right;padding:8px 6px}
+@media(max-width:760px){.bm #ak67 tbody td:first-child,.bm #metrics .case-data th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}.bm #ak67 tbody td:first-child{min-width:102px;white-space:nowrap}.bm #metrics .case-data th:first-child{max-width:115px;white-space:normal;overflow-wrap:anywhere}}
+.ak-scroll{max-width:100%;overflow:auto;margin:12px 0}
+.bm .ak-scroll table{display:table;white-space:nowrap;margin:0}
+.ak-scroll :is(th,td){text-align:right}
 .ak-scroll :is(th,td):first-child{text-align:left}
-.ak-scroll th[colspan]{text-align:center;color:var(--acc)}
-.ak-scroll :is(td:nth-child(4),td:nth-child(7),th[colspan],tr:nth-child(2) th:nth-child(3n+1)){border-left:1px solid var(--line)}
-.ak-scroll tbody tr:nth-child(4),.ak-scroll tbody tr:nth-child(7){border-top:2px solid var(--line)}
-.ak-scroll small{display:block;font-size:12px;color:var(--dim)}
-.ak-scroll tbody tr:hover{background:color-mix(in srgb,var(--acc) 6%,transparent)}
-@media(max-width:960px){.ak-scroll :is(td:nth-child(3),th[rowspan]:nth-child(3)){position:sticky;left:0;background:var(--panel);z-index:1}}
-#metrics button{margin:4px 6px 4px 0}
-#metrics [aria-pressed]{padding:8px 12px;min-height:42px}
-#metrics [aria-pressed=true]{outline:2px solid var(--acc);font-weight:bold}
-@media(max-width:960px){ #ak67:before{content:"左右滑动查看 AK / VA 指标 →";font-size:13px}}
+.ak-scroll th[colspan]{color:var(--acc);text-align:center}
+#ak67 tr>*:is(:nth-child(4),:nth-child(7)){border-left:1px solid var(--line)}
+#ak67 tbody tr:is(:nth-child(4),:nth-child(7),:nth-child(9)){border-top:2px solid var(--line)}
+.bm :is(button[aria-pressed=true],button:hover){background:var(--acc);color:var(--bg)}
+#metrics select{max-width:100%;min-height:42px;color:inherit;background:var(--panel);border:1px solid var(--line);padding:6px}
+#metrics [hidden]{display:none}
+#metrics td small{display:block}
 </style>
-{% set latency = [[[177.4496,78.0797,476.1336,482.1962],[5.2382,4.2956,6.1496,8.2132],[595.3911,331.7426,1393.2467,1928.6755],[5.0654,4.542,7.9926,9.5346]],[[525.8429,507.2418,867.8053,1073.3887],[10.3751,10.0334,15.283,20.2601],[964.5873,742.0233,1788.0333,2826.5762],[49.894,42.562,81.3574,114.12]],[[719.0795,724.035,1123.0177,1986.0633],[13.0011,11.8577,20.032,23.3264],[1345.9887,1083.3838,2432.469,3783.1214],[77.6746,70.2911,127.6299,154.5889]],[[392.5747,402.2865,753.9985,963.229],[7.6441,6.9346,11.9116,15.5972],[1601.419,1265.566,2583.1609,3660.8017],[102.9537,89.4694,177.7576,207.1826]],[[594.6986,570.9323,936.7199,1300.0476],[10.483,9.8507,16.1511,20.2826],[2910.4634,2769.7637,5030.8748,6870.7789],[108.5718,106.8636,174.7982,220.9007]],[[691.7653,659.0114,1134.396,1485.1974],[13.0098,11.8987,19.7787,25.9427],[3765.7273,3297.6603,7070.3484,9770.0859],[98.6428,105.5988,155.0187,189.8271]],[[105.2454,90.9514,119.4107,385.7537],[12.8851,12.6517,18.4956,23.4439],[511.2869,381.2673,696.2048,955.5615],[32.6342,30.7409,49.7136,77.6241]],[[2129.4301,2224.1571,2465.1786,2909.7638],[6.1725,5.2907,9.6097,11.8369],[2542.2977,2317.8811,3527.4228,5733.0386],[80.6374,76.1755,126.0522,161.5515]]] %}
-<div id="metrics">
-<div role="group" aria-label="TTFT 与 TPOT 统计量">{% for label in ["Mean","P50","P90","P99"] %}<button type="button" data-stat="{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div>
-<small>每框架每组 256 条请求，延迟单位 ms，分位数按线性插值计算。切换仅改变 TTFT 和 TPOT，整机吞吐不变。</small>
-{% for gaps in [false,true] %}
-{% if gaps %}<details><summary>全局最大间隔与 Strict SLO · AK 原生发射 / VA 客户端 SSE</summary>{% endif %}
-<div class="ak-scroll" id="{{ 'ak-gaps' if gaps else 'ak67' }}" tabindex="0" role="region" aria-label="67 号机{{ '间隔与达标' if gaps else '吞吐与延迟' }}，可横向滚动">
-<table><thead><tr><th rowspan="2">输入 tokens<br>条数 × 长度</th><th rowspan="2">输出</th><th rowspan="2">并发<br>或 QPS</th>
-{% for name in ['AK','VA'] %}<th scope="colgroup" colspan="{{ 2 if gaps else 3 }}">{{ name }} · {{ 'Engine emit' if name=='AK' else 'HTTP SSE' }}</th>{% endfor %}</tr>
-<tr>{% for n in range(2) %}{% if gaps %}<th>全局 Max gap<br>ms</th><th>Strict SLO<br>达标率</th>{% else %}<th>整机<br>tok/s</th><th>TTFT<br><span class="stat-label">Mean</span></th><th>TPOT<br><span class="stat-label">Mean</span></th>{% endif %}{% endfor %}</tr></thead>
-<tbody>
-{% for load,rate,ttft,tpot,gap,slo in points %}
-{% set v=va[loop.index0] %}
-{% set length='混长' if loop.index<=6 else ('1024' if loop.index==7 else '13888') %}
-<tr><td>{{ '192×1024 + 64×13888' if loop.index<=6 else '256×'+length }}</td><td>128</td><td>{{ '%s QPS'|format(load) if 4<=loop.index<=6 else 'C%s'|format(load) }}<small>{{ length }}</small></td>
-{% if gaps %}<td>{{ '%.3f'|format(gap) }}</td><td>{{ slo }}%</td><td>{{ '%.3f'|format(v[3]) }}</td><td>{{ v[4] }}%</td>
-{% else %}{% set row=latency[loop.index0] %}{% for i in [0,2] %}<td>{{ '%.3f'|format(rate if i==0 else v[0]) }}</td>{% for j in [i,i+1] %}<td data-ms>{{ '%.4f'|format(row[j][0]) }}</td>{% endfor %}{% endfor %}{% endif %}</tr>
-{% endfor %}
+{% set names=['混长 · C1','混长 · C16','混长 · C32','混长 · 5 QPS','混长 · 10 QPS','混长 · 13 QPS','1024 · C16','13888 · C16','16384 · C13'] %}
+{% set cols=['Average','Median','P90','P99'] %}
+{% set stats=['Average','Min','Max','Median','P75','P90','P99','N'] %}
+<section id="metrics">
+<div role="group" aria-label="延迟统计">{% for name in ['Mean','P50','P90','P99'] %}<button type="button" data-stat="{{loop.index0}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{name}}</button> {% endfor %}</div>
+<div class="ak-scroll" tabindex="0" role="region" aria-label="九组性能对照">
+<table id="ak67"><thead><tr><th colspan="3">输入 / 输出 · tokens</th><th colspan="3">AutoKernel</th><th colspan="3">vLLM-Ascend</th></tr>
+<tr><th>输入 · 负载</th><th>输出</th><th>样本</th>{% for _ in range(2) %}<th>tok/s</th><th>TTFT</th><th>TPOT</th>{% endfor %}</tr></thead><tbody>
+{% for c in cases %}
+{% set va=c.va.native_common %}
+<tr><td><a href="#case-{{c.case}}">{{names[loop.index0]}}</a></td><td>{{1024 if loop.last else 128}}</td><td>{{c.ak.common.success}} / {{va['Success Requests'].total}}</td>
+<td>{{'%.4f'|format(c.ak.common.achieved_out_tok_s)}}</td>
+{% for m in ['TTFT','TPOT'] %}{% set d=c.ak.derived_detail[m] %}<td data-ms="{{d.average}} {{d.median}} {{d.p90}} {{d.p99}}">{{'%.3f'|format(d.average)}}</td>{% endfor %}
+<td>{{'%.4f'|format(va['Output Token Throughput'].total.split()[0]|float)}}</td>
+{% for m in ['TTFT','TPOT'] %}{% set d=c.va.native_detail|selectattr('Performance Parameters','equalto',m)|first %}<td data-ms="{% for k in cols %}{{d[k].split()[0]}} {% endfor %}">{{d.Average.split()[0]}}</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
+<small aria-live="polite">TTFT / TPOT · <b id="stat-label">Mean</b>（ms） · 吞吐为整机总输出 / 墙钟时间</small>
+<details id="ak-gaps"><summary>查看全部指标与样本数 · AISBench 原生统计 / AK 逐请求推导</summary>
+<label>选择负载 <select id="case-picker">{% for c in cases %}<option value="case-{{c.case}}">{{names[loop.index0]}} → {{1024 if loop.last else 128}}</option>{% endfor %}</select></label>
+<p>VA 保留原始单位与精度。AK 由计划到达或准入时间和引擎发射时间推导，ITL 逐 token 计数，MaxITL 每请求取一次最大值。单请求吞吐均值与整机吞吐口径不同。</p>
+{% for c in cases %}<div class="case-data" id="case-{{c.case}}" {% if not loop.first %}hidden{% endif %}>
+{% for va in [true,false] %}
+<h4>{{'VA · AISBench / SSE' if va else 'AK · Native emit'}}</h4>
+<div class="ak-scroll" tabindex="0" role="region" aria-label="延迟、长度和吞吐分布">
+<table><thead><tr><th>指标</th>{% for k in stats %}<th>{{k}}</th>{% endfor %}</tr></thead><tbody>
+{% if va %}{% for d in c.va.native_detail %}<tr><th>{{d['Performance Parameters']}}</th>{% for k in stats %}<td>{{d[k]}}</td>{% endfor %}</tr>{% endfor %}
+{% else %}{% for m,d in c.ak.derived_detail.items() %}<tr><th>{{m}} · {{d.unit}}</th>{% for k in stats %}<td>{{d[k|lower]|round(4)}}</td>{% endfor %}</tr>{% endfor %}{% endif %}
 </tbody></table></div>
-{% if gaps %}</details>{% endif %}
-{% endfor %}
-<button type="button" id="ak67-csv">下载 AK CSV · 67 号机</button>
-<button type="button" id="va67-csv">下载 VA CSV · 67 号机</button>
-<p id="comparison">AK 取引擎逐步发射时间，VA 取客户端收到有效内容的 SSE 事件时间。VA 同一 chunk 只取首个时间戳，排除仅含用量的事件，不插值。VA 最大间隔不代表模型内部 ITL。</p>
-<p id="limits">Strict SLO 逐请求检查短 / 长 TTFT ≤ 2 / 4 s、TPOT ≤ 35 ms、P95 间隔 ≤ 120 ms，全局最大间隔不参与判定。VA 表中按事件重算，CSV 另列包含同一 chunk 零间隔的原始达标率。</p>
-<p id="jit">AK C1 首个请求为长输入。最大间隔 32.586 s 与约 32 s 的首次 JIT 编译同期出现，保留原值，未确认因果。</p>
-</div>
-<!-- historical -->
+<details><summary>{{'VA · 12 项总体指标与实际在途' if va else 'AK · 整机吞吐、在途和 SLO'}}</summary><div class="ak-scroll" tabindex="0"><table><tbody>
+{% if va %}{% for m,d in c.va.native_common.items() %}<tr><th>{{m}}</th><td>{{d.total}}</td></tr>{% endfor %}
+{% for m,d in c.va.actual_timing.items() %}{% if d is mapping %}{% for k,v in d.items() %}<tr><th>{{m}} · {{k}}</th><td>{{v}}</td></tr>{% endfor %}{% else %}<tr><th>{{m}}</th><td>{{d}}</td></tr>{% endif %}{% endfor %}
+{% else %}{% for m,d in c.ak.common.items() %}<tr><th>{{m}}</th><td>{{d if d is not none else '—'}}</td></tr>{% endfor %}{% endif %}
+</tbody></table></div></details>
+{% endfor %}</div>{% endfor %}
+</details>
+<span id="ak67-csv"></span><span id="va67-csv"></span><a href="/test-reports/final-comparison-sanitized.json" download>下载九组完整指标 · 匿名 JSON</a>
+</section>
 <script>
 (()=>{
-const latency={{ latency|tojson }}
-const buttons=document.querySelectorAll('#metrics [data-stat]')
-for(const btn of buttons)btn.onclick=()=>{
- for(const other of buttons)other.setAttribute('aria-pressed',String(btn===other))
- for(const label of document.querySelectorAll('#ak67 .stat-label'))label.textContent=btn.textContent
- document.querySelectorAll('#ak67 tbody tr').forEach((row,i)=>{
-   row.querySelectorAll('[data-ms]').forEach((cell,j)=>cell.textContent=latency[i][j][+btn.dataset.stat].toFixed(4))
- })
+const root=document.querySelector('#metrics'),pick=root.querySelector('select'),panel=root.querySelector('details')
+for(const btn of root.querySelectorAll('[data-stat]'))btn.onclick=()=>{
+ for(const b of root.querySelectorAll('[data-stat]'))b.setAttribute('aria-pressed',String(btn===b))
+ for(const [i,v] of [...root.querySelectorAll('[data-ms]')].entries())v.textContent=Number(v.dataset.ms.split(' ')[btn.dataset.stat]).toFixed(i%4<2?3:1)
+ document.querySelector('#stat-label').textContent=btn.textContent
 }
-function extra(i,j){return latency[i].slice(j,j+2).flatMap(([mean,p50,,p99])=>[mean,p50,p99])}
+pick.onchange=()=>{for(const d of root.querySelectorAll('.case-data'))d.hidden=d.id!==pick.value}
+function show(id){
+ if(![...pick.options].some(o=>o.value===id))return
+ pick.value=id;pick.onchange();panel.open=true;pick.focus({preventScroll:true});panel.scrollIntoView()
+}
+for(const a of root.querySelectorAll('td a'))a.onclick=e=>{e.preventDefault();history.pushState(null,'',a.hash);show(a.hash.slice(1))}
+addEventListener('hashchange',()=>show(location.hash.slice(1)))
 function revealCommand(){
  const target = document.getElementById(location.hash.slice(1))
  const panel = target && target.closest('.bm details')
@@ -81,25 +91,7 @@ for(const pre of document.querySelectorAll('.bm pre')){
    setTimeout(()=>button.textContent='复制命令',2200)
  }
 }
-document.getElementById('va67-csv').onclick=()=>{
- const csv=['date,host,framework,mode,short_requests,long_requests,input_short_tokens,input_long_tokens,output_tokens,concurrency_limit,target_qps,out_tok_s,ttft90_ms,tpot90_ms,global_content_sse_gap_ms,strict_event_pct,strict_runner_pct,avg_inflight,peak_inflight,success,requests,ttft_mean_ms,ttft50_ms,ttft99_ms,tpot_mean_ms,tpot50_ms,tpot99_ms',
- ...{{ va|tojson }}.map((stats,i)=>{
-   const load={{ points|tojson }}[i][0],online=i>=3&&i<6
-   return ['2026-12-28',67,'vLLM-Ascend',online?'online':'offline',i<6?192:i===6?256:0,i<6?64:i===7?256:0,i===7?null:1024,i===6?null:13888,128,online?null:load,online?load:null,...stats,256,256,...extra(i,2)].join(',')
- })].join('\r\n')
- const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
- a.download='vllm-ascend-67-20261228.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
-}
-document.getElementById('ak67-csv').onclick=()=>{
- const csv=['date,host,mode,short_requests,long_requests,input_short_tokens,input_long_tokens,output_tokens,concurrency_limit,target_qps,out_tok_s,ttft90_ms,tpot90_ms,max_itl_global_ms,strict_pct,success,requests,ttft_mean_ms,ttft50_ms,ttft99_ms,tpot_mean_ms,tpot50_ms,tpot99_ms',
- ...{{ points|tojson }}.map(([load,...stats],i)=>{
-   const online=i>=3&&i<6
-   return ['2026-12-28',67,online?'online':'offline',i<6?192:i===6?256:0,i<6?64:i===7?256:0,i===7?null:1024,i===6?null:13888,128,online?null:load,online?load:null,...stats,256,256,...extra(i,0)].join(',')
- })].join('\r\n')
- const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
- a.download='autokernel-4p4d-67-20261228.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
-}
+
+show(location.hash.slice(1))
 })()
 </script>

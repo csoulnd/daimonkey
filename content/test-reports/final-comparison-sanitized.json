@@ -1,0 +1,2691 @@
+{
+  "schema": "ak-va-native-full-metrics-v1",
+  "notes": [
+    "VA native CSV/JSON copied verbatim; native Max Concurrency in timestamp mode tool configuration ceiling, actual peak independently computed from saved request start/end time_points.",
+    "AK derived metrics computed from native engine planned/admission and token emission timestamps, not SSE; ITL token intervals and MaxITL per request explicitly distinct.",
+    "No historical VA r371 or old 130-request results.",
+    "Closed-loop AK previous 256 vs VA 4*C except both 52 at 16K/1K, same-case sample count listed; online exact token IDs and planned trace, 16K case differs first two isolation IDs."
+  ],
+  "cases": [
+    {
+      "case": "mixed-c1",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "4890.3979 ms"
+          },
+          "Total Requests": {
+            "total": 4
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 4
+          },
+          "Concurrency": {
+            "total": 0.9994
+          },
+          "Max Concurrency": {
+            "total": 1
+          },
+          "Request Throughput": {
+            "total": "0.8179 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 16960
+          },
+          "Total Generated Tokens": {
+            "total": 512
+          },
+          "Input Token Throughput": {
+            "total": "3468.0205 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "104.695 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "3572.7154 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "1221.8 ms",
+            "Min": "716.8 ms",
+            "Max": "1844.3 ms",
+            "Median": "1163.1 ms",
+            "P75": "1520.1 ms",
+            "P90": "1714.6 ms",
+            "P99": "1831.3 ms",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "581.3 ms",
+            "Min": "316.2 ms",
+            "Max": "1364.2 ms",
+            "Median": "322.5 ms",
+            "P75": "586.8 ms",
+            "P90": "1053.2 ms",
+            "P99": "1333.1 ms",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "5.0 ms",
+            "Min": "3.2 ms",
+            "Max": "8.5 ms",
+            "Median": "4.2 ms",
+            "P75": "5.7 ms",
+            "P90": "7.4 ms",
+            "P99": "8.4 ms",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "15.7 ms",
+            "Min": "0.1 ms",
+            "Max": "18.7 ms",
+            "Median": "16.0 ms",
+            "P75": "16.2 ms",
+            "P90": "16.3 ms",
+            "P99": "18.5 ms",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "4240.0",
+            "Min": "1024.0",
+            "Max": "13888.0",
+            "Median": "1024.0",
+            "P75": "4240.0",
+            "P90": "10028.8",
+            "P99": "13502.08",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "119.6627 token/s",
+            "Min": "69.4039 token/s",
+            "Max": "178.5729 token/s",
+            "Median": "115.337 token/s",
+            "P75": "149.6616 token/s",
+            "P90": "167.0084 token/s",
+            "P99": "177.4165 token/s",
+            "N": "4"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "4942.9758 token/s",
+            "Min": "3125.1313 token/s",
+            "Max": "10180.3534 token/s",
+            "Median": "3233.2093 token/s",
+            "P75": "4974.2059 token/s",
+            "P90": "8097.8944 token/s",
+            "P99": "9972.1075 token/s",
+            "N": "4"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 1,
+          "start_span_s": 3.478366479743272,
+          "mean_inflight": 0.9993519443964516
+        },
+        "input_lengths": {
+          "13888": 1,
+          "1024": 3
+        },
+        "sha256": {
+          "common": "accd34c417558060f0561b719e95923c75b0259851fa6528695632ac8171a0b5",
+          "detail": "3abf2a8286a23cc2e20eb719f427f068d7f65dca0aa11276a707b5500eed627b",
+          "records": "eea9d46a446895f251aa75b9ea367b02da593876af62d2f0ded3dd38b87c05c0"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 215.8841759301722,
+          "achieved_req_s": 1.1858210491666756,
+          "achieved_in_tok_s": 5027.881248466705,
+          "achieved_out_tok_s": 151.78509429333448,
+          "achieved_total_tok_s": 5179.66634276004,
+          "strict_pass": 255,
+          "slo_attainment_strict_streaming_pct": 99.609375,
+          "input_tokens": 1085440,
+          "output_tokens": 32768,
+          "mean_inflight": 0.9992925649544874,
+          "mean_streams": 0.788869047661903,
+          "target_qps": 1,
+          "mode": "offline",
+          "batch_cap": 1,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 1,
+          "derived_mean_planned_inflight": 0.9992925649544874
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 842.7009839779203,
+            "min": 352.5861199013889,
+            "max": 33627.87279020995,
+            "median": 734.8383348435163,
+            "p75": 856.8478147499263,
+            "p90": 1073.1933349743485,
+            "p99": 1456.8537120008834,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 177.44963916811685,
+            "min": 75.90256026014686,
+            "max": 484.1349897906184,
+            "median": 78.0796748585999,
+            "p75": 245.64212234690785,
+            "p90": 476.13363014534116,
+            "p99": 482.19616066198796,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 5.238199565431523,
+            "min": 2.167025196006683,
+            "max": 261.00196826865704,
+            "median": 4.295639723070025,
+            "p75": 5.428118623910457,
+            "p90": 6.149633111080199,
+            "p99": 8.21318459114074,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 5.238199565431523,
+            "min": 0.0,
+            "max": 32585.866650100797,
+            "median": 0.0,
+            "p75": 12.16660754289478,
+            "p90": 13.231414183974266,
+            "p99": 15.070428145118058,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 141.74789222124673,
+            "min": 12.947939801961184,
+            "max": 32585.866650100797,
+            "median": 13.524989830330014,
+            "p75": 15.039019635878503,
+            "p90": 15.393145149573684,
+            "p99": 54.24983827397176,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 4240.0,
+            "min": 1024.0,
+            "max": 13888.0,
+            "median": 1024.0,
+            "p75": 4240.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 204.79844918243873,
+            "min": 3.8063662485741445,
+            "max": 363.03187441354464,
+            "median": 174.18798657833827,
+            "p75": 270.4709297771081,
+            "p90": 332.0137113437696,
+            "p99": 356.3745644016483,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 17144.310491324286,
+            "min": 5925.044372702679,
+            "max": 29925.14234878785,
+            "median": 13207.13484777669,
+            "p75": 17289.78930685731,
+            "p90": 29359.843059856976,
+            "p99": 29740.202076303274,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 267.4873052227699,
+            "min": 3.8313887310254704,
+            "max": 461.4621010603681,
+            "median": 232.79420265415598,
+            "p75": 352.46298441109576,
+            "p90": 413.6940839193862,
+            "p99": 451.6224962569939,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 64,
+          "1024": 192
+        },
+        "raw_sha256": "f0e1ce4d3eb8634bef548d67397e29fe044ce006fd70c5e4caae2c2705cb385f"
+      }
+    },
+    {
+      "case": "mixed-c16",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "30420.0335 ms"
+          },
+          "Total Requests": {
+            "total": 64
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 64
+          },
+          "Concurrency": {
+            "total": 15.5374
+          },
+          "Max Concurrency": {
+            "total": 16
+          },
+          "Request Throughput": {
+            "total": "2.1039 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 271360
+          },
+          "Total Generated Tokens": {
+            "total": 8192
+          },
+          "Input Token Throughput": {
+            "total": "8920.4372 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "269.2962 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "9189.7335 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "7385.1 ms",
+            "Min": "2260.1 ms",
+            "Max": "18032.7 ms",
+            "Median": "7027.5 ms",
+            "P75": "9306.1 ms",
+            "P90": "11092.7 ms",
+            "P99": "16833.0 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "1376.7 ms",
+            "Min": "337.4 ms",
+            "Max": "4528.3 ms",
+            "Median": "1359.5 ms",
+            "P75": "2005.8 ms",
+            "P90": "2333.1 ms",
+            "P99": "3728.8 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "47.3 ms",
+            "Min": "8.7 ms",
+            "Max": "137.1 ms",
+            "Median": "41.2 ms",
+            "P75": "56.9 ms",
+            "P90": "79.2 ms",
+            "P99": "120.7 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "147.7 ms",
+            "Min": "0.0 ms",
+            "Max": "957.6 ms",
+            "Median": "26.9 ms",
+            "P75": "326.0 ms",
+            "P90": "353.0 ms",
+            "P99": "925.1 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "4240.0",
+            "Min": "1024.0",
+            "Max": "13888.0",
+            "Median": "1024.0",
+            "P75": "4240.0",
+            "P90": "13888.0",
+            "P99": "13888.0",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "20.6265 token/s",
+            "Min": "7.0982 token/s",
+            "Max": "56.6338 token/s",
+            "Median": "18.2142 token/s",
+            "P75": "24.6294 token/s",
+            "P90": "29.6564 token/s",
+            "P99": "53.8078 token/s",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "2860.202 token/s",
+            "Min": "319.7428 token/s",
+            "Max": "9954.4135 token/s",
+            "Median": "1651.4218 token/s",
+            "P75": "3042.8639 token/s",
+            "P90": "8236.2211 token/s",
+            "P99": "9776.4368 token/s",
+            "N": "64"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 16,
+          "start_span_s": 27.62713126000017,
+          "mean_inflight": 15.537440326199
+        },
+        "input_lengths": {
+          "1024": 48,
+          "13888": 16
+        },
+        "sha256": {
+          "common": "1b9d6387fde38fe500984caf563a87f8fd9dc5cf3696127b76583ff29013e648",
+          "detail": "06003e3de70947e6de0459e493684417ff0377c42eb7aba7833630aae0ff4580",
+          "records": "5710eb8415362b437d1aebbad05d3ce84514d416bdbc3d896219508df860175a"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 30.103663809597492,
+          "achieved_req_s": 8.503948277497818,
+          "achieved_in_tok_s": 36056.74069659075,
+          "achieved_out_tok_s": 1088.5053795197207,
+          "achieved_total_tok_s": 37145.24607611047,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 1085440,
+          "output_tokens": 32768,
+          "mean_inflight": 15.676883141233871,
+          "mean_streams": 11.205142316596593,
+          "target_qps": 16,
+          "mode": "offline",
+          "batch_cap": 16,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 16,
+          "derived_mean_planned_inflight": 15.676883141233871
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 1843.4828893205122,
+            "min": 772.566800005734,
+            "max": 3349.9386003240943,
+            "median": 1785.7435552868992,
+            "p75": 2143.410462536849,
+            "p90": 2485.6687700375915,
+            "p99": 3087.727884552441,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 525.8429001114564,
+            "min": 92.52595994621515,
+            "max": 1409.4890300184488,
+            "median": 507.24178995005786,
+            "p75": 706.2226523412392,
+            "p90": 867.805345216766,
+            "p99": 1073.388741048984,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 10.375118025268156,
+            "min": 5.011536140640185,
+            "max": 22.44933630068471,
+            "median": 10.033437047212377,
+            "p75": 13.168815509636161,
+            "p90": 15.283043859306517,
+            "p99": 20.260124748176693,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 10.375118025268156,
+            "min": 0.0,
+            "max": 67.88486009463668,
+            "median": 0.0,
+            "p75": 27.281050104647875,
+            "p90": 31.48593008518219,
+            "p99": 62.68197996541858,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 62.92082374966412,
+            "min": 29.111779760569334,
+            "max": 67.88486009463668,
+            "median": 63.62642999738455,
+            "p75": 65.17979968339205,
+            "p90": 66.1886497400701,
+            "p99": 67.76735978201032,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 4240.0,
+            "min": 1024.0,
+            "max": 13888.0,
+            "median": 1024.0,
+            "p75": 4240.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 74.81408562218368,
+            "min": 38.20965554043781,
+            "max": 165.68146598980178,
+            "median": 71.68144616291161,
+            "p75": 84.48604310152393,
+            "p90": 105.64893381405426,
+            "p99": 141.2268475154978,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 7694.400457962537,
+            "min": 726.5044127279209,
+            "max": 28929.991934236485,
+            "median": 2952.1365110256847,
+            "p75": 11489.746755991411,
+            "p90": 21791.053067223973,
+            "p99": 28332.47832257125,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 109.5206288709987,
+            "min": 44.54474674021876,
+            "max": 199.53961658395977,
+            "median": 99.66682560248543,
+            "p75": 141.63942216933094,
+            "p90": 167.8110835393194,
+            "p99": 192.08140333629515,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 64,
+          "1024": 192
+        },
+        "raw_sha256": "2c965b8191669d587c67849701c297910ef2121061243bc8a08541c71c8b2a87"
+      }
+    },
+    {
+      "case": "mixed-c32",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "41127.785 ms"
+          },
+          "Total Requests": {
+            "total": 128
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 128
+          },
+          "Concurrency": {
+            "total": 30.9541
+          },
+          "Max Concurrency": {
+            "total": 32
+          },
+          "Request Throughput": {
+            "total": "3.1123 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 542720
+          },
+          "Total Generated Tokens": {
+            "total": 16384
+          },
+          "Input Token Throughput": {
+            "total": "13195.9453 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "398.3682 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "13594.3134 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "9945.9 ms",
+            "Min": "2791.1 ms",
+            "Max": "20592.8 ms",
+            "Median": "9263.9 ms",
+            "P75": "12335.6 ms",
+            "P90": "15701.6 ms",
+            "P99": "19454.0 ms",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "1336.0 ms",
+            "Min": "354.7 ms",
+            "Max": "4769.4 ms",
+            "Median": "1067.3 ms",
+            "P75": "1739.7 ms",
+            "P90": "2263.7 ms",
+            "P99": "3837.4 ms",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "67.8 ms",
+            "Min": "7.3 ms",
+            "Max": "152.0 ms",
+            "Median": "61.0 ms",
+            "P75": "85.1 ms",
+            "P90": "111.4 ms",
+            "P99": "141.3 ms",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "217.2 ms",
+            "Min": "0.0 ms",
+            "Max": "515.3 ms",
+            "Median": "314.0 ms",
+            "P75": "355.8 ms",
+            "P90": "372.1 ms",
+            "P99": "407.6 ms",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "4240.0",
+            "Min": "1024.0",
+            "Max": "13888.0",
+            "Median": "1024.0",
+            "P75": "4240.0",
+            "P90": "13888.0",
+            "P99": "13888.0",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "15.1219 token/s",
+            "Min": "6.2158 token/s",
+            "Max": "45.8595 token/s",
+            "Median": "13.8172 token/s",
+            "P75": "17.1169 token/s",
+            "P90": "22.6656 token/s",
+            "P99": "42.8822 token/s",
+            "N": "128"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "2646.0083 token/s",
+            "Min": "270.2122 token/s",
+            "Max": "9829.4762 token/s",
+            "Median": "1207.0323 token/s",
+            "P75": "2893.0081 token/s",
+            "P90": "7672.0722 token/s",
+            "P99": "9731.8823 token/s",
+            "N": "128"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 32,
+          "start_span_s": 37.43605415010825,
+          "mean_inflight": 30.95413419586829
+        },
+        "input_lengths": {
+          "1024": 96,
+          "13888": 32
+        },
+        "sha256": {
+          "common": "7cce8b19ccbea4ca4e274d555b162d05c5f67e8b0c1657ec6f25177c9eae7de3",
+          "detail": "eba92b09dec78e1fe6e0f44028c2970e953df62acacdd4ed9513a06dec6990b0",
+          "records": "e57d7c8a0e36c12cecfed939ed56a7efdec1dfea020c2e8a6163c3b963e397b5"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 20.163694490212947,
+          "achieved_req_s": 12.696086033452712,
+          "achieved_in_tok_s": 53831.4047818395,
+          "achieved_out_tok_s": 1625.0990122819471,
+          "achieved_total_tok_s": 55456.50379412145,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 1085440,
+          "output_tokens": 32768,
+          "mean_inflight": 30.092483497327482,
+          "mean_streams": 20.96298851388611,
+          "target_qps": 32,
+          "mode": "offline",
+          "batch_cap": 32,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 32,
+          "derived_mean_planned_inflight": 30.092483497327482
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 2370.2173581714305,
+            "min": 1081.9607102312148,
+            "max": 3934.9211398512125,
+            "median": 2293.0547101423144,
+            "p75": 2875.1002000644803,
+            "p90": 3257.786805042997,
+            "p99": 3756.525646918452,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 719.0794831876701,
+            "min": 93.44966011121869,
+            "max": 1986.38738039881,
+            "median": 724.0349899511784,
+            "p75": 961.0851350007579,
+            "p90": 1123.0176698882133,
+            "p99": 1986.0632761847228,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 13.001085629793389,
+            "min": 6.7940321237611485,
+            "max": 24.81066889870237,
+            "median": 11.857735750258087,
+            "p75": 16.596331671760307,
+            "p90": 20.032047794574474,
+            "p99": 23.326409877072578,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 13.001085629793389,
+            "min": 0.0,
+            "max": 76.88768999651074,
+            "median": 0.0,
+            "p75": 35.15302261803299,
+            "p90": 40.07625998929143,
+            "p99": 72.01004640199244,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 72.31450794097327,
+            "min": 40.628680028021336,
+            "max": 76.88768999651074,
+            "median": 72.84176000393927,
+            "p75": 73.917789850384,
+            "p90": 74.27936978638172,
+            "p99": 76.88768999651074,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 4240.0,
+            "min": 1024.0,
+            "max": 13888.0,
+            "median": 1024.0,
+            "p75": 4240.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 58.43678361093586,
+            "min": 32.52924148940885,
+            "max": 118.30374133700883,
+            "median": 55.820735728372,
+            "p75": 68.40914277310647,
+            "p90": 82.87049618431779,
+            "p99": 108.6692537501609,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 5322.354206396281,
+            "min": 749.5570531264564,
+            "max": 23035.57645031662,
+            "median": 2343.999390453083,
+            "p75": 9718.627838034525,
+            "p90": 14386.959393278685,
+            "p99": 19762.709311609717,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 86.22055759454733,
+            "min": 40.30524142991974,
+            "max": 147.18799996582942,
+            "median": 84.33317317711794,
+            "p75": 110.86537906933727,
+            "p90": 122.4313473463647,
+            "p99": 138.34689287468507,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 64,
+          "1024": 192
+        },
+        "raw_sha256": "288d586410f4fc436eb5cdf67bc7f4588ba94cc4f7feb6b8b97a5d9212aeae3b"
+      }
+    },
+    {
+      "case": "mixed-qps5",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "51524.1054 ms"
+          },
+          "Total Requests": {
+            "total": 256
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 256
+          },
+          "Concurrency": {
+            "total": 72.5882
+          },
+          "Max Concurrency": {
+            "total": 256
+          },
+          "Request Throughput": {
+            "total": "4.9685 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 1085440
+          },
+          "Total Generated Tokens": {
+            "total": 32768
+          },
+          "Input Token Throughput": {
+            "total": "21066.6443 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "635.9742 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "21702.6184 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "14609.5 ms",
+            "Min": "3085.0 ms",
+            "Max": "38093.7 ms",
+            "Median": "12882.6 ms",
+            "P75": "18122.2 ms",
+            "P90": "23755.8 ms",
+            "P99": "28102.4 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "1529.8 ms",
+            "Min": "478.5 ms",
+            "Max": "4759.6 ms",
+            "Median": "1194.9 ms",
+            "P75": "2067.6 ms",
+            "P90": "2414.0 ms",
+            "P99": "3783.3 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "103.0 ms",
+            "Min": "9.0 ms",
+            "Max": "291.9 ms",
+            "Median": "89.1 ms",
+            "P75": "128.3 ms",
+            "P90": "173.8 ms",
+            "P99": "205.3 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "321.5 ms",
+            "Min": "0.0 ms",
+            "Max": "522.7 ms",
+            "Median": "383.3 ms",
+            "P75": "407.2 ms",
+            "P90": "439.7 ms",
+            "P99": "501.2 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "4240.0",
+            "Min": "1024.0",
+            "Max": "13888.0",
+            "Median": "1024.0",
+            "P75": "4240.0",
+            "P90": "13888.0",
+            "P99": "13888.0",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "10.5403 token/s",
+            "Min": "3.3601 token/s",
+            "Max": "41.4908 token/s",
+            "Median": "9.9359 token/s",
+            "P75": "11.5324 token/s",
+            "P90": "15.8899 token/s",
+            "P99": "32.5395 token/s",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "2250.5071 token/s",
+            "Min": "227.6778 token/s",
+            "Max": "8984.9831 token/s",
+            "Median": "1048.0271 token/s",
+            "P75": "2334.6427 token/s",
+            "P90": "6364.9575 token/s",
+            "P99": "7817.1327 token/s",
+            "N": "256"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 108,
+          "start_span_s": 47.63093067985028,
+          "mean_inflight": 72.58818960382914,
+          "planned_span_s": 47.64437156404168,
+          "absolute_relative_replay_error_ms": {
+            "average": 15.33892029523751,
+            "min": 0.0,
+            "max": 16.145084961458167,
+            "median": 16.032853382116574,
+            "p75": 16.067992020282418,
+            "p90": 16.085543281750603,
+            "p99": 16.113975157737137,
+            "n": 256,
+            "unit": "ms"
+          }
+        },
+        "input_lengths": {
+          "1024": 192,
+          "13888": 64
+        },
+        "sha256": {
+          "common": "42ff62555909027f1f69c6a68ba5af518c87f85ec51dcd88ce46b84f0ea493df",
+          "detail": "db093fcf27fccb6a78c2484718e17fe285836ae53775b3bcdd2ff69d747f49af",
+          "records": "dff3dfd459ef8931a8c105ee49b11c94ab3b77f67e12c14163457f91e72d8347"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 48.774046540260315,
+          "achieved_req_s": 5.2486930685295095,
+          "achieved_in_tok_s": 22254.458610565118,
+          "achieved_out_tok_s": 671.8327127717772,
+          "achieved_total_tok_s": 22926.291323336896,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 1085440,
+          "output_tokens": 32768,
+          "target_qps": 5.0,
+          "mode": "online",
+          "batch_cap": null,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 17,
+          "derived_mean_planned_inflight": 7.155917443611985
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 1363.371290753873,
+            "min": 407.1268268489039,
+            "max": 3094.566159144005,
+            "median": 1269.8668777655053,
+            "p75": 1696.1295518649902,
+            "p90": 2081.705739694012,
+            "p99": 2659.553121944995,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 392.57470103244225,
+            "min": 75.75319630494448,
+            "max": 1042.9453310766944,
+            "median": 402.2864767329679,
+            "p75": 517.551774351925,
+            "p90": 753.9985081129288,
+            "p99": 963.2289768996183,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 7.644067635601816,
+            "min": 2.5896263770817773,
+            "max": 20.045617243319047,
+            "median": 6.934580866130084,
+            "p75": 9.606056595514492,
+            "p90": 11.911639133394939,
+            "p99": 15.597240626078646,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 7.644067635601817,
+            "min": 0.0,
+            "max": 91.36109985411167,
+            "median": 0.0,
+            "p75": 18.3215974830091,
+            "p90": 24.83644988387823,
+            "p99": 56.09492409043012,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 53.36652367259376,
+            "min": 15.084270387887955,
+            "max": 91.36109985411167,
+            "median": 55.679240031167865,
+            "p75": 58.980424888432026,
+            "p90": 60.77723018825054,
+            "p99": 61.98082526680082,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 4240.0,
+            "min": 1024.0,
+            "max": 13888.0,
+            "median": 1024.0,
+            "p75": 4240.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 108.92692299006896,
+            "min": 41.36282548743646,
+            "max": 314.39834360879485,
+            "median": 100.79803319648241,
+            "p75": 124.51066478245914,
+            "p90": 167.33604283866077,
+            "p99": 253.48331925528507,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 10195.840328115079,
+            "min": 981.8347802975101,
+            "max": 29758.619695619036,
+            "median": 6872.689066833649,
+            "p75": 13557.070602940534,
+            "p90": 28009.380686813398,
+            "p99": 29310.607728497762,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 154.5907067481831,
+            "min": 49.88621641637339,
+            "max": 386.15609141535293,
+            "median": 144.20485949211036,
+            "p75": 185.42187799673982,
+            "p90": 247.15640207158538,
+            "p99": 342.4455646897437,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 64,
+          "1024": 192
+        },
+        "raw_sha256": "07595692199150cf0776a28bcadd30ea115f4c71d2e6fc505c7975d922fbd46a"
+      }
+    },
+    {
+      "case": "mixed-qps10",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "30554.1245 ms"
+          },
+          "Total Requests": {
+            "total": 256
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 256
+          },
+          "Concurrency": {
+            "total": 121.7924
+          },
+          "Max Concurrency": {
+            "total": 256
+          },
+          "Request Throughput": {
+            "total": "8.3786 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 1085440
+          },
+          "Total Generated Tokens": {
+            "total": 32768
+          },
+          "Input Token Throughput": {
+            "total": "35525.1547 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "1072.4575 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "36597.6122 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "14536.2 ms",
+            "Min": "3875.0 ms",
+            "Max": "28428.3 ms",
+            "Median": "14704.7 ms",
+            "P75": "17740.2 ms",
+            "P90": "22158.9 ms",
+            "P99": "27168.0 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "2367.0 ms",
+            "Min": "373.2 ms",
+            "Max": "6483.2 ms",
+            "Median": "2311.2 ms",
+            "P75": "3154.5 ms",
+            "P90": "4203.4 ms",
+            "P99": "5111.6 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "95.8 ms",
+            "Min": "8.2 ms",
+            "Max": "219.8 ms",
+            "Median": "98.4 ms",
+            "P75": "119.4 ms",
+            "P90": "158.3 ms",
+            "P99": "204.4 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "308.9 ms",
+            "Min": "0.0 ms",
+            "Max": "595.2 ms",
+            "Median": "451.8 ms",
+            "P75": "507.7 ms",
+            "P90": "531.2 ms",
+            "P99": "584.1 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "4240.0",
+            "Min": "1024.0",
+            "Max": "13888.0",
+            "Median": "1024.0",
+            "P75": "4240.0",
+            "P90": "13888.0",
+            "P99": "13888.0",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "10.7505 token/s",
+            "Min": "4.5026 token/s",
+            "Max": "33.0322 token/s",
+            "Median": "8.7047 token/s",
+            "P75": "11.9574 token/s",
+            "P90": "19.2809 token/s",
+            "P99": "31.8765 token/s",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "1590.0373 token/s",
+            "Min": "205.8414 token/s",
+            "Max": "9335.8328 token/s",
+            "Median": "779.263 token/s",
+            "P75": "2276.8715 token/s",
+            "P90": "4712.4686 token/s",
+            "P99": "5853.4369 token/s",
+            "N": "256"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 196,
+          "start_span_s": 25.7139551397413,
+          "mean_inflight": 121.7924098811942,
+          "planned_span_s": 25.727674954629084,
+          "absolute_relative_replay_error_ms": {
+            "average": 15.27267398100881,
+            "min": 0.0,
+            "max": 16.28838349051609,
+            "median": 16.096568103449727,
+            "p75": 16.219557313931876,
+            "p90": 16.24902270130299,
+            "p99": 16.287015590812093,
+            "n": 256,
+            "unit": "ms"
+          }
+        },
+        "input_lengths": {
+          "1024": 192,
+          "13888": 64
+        },
+        "sha256": {
+          "common": "bea4c341a0cc8f2a09d631594a357d483b9d9e2ace7da1be58a0de952c7532e6",
+          "detail": "d95e7982940669e7e84baa66f2efb952feea06218dbca12160d355488c1ea424",
+          "records": "2cc2670a1f8140ce55cd8d4b861c4a7980d65d279c623912ac902240c3bbe915"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 27.369553530123085,
+          "achieved_req_s": 9.353459117199153,
+          "achieved_in_tok_s": 39658.666656924404,
+          "achieved_out_tok_s": 1197.2427670014915,
+          "achieved_total_tok_s": 40855.90942392589,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 1085440,
+          "output_tokens": 32768,
+          "target_qps": 10.0,
+          "mode": "online",
+          "batch_cap": null,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 32,
+          "derived_mean_planned_inflight": 18.015188467552854
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 1926.0455668669683,
+            "min": 806.1816274386553,
+            "max": 3527.9812238475515,
+            "median": 1911.3035837273453,
+            "p75": 2276.5554653454965,
+            "p90": 2706.10786528692,
+            "p99": 3228.3674768981236,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 594.6986486020695,
+            "min": 87.02551623104782,
+            "max": 1327.474311746899,
+            "median": 570.9322908532082,
+            "p75": 750.122932211439,
+            "p90": 936.7199391841016,
+            "p99": 1300.0475587464616,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 10.483046600511013,
+            "min": 4.770927164175614,
+            "max": 23.140639132695405,
+            "median": 9.850660315164783,
+            "p75": 12.975140609485134,
+            "p90": 16.151144765097442,
+            "p99": 20.28256423852047,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 10.483046600511013,
+            "min": 0.0,
+            "max": 71.23903976753354,
+            "median": 0.0,
+            "p75": 27.09233993664384,
+            "p90": 32.4202599003911,
+            "p99": 64.06722802668807,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 64.10085195602733,
+            "min": 28.13916001468897,
+            "max": 71.23903976753354,
+            "median": 64.07839013263583,
+            "p75": 66.65704026818275,
+            "p90": 69.50188986957073,
+            "p99": 71.23903976753354,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 4240.0,
+            "min": 1024.0,
+            "max": 13888.0,
+            "median": 1024.0,
+            "p75": 4240.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 72.40734563657566,
+            "min": 36.281372229188214,
+            "max": 158.77315439037326,
+            "median": 66.97027225385122,
+            "p75": 86.15411116446076,
+            "p90": 101.21448079047939,
+            "p99": 146.0454769523721,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 6667.955739409203,
+            "min": 870.3321804678137,
+            "max": 29064.174177031557,
+            "median": 2454.1130534609324,
+            "p75": 10664.907014356562,
+            "p90": 19869.38602004092,
+            "p99": 28509.093218303704,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 108.09472477603302,
+            "min": 43.21401817234599,
+            "max": 209.60286451423823,
+            "median": 101.51604243311948,
+            "p75": 139.64514825549594,
+            "p90": 161.45116358156343,
+            "p99": 195.0270495940436,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 64,
+          "1024": 192
+        },
+        "raw_sha256": "358095e2ca63a4526d4c2275d572700dd1b206dc4bcf012484cebca7d370bcca"
+      }
+    },
+    {
+      "case": "mixed-qps13",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "28095.1449 ms"
+          },
+          "Total Requests": {
+            "total": 256
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 256
+          },
+          "Concurrency": {
+            "total": 147.8971
+          },
+          "Max Concurrency": {
+            "total": 256
+          },
+          "Request Throughput": {
+            "total": "9.1119 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 1085440
+          },
+          "Total Generated Tokens": {
+            "total": 32768
+          },
+          "Input Token Throughput": {
+            "total": "38634.4332 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "1166.3225 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "39800.7557 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "16231.2 ms",
+            "Min": "8130.0 ms",
+            "Max": "25781.2 ms",
+            "Median": "16409.1 ms",
+            "P75": "19000.4 ms",
+            "P90": "21544.8 ms",
+            "P99": "25117.2 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "3557.0 ms",
+            "Min": "434.0 ms",
+            "Max": "9621.4 ms",
+            "Median": "3333.8 ms",
+            "P75": "4884.8 ms",
+            "P90": "6470.9 ms",
+            "P99": "7805.8 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "99.8 ms",
+            "Min": "9.7 ms",
+            "Max": "194.2 ms",
+            "Median": "101.9 ms",
+            "P75": "124.8 ms",
+            "P90": "151.6 ms",
+            "P99": "187.8 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "316.6 ms",
+            "Min": "0.0 ms",
+            "Max": "624.0 ms",
+            "Median": "421.6 ms",
+            "P75": "541.8 ms",
+            "P90": "592.5 ms",
+            "P99": "618.1 ms",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "4240.0",
+            "Min": "1024.0",
+            "Max": "13888.0",
+            "Median": "1024.0",
+            "P75": "4240.0",
+            "P90": "13888.0",
+            "P99": "13888.0",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "8.508 token/s",
+            "Min": "4.9649 token/s",
+            "Max": "15.7441 token/s",
+            "Median": "7.8006 token/s",
+            "P75": "9.5539 token/s",
+            "P90": "12.3701 token/s",
+            "P99": "15.3766 token/s",
+            "N": "256"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "1223.1289 token/s",
+            "Min": "135.6558 token/s",
+            "Max": "8627.9153 token/s",
+            "Median": "559.3577 token/s",
+            "P75": "1750.685 token/s",
+            "P90": "3604.7129 token/s",
+            "P99": "6582.8225 token/s",
+            "N": "256"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 247,
+          "start_span_s": 18.798471140209585,
+          "mean_inflight": 147.89709213304403,
+          "planned_span_s": 18.812747624603215,
+          "absolute_relative_replay_error_ms": {
+            "average": 15.949714936999449,
+            "min": 0.0,
+            "max": 16.73359149985565,
+            "median": 16.647492677431153,
+            "p75": 16.676199718226982,
+            "p90": 16.697948074627433,
+            "p99": 16.72869250644826,
+            "n": 256,
+            "unit": "ms"
+          }
+        },
+        "input_lengths": {
+          "1024": 192,
+          "13888": 64
+        },
+        "sha256": {
+          "common": "2f25fd760061af6a7d84f8b1ca194e97571c19e586848220b07af5799cab886e",
+          "detail": "a8009e56c09bf5639160a44b2112cf72be4006613e978384b60699811dfffeda",
+          "records": "ea1b374257d41c5b413d23b045842b2f6530172b1e2c1e20774236da22a2b58a"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 20.93117366032675,
+          "achieved_req_s": 12.230561178957018,
+          "achieved_in_tok_s": 51857.57939877776,
+          "achieved_out_tok_s": 1565.5118309064983,
+          "achieved_total_tok_s": 53423.09122968425,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 1085440,
+          "output_tokens": 32768,
+          "target_qps": 13.0,
+          "mode": "online",
+          "batch_cap": null,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 42,
+          "derived_mean_planned_inflight": 28.668629945497305
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 2344.0159062220628,
+            "min": 940.9486992830671,
+            "max": 4188.576106574093,
+            "median": 2241.8747457961545,
+            "p75": 2846.1452808490967,
+            "p90": 3309.4694977461386,
+            "p99": 4067.3763658208863,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 691.7653343853603,
+            "min": 104.44043697071015,
+            "max": 1731.4800077205641,
+            "median": 659.0114145804141,
+            "p75": 922.7760077135745,
+            "p90": 1134.3960216407768,
+            "p99": 1485.1973991694201,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 13.009847022336244,
+            "min": 4.227737558814954,
+            "max": 28.119749213590865,
+            "median": 11.898696220912568,
+            "p75": 16.24579141723124,
+            "p90": 19.778727320954204,
+            "p99": 25.942725309273442,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 13.009847022336244,
+            "min": 0.0,
+            "max": 77.6551398448646,
+            "median": 0.0,
+            "p75": 33.555350266397,
+            "p90": 40.843899827450514,
+            "p99": 72.30580970644951,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 71.58218186305021,
+            "min": 39.48595002293587,
+            "max": 77.6551398448646,
+            "median": 73.4493900090456,
+            "p75": 74.90387733560055,
+            "p90": 77.34742993488908,
+            "p99": 77.6551398448646,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 4240.0,
+            "min": 1024.0,
+            "max": 13888.0,
+            "median": 1024.0,
+            "p75": 4240.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 59.975034158186105,
+            "min": 30.559311026747313,
+            "max": 136.03292092069043,
+            "median": 57.095072713601866,
+            "p75": 70.541256863326,
+            "p90": 88.35912199389371,
+            "p99": 111.17735680879161,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 5341.008534157269,
+            "min": 809.4334913147317,
+            "max": 29304.034870538955,
+            "median": 2269.465729785074,
+            "p75": 8803.379004191203,
+            "p90": 14576.647734062724,
+            "p99": 21766.23360655227,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 88.06238479079647,
+            "min": 35.56219482628526,
+            "max": 236.53313056648264,
+            "median": 84.04282348178177,
+            "p75": 109.94808263886391,
+            "p90": 125.03832053698605,
+            "p99": 180.8632803783493,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 64,
+          "1024": 192
+        },
+        "raw_sha256": "858ef8019ecc121d1fba9586874c6c1d99a82fd7938bb6236ba06c31ea6fc97a"
+      }
+    },
+    {
+      "case": "fixed-1024-c16",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "16836.3911 ms"
+          },
+          "Total Requests": {
+            "total": 64
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 64
+          },
+          "Concurrency": {
+            "total": 15.3665
+          },
+          "Max Concurrency": {
+            "total": 16
+          },
+          "Request Throughput": {
+            "total": "3.8013 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 65536
+          },
+          "Total Generated Tokens": {
+            "total": 8192
+          },
+          "Input Token Throughput": {
+            "total": "3892.5206 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "486.5651 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "4379.0857 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "4042.5 ms",
+            "Min": "1150.1 ms",
+            "Max": "9326.1 ms",
+            "Median": "4048.3 ms",
+            "P75": "5299.4 ms",
+            "P90": "6073.5 ms",
+            "P99": "8271.8 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "538.2 ms",
+            "Min": "303.8 ms",
+            "Max": "886.9 ms",
+            "Median": "615.2 ms",
+            "P75": "662.2 ms",
+            "P90": "699.2 ms",
+            "P99": "784.2 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "27.6 ms",
+            "Min": "4.2 ms",
+            "Max": "70.7 ms",
+            "Median": "27.0 ms",
+            "P75": "37.4 ms",
+            "P90": "44.4 ms",
+            "P99": "61.2 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "80.0 ms",
+            "Min": "0.0 ms",
+            "Max": "425.2 ms",
+            "Median": "25.9 ms",
+            "P75": "28.9 ms",
+            "P90": "302.9 ms",
+            "P99": "329.7 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "1024.0",
+            "Min": "1024.0",
+            "Max": "1024.0",
+            "Median": "1024.0",
+            "P75": "1024.0",
+            "P90": "1024.0",
+            "P99": "1024.0",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "40.231 token/s",
+            "Min": "13.7249 token/s",
+            "Max": "111.2927 token/s",
+            "Median": "31.6458 token/s",
+            "P75": "49.003 token/s",
+            "P90": "71.5765 token/s",
+            "P99": "101.6015 token/s",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "2102.1258 token/s",
+            "Min": "1154.5242 token/s",
+            "Max": "3370.1446 token/s",
+            "Median": "1664.4405 token/s",
+            "P75": "2915.5206 token/s",
+            "P90": "3034.6032 token/s",
+            "P99": "3346.6933 token/s",
+            "N": "64"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 16,
+          "start_span_s": 15.056405769661069,
+          "mean_inflight": 15.36654788030597
+        },
+        "input_lengths": {
+          "1024": 64
+        },
+        "sha256": {
+          "common": "ed4e712a5566d5092a4b3a61a378c3cc5accfaf7045c28d36bd2b3b54a92fc3d",
+          "detail": "6ff8cdc7c2eebcc52f6c470ee6c4dd751073caabf8ee981614a3546ac2e2b810",
+          "records": "c782733730ccdbf5159f54db51e71fb88b98c781cec8544e90904b3fcc1845f0"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 28.650591589976102,
+          "achieved_req_s": 8.93524307154502,
+          "achieved_in_tok_s": 9149.6889052621,
+          "achieved_out_tok_s": 1143.7111131577626,
+          "achieved_total_tok_s": 10293.400018419863,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 262144,
+          "output_tokens": 32768,
+          "mean_inflight": 15.562049878378978,
+          "mean_streams": 14.621656420729355,
+          "target_qps": 16,
+          "mode": "offline",
+          "batch_cap": 16,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 16,
+          "derived_mean_planned_inflight": 15.562049878378978
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 1741.648185032318,
+            "min": 922.4041500128806,
+            "max": 3869.168220087886,
+            "median": 1707.5261902064085,
+            "p75": 2134.9804451456293,
+            "p90": 2456.945720128715,
+            "p99": 3066.7289045872153,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 105.24542534767534,
+            "min": 81.68556028977036,
+            "max": 387.22140016034245,
+            "median": 90.95136518590152,
+            "p75": 96.21373005211353,
+            "p90": 119.41071995534003,
+            "p99": 385.7536948053166,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 12.885061099879078,
+            "min": 5.346689369588152,
+            "max": 29.53985125911752,
+            "median": 12.651719684587924,
+            "p75": 15.917987556299416,
+            "p90": 18.49558865871486,
+            "p99": 23.4439243742184,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 12.885061099879076,
+            "min": 0.0,
+            "max": 111.26262973994017,
+            "median": 0.0,
+            "p75": 29.10452987998724,
+            "p90": 33.35593035444617,
+            "p99": 60.14953972771764,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 64.12195611301286,
+            "min": 33.2035101018846,
+            "max": 111.26262973994017,
+            "median": 60.670419596135616,
+            "p75": 62.271625036373734,
+            "p90": 68.0152801796794,
+            "p99": 111.26262973994017,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 1024.0,
+            "min": 1024.0,
+            "max": 1024.0,
+            "median": 1024.0,
+            "p75": 1024.0,
+            "p90": 1024.0,
+            "p99": 1024.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 81.35826302745666,
+            "min": 33.0820457315481,
+            "max": 138.76780584542317,
+            "median": 74.96311181416044,
+            "p75": 103.76173034452898,
+            "p90": 120.82575229903313,
+            "p99": 137.53974958499984,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 10519.039545402717,
+            "min": 2644.481941276947,
+            "max": 12535.875329341867,
+            "median": 11258.764483306728,
+            "p75": 11507.036782728173,
+            "p90": 11719.325817748722,
+            "p99": 12277.28171056874,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 87.51501462573273,
+            "min": 33.852573976361796,
+            "max": 187.03162478223953,
+            "median": 79.04088873749038,
+            "p75": 115.97687107082587,
+            "p90": 132.5033521710531,
+            "p99": 152.58688045594425,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "1024": 256
+        },
+        "raw_sha256": "ebb03ac072c26d69c5fc63804e262042be9c936e4a7360863934a95c87f97810"
+      }
+    },
+    {
+      "case": "fixed-13888-c16",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "45467.428 ms"
+          },
+          "Total Requests": {
+            "total": 64
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 64
+          },
+          "Concurrency": {
+            "total": 15.5218
+          },
+          "Max Concurrency": {
+            "total": 16
+          },
+          "Request Throughput": {
+            "total": "1.4076 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 888832
+          },
+          "Total Generated Tokens": {
+            "total": 8192
+          },
+          "Input Token Throughput": {
+            "total": "19548.7636 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "180.1729 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "19728.9365 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "11027.1 ms",
+            "Min": "3579.4 ms",
+            "Max": "20886.0 ms",
+            "Median": "10599.1 ms",
+            "P75": "13815.5 ms",
+            "P90": "16717.6 ms",
+            "P99": "20116.7 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "2927.7 ms",
+            "Min": "1406.2 ms",
+            "Max": "6419.6 ms",
+            "Median": "2524.7 ms",
+            "P75": "3622.6 ms",
+            "P90": "4456.5 ms",
+            "P99": "5983.1 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "63.8 ms",
+            "Min": "5.0 ms",
+            "Max": "128.8 ms",
+            "Median": "62.0 ms",
+            "P75": "81.3 ms",
+            "P90": "112.7 ms",
+            "P99": "127.6 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "211.0 ms",
+            "Min": "0.0 ms",
+            "Max": "549.1 ms",
+            "Median": "330.9 ms",
+            "P75": "363.8 ms",
+            "P90": "392.2 ms",
+            "P99": "456.4 ms",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "13888.0",
+            "Min": "13888.0",
+            "Max": "13888.0",
+            "Median": "13888.0",
+            "P75": "13888.0",
+            "P90": "13888.0",
+            "P99": "13888.0",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "128.0",
+            "Min": "128.0",
+            "Max": "128.0",
+            "Median": "128.0",
+            "P75": "128.0",
+            "P90": "128.0",
+            "P99": "128.0",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "13.6347 token/s",
+            "Min": "6.1285 token/s",
+            "Max": "35.76 token/s",
+            "Median": "12.0817 token/s",
+            "P75": "16.0474 token/s",
+            "P90": "19.2539 token/s",
+            "P99": "33.745 token/s",
+            "N": "64"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "5369.8995 token/s",
+            "Min": "2163.3818 token/s",
+            "Max": "9876.597 token/s",
+            "Median": "5501.1958 token/s",
+            "P75": "6319.9927 token/s",
+            "P90": "7288.0048 token/s",
+            "P99": "9631.2695 token/s",
+            "N": "64"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 16,
+          "start_span_s": 41.33607565006241,
+          "mean_inflight": 15.521764213210904
+        },
+        "input_lengths": {
+          "13888": 64
+        },
+        "sha256": {
+          "common": "b6506ddff2ec2a20e6c8ad4f8cffce4b49199538aa997c74853148f03a42936d",
+          "detail": "09768ede5fd4256ea683811acd372aed42f4de78040797dadae426137b40a505",
+          "records": "73c4d34e35a87c5c925a23d9bdc27173426400ad52b1efc65cb08b35ebd9ca15"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 256,
+          "wall_elapsed_s": 47.714507290162146,
+          "achieved_req_s": 5.3652445459241385,
+          "achieved_in_tok_s": 74512.51625379444,
+          "achieved_out_tok_s": 686.7513018782897,
+          "achieved_total_tok_s": 75199.26755567272,
+          "strict_pass": 256,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 3555328,
+          "output_tokens": 32768,
+          "mean_inflight": 15.630774672424636,
+          "mean_streams": 4.205861608421498,
+          "target_qps": 16,
+          "mode": "offline",
+          "batch_cap": 16,
+          "success": 256,
+          "failed": 0,
+          "peak_planned_inflight": 16,
+          "derived_mean_planned_inflight": 15.630774672424636
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 2913.338718977684,
+            "min": 1287.5131000764668,
+            "max": 4148.273259866983,
+            "median": 2906.0987550765276,
+            "p75": 3188.9863897813484,
+            "p90": 3455.326459836215,
+            "p99": 3847.5881921825926,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 2129.4300690697128,
+            "min": 745.542679913342,
+            "max": 2911.7214498110116,
+            "median": 2224.157060030848,
+            "p75": 2374.254505033605,
+            "p90": 2465.1786349713802,
+            "p99": 2909.763796511106,
+            "n": 256,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 6.172509054393474,
+            "min": 3.2218821258760815,
+            "max": 12.208190786938264,
+            "median": 5.290664488625691,
+            "p75": 7.946876379089268,
+            "p90": 9.609657242586177,
+            "p99": 11.836923658481144,
+            "n": 256,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 6.172509054393474,
+            "min": 0.0,
+            "max": 102.3743599653244,
+            "median": 0.0,
+            "p75": 17.277055187150836,
+            "p90": 21.62111895158887,
+            "p99": 24.321967866271734,
+            "n": 32512,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 38.81313575402601,
+            "min": 17.290750052779913,
+            "max": 102.3743599653244,
+            "median": 26.22019499540329,
+            "p75": 56.17751006502658,
+            "p90": 57.45242000557482,
+            "p99": 101.22975443955508,
+            "n": 256,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 13888.0,
+            "min": 13888.0,
+            "max": 13888.0,
+            "median": 13888.0,
+            "p75": 13888.0,
+            "p90": 13888.0,
+            "p99": 13888.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 128.0,
+            "min": 128.0,
+            "max": 128.0,
+            "median": 128.0,
+            "p75": 128.0,
+            "p90": 128.0,
+            "p99": 128.0,
+            "n": 256,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 45.15355482178164,
+            "min": 30.856212207221954,
+            "max": 99.41646418385797,
+            "median": 44.04530933023037,
+            "p75": 47.87637186158167,
+            "p90": 54.08942315169894,
+            "p99": 72.88147352663407,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 6782.240375155905,
+            "min": 4769.687018276221,
+            "max": 18628.041524885295,
+            "median": 6244.216069475638,
+            "p75": 7268.516250274254,
+            "p90": 8286.380347394388,
+            "p99": 18600.802123584417,
+            "n": 256,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 183.5337460878384,
+            "min": 81.91221921842144,
+            "max": 310.37758705343197,
+            "median": 189.01851942671397,
+            "p75": 232.29410299605553,
+            "p90": 269.5930108386408,
+            "p99": 304.76212949938287,
+            "n": 256,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "13888": 256
+        },
+        "raw_sha256": "c6b102938fc243007d42294c7cfeb508fcf21e7aef6bc12207ac21412519bd2a"
+      }
+    },
+    {
+      "case": "16k1k-c13-52",
+      "va": {
+        "native_common": {
+          "Benchmark Duration": {
+            "total": "72478.8211 ms"
+          },
+          "Total Requests": {
+            "total": 52
+          },
+          "Failed Requests": {
+            "total": 0
+          },
+          "Success Requests": {
+            "total": 52
+          },
+          "Concurrency": {
+            "total": 12.7041
+          },
+          "Max Concurrency": {
+            "total": 13
+          },
+          "Request Throughput": {
+            "total": "0.7175 req/s"
+          },
+          "Total Input Tokens": {
+            "total": 851968
+          },
+          "Total Generated Tokens": {
+            "total": 53248
+          },
+          "Input Token Throughput": {
+            "total": "11754.7166 token/s"
+          },
+          "Output Token Throughput": {
+            "total": "734.6698 token/s"
+          },
+          "Total Token Throughput": {
+            "total": "12489.3864 token/s"
+          }
+        },
+        "native_detail": [
+          {
+            "Performance Parameters": "E2EL",
+            "Stage": "total",
+            "Average": "17707.3 ms",
+            "Min": "5020.7 ms",
+            "Max": "28722.6 ms",
+            "Median": "19225.9 ms",
+            "P75": "20625.2 ms",
+            "P90": "22938.8 ms",
+            "P99": "27619.1 ms",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "TTFT",
+            "Stage": "total",
+            "Average": "2244.1 ms",
+            "Min": "392.3 ms",
+            "Max": "5474.9 ms",
+            "Median": "2195.5 ms",
+            "P75": "2481.4 ms",
+            "P90": "3504.4 ms",
+            "P99": "4831.7 ms",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "TPOT",
+            "Stage": "total",
+            "Average": "15.1 ms",
+            "Min": "3.3 ms",
+            "Max": "26.6 ms",
+            "Median": "16.5 ms",
+            "P75": "18.0 ms",
+            "P90": "20.1 ms",
+            "P99": "25.3 ms",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "ITL",
+            "Stage": "total",
+            "Average": "76.5 ms",
+            "Min": "0.0 ms",
+            "Max": "485.3 ms",
+            "Median": "20.7 ms",
+            "P75": "21.6 ms",
+            "P90": "341.9 ms",
+            "P99": "381.0 ms",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "InputTokens",
+            "Stage": "total",
+            "Average": "16384.0",
+            "Min": "16384.0",
+            "Max": "16384.0",
+            "Median": "16384.0",
+            "P75": "16384.0",
+            "P90": "16384.0",
+            "P99": "16384.0",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "OutputTokens",
+            "Stage": "total",
+            "Average": "1024.0",
+            "Min": "1024.0",
+            "Max": "1024.0",
+            "Median": "1024.0",
+            "P75": "1024.0",
+            "P90": "1024.0",
+            "P99": "1024.0",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "OutputTokenThroughput",
+            "Stage": "total",
+            "Average": "65.9633 token/s",
+            "Min": "35.6514 token/s",
+            "Max": "203.9574 token/s",
+            "Median": "53.2617 token/s",
+            "P75": "71.1763 token/s",
+            "P90": "112.1155 token/s",
+            "P99": "179.0853 token/s",
+            "N": "52"
+          },
+          {
+            "Performance Parameters": "PrefillTokenThroughput",
+            "Stage": "total",
+            "Average": "8886.8199 token/s",
+            "Min": "2992.5433 token/s",
+            "Max": "41762.8639 token/s",
+            "Median": "7463.9656 token/s",
+            "P75": "9924.2535 token/s",
+            "P90": "11396.5938 token/s",
+            "P99": "30422.8306 token/s",
+            "N": "52"
+          }
+        ],
+        "actual_timing": {
+          "peak_inflight": 13,
+          "start_span_s": 67.45816429005936,
+          "mean_inflight": 12.704091882920666
+        },
+        "input_lengths": {
+          "16384": 52
+        },
+        "sha256": {
+          "common": "8ddbe904d755839953b8b748972863ce9380e38fe972d922120026290368a22e",
+          "detail": "a759bcf83f64ab0cb18430eefa2f1e78efd9f66aaf18573687f3dac979501851",
+          "records": "ab6f0df7f4f986a884a2fe8e9aa71e0ed3c949c167b9ed91495513a06a76a8d6"
+        }
+      },
+      "ak": {
+        "common": {
+          "num_requests": 52,
+          "wall_elapsed_s": 27.896972139831632,
+          "achieved_req_s": 1.8640015747713987,
+          "achieved_in_tok_s": 30539.801801054597,
+          "achieved_out_tok_s": 1908.7376125659123,
+          "achieved_total_tok_s": 32448.53941362051,
+          "strict_pass": 52,
+          "slo_attainment_strict_streaming_pct": 100.0,
+          "input_tokens": 851968,
+          "output_tokens": 53248,
+          "mean_inflight": 11.875242200486976,
+          "mean_streams": 9.89966750785907,
+          "target_qps": 13,
+          "mode": "offline",
+          "batch_cap": 13,
+          "success": 52,
+          "failed": 0,
+          "peak_planned_inflight": 13,
+          "derived_mean_planned_inflight": 11.875242200486976
+        },
+        "derived_detail": {
+          "E2EL": {
+            "average": 6370.832708091117,
+            "min": 5000.945759937167,
+            "max": 9959.279870148748,
+            "median": 6139.260390074924,
+            "p75": 6737.013354897499,
+            "p90": 8103.635884216054,
+            "p99": 9102.339115166109,
+            "n": 52,
+            "unit": "ms"
+          },
+          "TTFT": {
+            "average": 1059.8567723153303,
+            "min": 553.2604698091745,
+            "max": 2850.376769900322,
+            "median": 912.4730199109763,
+            "p75": 1144.582100212574,
+            "p90": 1548.6230330076069,
+            "p99": 2574.0465553337717,
+            "n": 52,
+            "unit": "ms"
+          },
+          "TPOT": {
+            "average": 5.191569829692852,
+            "min": 4.0019084653932735,
+            "max": 7.059986471405156,
+            "median": 5.012409691903685,
+            "p75": 5.300307979025238,
+            "p90": 6.572092086976196,
+            "p99": 7.050883474824395,
+            "n": 52,
+            "unit": "ms"
+          },
+          "ITL_token_intervals": {
+            "average": 5.191569829692851,
+            "min": 0.0,
+            "max": 95.15602979809046,
+            "median": 0.0,
+            "p75": 0.0,
+            "p90": 25.91828489676118,
+            "p99": 28.97623972967267,
+            "n": 53196,
+            "unit": "ms"
+          },
+          "MaxITL_per_request": {
+            "average": 65.40940309731432,
+            "min": 25.970359798520803,
+            "max": 95.15602979809046,
+            "median": 65.17665996216238,
+            "p75": 66.1582900211215,
+            "p90": 66.32114914245903,
+            "p99": 95.12597056105733,
+            "n": 52,
+            "unit": "ms"
+          },
+          "InputTokens": {
+            "average": 16384.0,
+            "min": 16384.0,
+            "max": 16384.0,
+            "median": 16384.0,
+            "p75": 16384.0,
+            "p90": 16384.0,
+            "p99": 16384.0,
+            "n": 52,
+            "unit": "token"
+          },
+          "OutputTokens": {
+            "average": 1024.0,
+            "min": 1024.0,
+            "max": 1024.0,
+            "median": 1024.0,
+            "p75": 1024.0,
+            "p90": 1024.0,
+            "p99": 1024.0,
+            "n": 52,
+            "unit": "token"
+          },
+          "OutputTokenThroughput": {
+            "average": 164.2625714014355,
+            "min": 102.81867899598507,
+            "max": 204.76126899901945,
+            "median": 166.79858133782804,
+            "p75": 179.98915800270134,
+            "p90": 190.9694689127775,
+            "p99": 201.4347836052689,
+            "n": 52,
+            "unit": "token/s"
+          },
+          "PrefillTokenThroughput": {
+            "average": 18322.539408659653,
+            "min": 5748.012042833534,
+            "max": 29613.538096533477,
+            "median": 17955.84602344393,
+            "p75": 23178.806201766125,
+            "p90": 28573.248180587798,
+            "p99": 29582.69985047567,
+            "n": 52,
+            "unit": "token/s"
+          },
+          "DecodeTokenThroughput": {
+            "average": 196.46995571926465,
+            "min": 141.64333091150655,
+            "max": 249.88077779578313,
+            "median": 199.51413148080147,
+            "p75": 212.76476226350772,
+            "p90": 221.10336401123337,
+            "p99": 245.95271831390738,
+            "n": 52,
+            "unit": "token/s"
+          }
+        },
+        "input_lengths": {
+          "16384": 52
+        },
+        "raw_sha256": "e70a1185e7228c0e081227384e6ef1985146c1a97d849d8bf551519cdd9f1962"
+      }
+    }
+  ],
+  "va_formal_success": 1144
+}

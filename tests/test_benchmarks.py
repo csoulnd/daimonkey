@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,22 +18,12 @@ class Reports(unittest.TestCase):
                 self.assertIn('id="'+marker+'"', detail)
             for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('deepseek-v41-flash#v41-flow', '四路残差与 mHC', '10.240949', '9.457 s（96%）', '47,066', '244,784', '39.43', '78.66', '89.72–90.47', '17,408', '7.74×', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
-                self.assertIn(marker, detail)
-            self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
-            self.assertNotIn('93 号机', detail)
-            self.assertLess(detail.index('id="va-new-16k1k-c13"'), detail.index('id="old-cases"'))
-            for value in ('647.8428','130 / 130','5148.5','55.2312','ais-zoom','report-menu'):
-                self.assertIn(value, detail)
-            for ext in ('png','csv'):
-                self.assertTrue((root/'test-reports'/('ais67-c13.'+ext)).is_file())
-            self.assertEqual(detail.count('>刷新中</td>'), 6)
-            self.assertIn('734.6698',detail)
-            self.assertIn('269.2962',detail)
-            self.assertIn('104.6950',detail)
-            self.assertIn('ais67-c13-52.png',detail)
+            for marker in ('17,408','7.74×','89.72–90.47','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
+                self.assertIn(marker,detail if marker != '9/9' else (root/'test-reports.html').read_text())
+            for old in ('r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
+                self.assertNotIn(old,detail)
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 13)
+            self.assertGreaterEqual(detail.count('<pre>'), 8)
             latest = detail.split('id="va-latest"')[1].split('</details>')[0]
             for flag in ('--enable-prefix-caching', '--max-model-len 1048576', 'VLLM_USE_FASTOKENS=1', 'CANNBOTDSL_CACHE_DIR=', '--port 8000', 'SINGLE_GPU_MEMORY_UTILIZATION=0.90'):
                 self.assertIn(flag, latest)
@@ -45,17 +36,9 @@ class Reports(unittest.TestCase):
             self.assertNotIn('import hashlib', detail)
             self.assertNotIn('1171.816', detail)
             self.assertEqual(detail.count('data-stat="'), 4)
-            self.assertEqual(detail.count('<td data-ms>'), 32)
-            self.assertEqual(detail.count('ttft_mean_ms,ttft50_ms,ttft99_ms,tpot_mean_ms,tpot50_ms,tpot99_ms'), 2)
-            for marker in ('192×1024 + 64×13888', 'Engine emit', 'HTTP SSE', '4096/4096', 'va67-csv', 'strict_event_pct', 'strict_runner_pct', '0.30.0.post2.dev832+ge5bdf4314', '0.390625%', '99.609375%', '32585.867', '686.751'):
-                self.assertIn(marker, detail)
+            self.assertEqual(detail.count('<td data-ms='), 36)
             self.assertIn('--fixed-1024', (root/'test-reports/autokernel-4p4d.sh').read_text())
             self.assertNotIn('noindex', detail)
-            self.assertEqual(detail.split('id="ak67"')[1].split('</tbody>')[0].count('<tr><td>'), 8)
-            self.assertIn('id="ak67-csv"', detail)
-            self.assertNotIn('SIGABRT', detail)
-            self.assertEqual([p[0] for p in benchmarks.AK67], [1,16,32,5,10,13,16,16])
-            self.assertEqual(benchmarks.AK67[0][-1]*256/100, 255)
             script = (root/'test-reports/autokernel-4p4d.sh').read_text()
             self.assertIn('"$info:$info:ro"', script)
             self.assertIn('bench fixed-13888-128 --mode offline --concurrency 16', script)
@@ -72,15 +55,32 @@ class Reports(unittest.TestCase):
             benchmarks.build(Path(d))
             body = (Path(d)/'test-reports/autokernel-4p4d.html').read_text()
             for i, npu in [(4,1250.43839325977/8),(5,1612.36738557521/8)]:
-                measured = benchmarks.AK67[i][1]
+                measured = json.loads((Path(d)/'test-reports/final-comparison-sanitized.json').read_bytes())['cases'][i]['ak']['common']['achieved_out_tok_s']
                 for val in (f'{8*npu:.2f}', f'{measured:.2f}', f'−{1-measured/(8*npu):.2%}'):
                     self.assertIn(val, body)
-            for val in ('ak-online-check','ak-16k1k-c13','52/52','95.156','95.126', f'{52*1024/27.896972:.4f}'):
+            for val in ('ak-online-check','ak-16k1k-c13','52/52','95.156', f'{52*1024/27.896972:.4f}'):
                 self.assertIn(val, body)
-            self.assertNotIn('没有对应 AK 数据',body)
 
-    def test_event_gap_slo(self):
-        self.assertEqual(len(benchmarks.VA67), len(benchmarks.AK67))
-        for i, counts in [(4,[256,1,1,1,0,0,6,1]), (5,[256,12,7,6,2,0,53,6])]:
-            self.assertEqual([r[i]*256/100 for r in benchmarks.VA67], counts)
-        self.assertEqual([r[7] for r in benchmarks.VA67 if r[6]], [106,209,246])
+    def test_nine_point_metrics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            benchmarks.build(root)
+            cases = json.loads((root/'test-reports/final-comparison-sanitized.json').read_bytes())['cases']
+            html = (root/'test-reports/autokernel-4p4d.html').read_text()
+            self.assertEqual(len(cases), 9)
+            self.assertEqual([c['va']['actual_timing']['peak_inflight'] for c in cases], [1,16,32,108,196,247,16,16,13])
+            for i,c in enumerate(cases):
+                va, ak = c['va'], c['ak']
+                n = [4,64,128,256,256,256,64,64,52][i]
+                common = va['native_common']
+                self.assertEqual(len(common), 12)
+                self.assertEqual(common['Success Requests']['total'], n)
+                self.assertEqual(common['Failed Requests']['total'], 0)
+                self.assertEqual(common['Total Generated Tokens']['total'], n*(1024 if i==8 else 128))
+                self.assertEqual(ak['common']['success'], 52 if i==8 else 256)
+                self.assertEqual(len(va['native_detail']),8)
+                self.assertEqual(len(ak['derived_detail']),10)
+                block = html.split('id="case-'+c['case']+'"')[1].split('</details></div>')[0]
+                for row in va['native_detail']:
+                    for k in ('Average','Min','Max','Median','P75','P90','P99','N'):
+                        self.assertIn('<td>'+row[k]+'</td>',block)

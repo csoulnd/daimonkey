@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const el=document.querySelector(link.hash);el.tabIndex=-1;el.focus({preventScroll:true})}
  menu.onkeydown=e=>{if(e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus()}}
  addEventListener('scroll',active,{passive:true});addEventListener('resize',active);active()
- for(const link of document.querySelectorAll('.c13 a[download]')) link.onclick=async event=>{
+ for(const link of document.querySelectorAll('.c13 a[download], #metrics a[download]')) link.onclick=async event=>{
  event.preventDefault()
  try{
  const res=await fetch(link.href)
