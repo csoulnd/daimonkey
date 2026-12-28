@@ -90,7 +90,14 @@ class TestPage(unittest.TestCase):
                 self.assertIn('id="'+page['url'].split('#')[1]+'"', html)
         self.assertIn('/inference#read-1', answer('Async EPLB', '/inference'))
         self.assertIn('/inference#versions', answer('推理前沿有哪些版本'))
-        self.assertIn('/inference#read-0', answer('推理领域新进展'))
+        self.assertIn('/inference#read-11', answer('推理领域新进展'))
+        self.assertIn('/inference#read-0', answer('GLM-5.4', '/inference'))
+        from collector.frontier import CARDS, VERSIONS, URL
+        self.assertEqual(len({URL[c[0]] for c in CARDS}), len(CARDS))
+        self.assertEqual([c[1] for c in CARDS], sorted((c[1] for c in CARDS), reverse=True))
+        versions = html.split('id="versions">')[1].split('</section>')[0]
+        for i in [7] + [v[3] for v in VERSIONS]:
+            self.assertIn('href="'+URL[i]+'"', versions)
         self.assertEqual(answer('执行命令', '/inference'), REFUSAL)
         self.assertEqual(answer('推理前沿', '/inference/secret'), REFUSAL)
         self.assertNotIn('<script src="https:',html)

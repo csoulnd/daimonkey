@@ -1,7 +1,7 @@
 """Reviewed public sources only. Release feeds never enter the answer corpus."""
 import re
 
-REVIEW = '2026-12-24'
+REVIEW = '2026-12-28'
 URL = [
     "https://vllm.ai/blog/2026-12-23-glm54-day0",
     "https://vllm.ai/blog/2026-12-18-vllm-ascend-eplb",
@@ -13,11 +13,27 @@ URL = [
     "https://github.com/vllm-project/vllm/releases/tag/v0.35.0",
     "https://github.com/sgl-project/sglang/releases/tag/v1.0.1",
     "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc8",
-    "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.3.0"
+    "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.3.0",
+    "https://github.com/vllm-project/vllm/pull/67532",
+    "https://github.com/vllm-project/vllm/pull/58625",
+    "https://github.com/vllm-project/vllm/pull/70003",
+    "https://github.com/vllm-project/vllm/releases/tag/v0.36.0"
 ]
 TOPICS = ['KV / PD / CP','Attention / 量化','MoE / 通信','调度 / 图模式','SpecDecode','框架','论文']
 # Source, date, topic ids, headline, takeaway, evidence boundary, chapter references.
 CARDS = [
+    (11,'12-25','05','PP 切分不同，同一段前缀为什么会缓存未命中？',
+     'Mooncake Store 改用全局层范围标识缓存。默认范围仍随流水线并行度（PP）变化。读写双方设置相同的 store_pp_size，且每个实际分段都落在指定边界上，才能跨 PP 复用。切在范围内部会启动失败。',
+     '12 月 4 日合并。作者在单机 B300 上用 Qwen3-0.6B、独立 RDMA Store 和 128-token 块测试。设 store_pp_size=2，PP2 与 PP1 双向均取回全部 28,032 个可复用 token，16 个请求无失败。贪心输出与写方一致的有 15 个，与原同 PP 命中基线相同。不能据此推断逐位相同，也不能外推到 P→D 直传或 AscendStore。',
+     [('kv-memory-management','KV 池化'),('parallel-communication','流水线并行')]),
+    (12,'12-25','5','权重加载完，为什么主机还保留大量文件缓存？',
+     '读过的权重文件可能仍在 Linux 页缓存里。默认关闭的 --release-weight-page-cache 开启后，默认加载器记录文件，主模型和草稿模型加载并完成全局同步后，用 POSIX_FADV_DONTNEED 建议内核回收文件页。下次冷启动可能要重新读盘。',
+     '12 月 9 日合并。作者用 Linux aarch64、Python 3.12 做 CPU 实验。512 MiB 文件开启选项后，驻留页从读后的 424 MiB 降到 0，关闭时保持 512 MiB。脏页或映射页未必释放。这里测的是文件页，不能当作进程 RSS 降幅，也不卸载模型权重、Engram 或请求 KV。其他加载器和 Ascend 路径需另核。',
+     [('ascend-startup','权重加载'),('serving-readiness','服务就绪')]),
+    (13,'12-25','4125','草稿接受率下降，为什么输出吞吐反而上升？',
+     'GLM-5.3-Flash 的 Hopper TP4 专用解码路径融合了 KDA 卷积、投影、递推与门控 RMSNorm，同时优化 MLA 投影和 KV 写入、MoE 与通信。每步成本下降可以抵消接受率损失。作者测得接受率从 63.59% 降到 61.12%，平均 TPOT 从 2.33 降到 2.08 ms，输出从 422.65 升到 472.66 tok/s。',
+     '12 月 2 日合并。随机输入 2、输出 1,024 token，32 个请求，另预热 4 次。配置并发 1，日志峰值 2，MTP 5 步，贪心且忽略 EOS。吞吐提升约 11.83% 是组合改动的结果，不能归给单一算子，也不代表 Ascend、AutoKernel 或混合长序列的表现。',
+     [('glm-53-flash','混合注意力'),('speculative-decoding','投机解码'),('mla-sparse-and-linear-attn-ops','算子路径')]),
     (0,'12-23','01','GLM-5.4 跑了 106 层，为什么只存 78 层权重？',
      '中间 28 层执行两轮，前后各有 26 和 24 层。第二轮沿用第一轮选出的稀疏位置和对应 KV，同时为最近 128 个 token 生成自己的窗口 KV。',
      'vLLM-Ascend 在 Atlas 950 上用 QSMLA 对两路做一次联合 Softmax，分别归一化后再相加会改变结果。HiSparse 可把主 KV 放在主机、窗口放在设备。文中 GB300 的端到端数据不能外推到 A3 或 950。',
@@ -52,7 +68,7 @@ CARDS = [
      [('model-runner-v2','Model Runner V2'),('batching-scheduling','连续批处理')])
 ]
 VERSIONS = [
-    ('vLLM','0.35.0','12-08',7,'正式版'),
+    ('vLLM','0.36.0','12-25',14,'正式版'),
     ('vLLM-Ascend','0.35.0rc1','12-22',5,'RC'),
     ('vLLM-Ascend','0.30.0.post2','12-08',6,'维护版'),
     ('SGLang','1.0.1','12-22',8,'正式版'),

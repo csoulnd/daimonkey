@@ -13,7 +13,7 @@
   </header>
   <section id="picks">
     <h2>技术精选 <small id="fr-count" role="status">{{ cards|length }} 条</small></h2>
-    <p>日期取自原文，本站 {{ review }} 核验。实验数据来自作者报告，未在本站复测。</p>
+    <p>{{ review }} 新核验三项，按 vLLM v0.36.0 正式发布日期排列，合并日见各项详情。此前八项核验于 2026-12-24。实验数据来自作者，本站未复测。</p>
     <div class="fr-filters" role="group" aria-label="按主题筛选">
       <button aria-pressed="true" data-tag="">全部</button>
       {% for t in topics %}<button data-tag="{{ loop.index0 }}" aria-pressed="false">{{ t }}</button>{% endfor %}
@@ -24,7 +24,8 @@
       <div><h3><a href="#read-{{ i }}">{{ title }}</a></h3>
         <p>{{ lead }}</p>
         <details{% if loop.first %} open{% endif %}><summary>工程条件与限制</summary><p>{{ note }}</p></details>
-        <nav><a href="{{ urls[i] }}" rel="noreferrer">{{ 'arXiv' if i==4 else 'GitHub Release' if i>=5 else 'vLLM Blog' }} ↗</a>
+        <nav><a href="{{ urls[i] }}" rel="noreferrer">{{ 'GitHub PR #' ~ urls[i].split('/')[-1] if '/pull/' in urls[i] else 'arXiv' if i==4 else 'GitHub Release' if i>=5 else 'vLLM Blog' }} ↗</a>
+        {% if i==11 %}<a href="https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/mooncake_store_connector_usage.md" rel="noreferrer">分段配置 ↗</a>{% elif i==12 %}<a href="https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/config/load.py" rel="noreferrer">加载配置 ↗</a>{% endif %}
         {% for slug,label in links %}<a href="/learn/inference/{{ slug }}">{{ label }}</a>{% endfor %}</nav>
       </div>
     </article>
@@ -32,7 +33,7 @@
   </section>
   <section id="versions">
     <h2>框架版本</h2>
-    <p>{{ review }} 人工核验的代表版本。RC 为候选版，主干提交另行核对。编号相近不保证后端兼容。</p>
+    <p>{{ review }} 更新 vLLM 正式版。vLLM-Ascend 0.35.0rc1 是候选版，对应 <a href="{{ urls[7] }}" rel="noreferrer">vLLM 0.35.0</a>，不据此推定兼容 0.36.0。其余版本沿用 12 月 24 日记录。</p>
     <div class="fr-versions">{% for name,tag,date,i,status in versions %}
       <a href="{{ urls[i] }}" rel="noreferrer"><strong>{{ name }}</strong><span>{{ status }} ↗</span><code>{{ tag }}</code><time>2026-{{ date }}</time></a>
     {% endfor %}</div>
