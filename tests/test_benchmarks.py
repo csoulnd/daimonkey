@@ -16,11 +16,11 @@ class Reports(unittest.TestCase):
             for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
             self.assertNotIn('ak-lab', detail)
-            self.assertEqual(detail.count('<pre>'), 6)
+            self.assertEqual(detail.count('<pre>'), 8)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
             self.assertNotIn('import hashlib', detail)
             self.assertIn('27.9944', detail)
-            for marker in ('1171.816', '14/256', 'Max-ITL P99', '67 号机待测', '93 号机', '99.609375%', '32585.867', '686.751', 'max_itl_p90_ms'):
+            for marker in ('1171.816', '14/256', 'Max-ITL P99', '4096/4096', 'va67-csv', 'strict_event_pct', 'strict_runner_pct', '0.30.0.post2.dev832+ge5bdf4314', '0.390625%', '93 号机', '99.609375%', '32585.867', '686.751', 'max_itl_p90_ms'):
                 self.assertIn(marker, detail)
             self.assertIn('--fixed-1024', (root/'test-reports/autokernel-4p4d.sh').read_text())
             self.assertNotIn('noindex', detail)
@@ -39,3 +39,9 @@ class Reports(unittest.TestCase):
             pages = [i['url'] for i in searchindex._page_items({})]
             self.assertIn(url, pages)
             self.assertNotIn(benchmarks.LEGACY, pages)
+
+    def test_event_gap_slo(self):
+        self.assertEqual(len(benchmarks.VA67), len(benchmarks.AK67))
+        for i, counts in [(4,[256,1,1,1,0,0,6,1]), (5,[256,12,7,6,2,0,53,6])]:
+            self.assertEqual([r[i]*256/100 for r in benchmarks.VA67], counts)
+        self.assertEqual([r[7] for r in benchmarks.VA67 if r[6]], [106,209,246])

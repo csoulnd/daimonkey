@@ -3,20 +3,34 @@
 .ak-scroll :is(th,td){text-align:right;padding:8px 6px}
 .ak-scroll{overflow:auto;margin:10px 0;font-variant-numeric:tabular-nums}
 #ak-table :is(th,td):nth-child(3), #ak67 :is(th,td):first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
+#ak67 td{line-height:1.7}
+@media(max-width:800px){
+ #ak67 :is(th,td):first-child{box-sizing:border-box;width:116px;min-width:116px;max-width:116px}
+ #ak67 :is(th,td):nth-child(2){position:sticky;left:116px;background:var(--panel);z-index:1}
+}
+#ak67 tr+tr td{border-top:1px solid var(--line)}
+#ak67 td span{display:block;color:color-mix(in srgb,var(--acc) 65%,currentColor)}
+#ak67 td:first-child{font-weight:600}
+#ak67 td:first-child span{color:var(--dim);font-weight:400}
+#metrics button{margin:4px 6px 4px 0}
 </style>
 <div id="metrics">
 <div class="ak-scroll" id="ak67" tabindex="0" role="region" aria-label="67 号机八个测点，可横向滚动">
-<table><thead><tr><th>发压条件</th><th>有效输入<br>tokens</th><th>输出<br>tokens</th><th>整机输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>全局最大 ITL<br>ms</th><th>Strict SLO</th></tr></thead>
+<table><thead><tr><th>发压条件<br>输入 → 输出</th><th>框架</th><th>整机输出<br>tok/s</th><th>TTFT P90<br>ms</th><th>TPOT P90<br>ms</th><th>全局最大间隔<br>ms</th><th>Strict SLO<br>达标率</th></tr></thead>
 <tbody>
 {% for load,rate,ttft,tpot,gap,slo in points %}
-<tr><td>{{ 'Online · %s QPS'|format(load) if 4 <= loop.index <= 6 else ('1024 · C16' if loop.index == 7 else '13888 · C16' if loop.index == 8 else 'Offline · C%s'|format(load)) }}</td><td>{{ '1024 / 13888' if loop.index <= 6 else ('1024' if loop.index == 7 else '13888') }}</td><td>128</td>
-<td>{{ '%.3f'|format(rate) }}</td><td>{{ '%.3f'|format(ttft) }}</td><td>{{ '%.3f'|format(tpot) }}</td><td>{{ '%.3f'|format(gap) }}</td><td>{{ slo }}%</td></tr>
+{% set v = va[loop.index0] %}
+<tr><td>{{ 'Online · %s QPS'|format(load) if 4 <= loop.index <= 6 else 'Offline · C%s'|format(load) }}<span>{{ '混长' if loop.index <= 6 else ('1024' if loop.index == 7 else '13888') }} → 128</span></td>
+<td>AK<span>VA</span></td>
+{% for x in [rate,ttft,tpot,gap] %}<td>{{ '%.3f'|format(x) }}<span>{{ '%.3f'|format(v[loop.index0]) }}</span></td>{% endfor %}
+<td>{{ slo }}%<span>{{ v[4] }}%</span></td></tr>
 {% endfor %}
 </tbody></table></div>
-<button type="button" id="ak67-csv">下载 67 号机 CSV · 8 个测点</button>
-<p id="jit">C1 首个请求为长输入。最大间隔 32.586 s 与约 32 s 的首次 JIT 编译同期出现，保留原值，未确认因果。</p>
-<p id="limits">Strict SLO 逐请求判断，短 / 长 TTFT ≤ 2 / 4 s，TPOT ≤ 35 ms，请求内 P95 ITL ≤ 120 ms。全局最大 ITL 超过 100 ms 仍可能全部达标。</p>
-<p id="comparison"><strong>vLLM-Ascend 0.35 · 67 号机待测，尚无有效数据。</strong>计划复用相同 token IDs 和冻结的到达计划。AutoKernel 记录引擎发射，VA 记录客户端 SSE 到达，计时边界不同。</p>
+<button type="button" id="ak67-csv">下载 AK CSV · 67 号机</button>
+<button type="button" id="va67-csv">下载 VA CSV · 67 号机</button>
+<p id="comparison">AK 取引擎逐步发射时间，VA 取客户端收到有效内容的 SSE 事件时间。VA 同一 chunk 只取首个时间戳，排除仅含用量的事件，不插值。VA 最大间隔不代表模型内部 ITL。</p>
+<p id="limits">Strict SLO 逐请求检查短 / 长 TTFT ≤ 2 / 4 s、TPOT ≤ 35 ms、P95 间隔 ≤ 120 ms，全局最大间隔不参与判定。VA 表中按事件重算，CSV 另列包含同一 chunk 零间隔的原始达标率。</p>
+<p id="jit">AK C1 首个请求为长输入。最大间隔 32.586 s 与约 32 s 的首次 JIT 编译同期出现，保留原值，未确认因果。</p>
 </div>
 <h2 id="history">历史记录 · 93 号机 · 12 月 26–27 日</h2>
 <p>两台机器驱动不同。1017 权重的配置、索引和词表哈希相同，未逐一核验全部权重分片。以下数据单列，不作同机对照。</p>
@@ -46,6 +60,16 @@ for(const pre of document.querySelectorAll('.bm pre')){
    }
    setTimeout(()=>button.textContent='复制命令',2200)
  }
+}
+document.getElementById('va67-csv').onclick=()=>{
+ const csv=['date,host,framework,mode,short_requests,long_requests,input_short_tokens,input_long_tokens,output_tokens,concurrency_limit,target_qps,out_tok_s,ttft90_ms,tpot90_ms,global_content_sse_gap_ms,strict_event_pct,strict_runner_pct,avg_inflight,peak_inflight,success,requests',
+ ...{{ va|tojson }}.map((stats,i)=>{
+   const load={{ points|tojson }}[i][0],online=i>=3&&i<6
+   return ['2026-12-28',67,'vLLM-Ascend',online?'online':'offline',i<6?192:i===6?256:0,i<6?64:i===7?256:0,i===7?null:1024,i===6?null:13888,128,online?null:load,online?load:null,...stats,256,256].join(',')
+ })].join('\r\n')
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
+ a.download='vllm-ascend-67-20261228.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 document.getElementById('ak67-csv').onclick=()=>{
  const csv=['date,host,mode,short_requests,long_requests,input_short_tokens,input_long_tokens,output_tokens,concurrency_limit,target_qps,out_tok_s,ttft90_ms,tpot90_ms,max_itl_global_ms,strict_pct,success,requests',

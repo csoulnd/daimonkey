@@ -10,8 +10,8 @@ INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
     dict(slug='autokernel-4p4d', date='2026-12-28',
-         title='DeepSeek-V4.1-Flash AutoKernel 单机 4P+4D 性能测试报告',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='67 号机 · AutoKernel 八点完成 · VA 待测',
+         title='DeepSeek-V4.1-Flash AutoKernel 4P+4D 与 vLLM-Ascend 同机性能测试报告',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='67 号机 · AK / VA 各八点 · 4096/4096 成功',
          mode='真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
 ]
 
@@ -26,6 +26,20 @@ AK67 = [
     (13, 1565.511830906, 1134.39602164, 19.778727321, 77.655139845, 100),
     (16, 1143.711113158, 119.410719955, 18.495588659, 111.26262974, 100),
     (16, 686.751301878, 2465.178634971, 9.609657243, 102.374359965, 100),
+]
+
+
+# Same workload order as AK67. Output tok/s, TTFT/TPOT P90 ms, global SSE
+# event gap ms, event-based and original SLO %, online mean/peak in flight.
+VA67 = [
+    (103.32087523920144, 1393.246749881655, 7.992617206603992, 20.83921991288662, 100, 100, None, None),
+    (278.3001314372598, 1788.0333450157195, 81.35743618128807, 536.5168103016913, 0.390625, 4.6875, None, None),
+    (360.7133044082791, 2432.4690049979836, 127.62992421355773, 1135.5777997523546, 0.390625, 2.734375, None, None),
+    (639.3764289077642, 2583.160949607406, 177.75758019626494, 490.9120798110962, 0.390625, 2.34375, 73.31, 106),
+    (1006.9787084735398, 5030.874799252169, 174.79820405389734, 1348.5110797919333, 0, 0.78125, 131.37, 209),
+    (1165.6474838846605, 7070.348395985313, 155.0186660606414, 641.707309987396, 0, 0, 148.38, 246),
+    (437.3130032161618, 696.2048499844968, 49.71359814993861, 437.0459201745689, 2.34375, 20.703125, None, None),
+    (159.71407738664942, 3527.422755025327, 126.05219972356568, 493.92161006107926, 0.390625, 2.34375, None, None),
 ]
 
 
@@ -59,7 +73,7 @@ def build(dist):
                 marker = '<!-- results -->'
                 if body.count(marker) != 1:
                     raise ValueError(marker)
-                body = body.replace(marker, env.get_template('_benchmark_ak.html').render(points=AK67))
+                body = body.replace(marker, env.get_template('_benchmark_ak.html').render(points=AK67, va=VA67))
         html = env.get_template('benchmarks.html').render(
             site=reg['site'], meta={}, benchmark_page=True, nav_directions=nav,
             report=r, reports=REPORTS, body=body, index=INDEX,
