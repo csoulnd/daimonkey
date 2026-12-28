@@ -4174,26 +4174,20 @@
 
     var STEPS = [
       {
-        id: "mhc_pre",
-        idx: 1,
-        title: "① Single-Pass mHC 读入聚合（4 流 → 单流）",
-        badge: "H_pre: [1×4] · Mega-mHC",
-        tone: "violet",
-        micro: ["x_l [T, 4, 5120]", "展平 RMSNorm", "H_pre = σ(H̃_pre) [1×4]", "x_in = H_pre @ x_l [T, 5120]"],
-        formula: "x_in = σ(H̃_pre) · x_l，将 4 条并行残差轨道加权汇聚为单条 5120 维主干输入；Single-Pass 错位复用前块系数，省去同步等待。",
-        shape: "输入 x_l: [T, 4, 5120]  ×  H_pre: [T, 1, 4]  ➔  输出 x_in: [T, 5120]（随后进入 RMSNorm）",
-        ops: "Mega-mHC 融合核一次遍历片上 SRAM 完成归一化与 4 流加权，激活访存带宽直接减半。"
+        id: "engram", idx: 1, title: "① Engram · 进入 Block 前逐流注入",
+        badge: "仅 L1 / L14", tone: "green",
+        micro: ["N-gram ID", "查表与投影", "四路门控", "广播 value 加回四路"],
+        formula: "对每个位置的第 r 路，X′ᵣ = Xᵣ + gateᵣ × value。门控依赖各自残差，value 在流间广播。",
+        shape: "[T,4,5120] → [T,4,5120]",
+        ops: "不挂载 Engram 的层直接传递四路输入。参数放置和预取开销由后端决定。"
       },
       {
-        id: "engram",
-        idx: 2,
-        title: "② Engram 静态 N-gram 查表与上下文门控融合",
-        badge: "Host DRAM · L1 / L14 挂载",
-        tone: "green",
-        micro: ["Token 2/3-gram ID", "多头确定性哈希 O(1)", "PCIe DMA 预取 e_t", "g = σ(RMS(x)·W_k·e_t)", "x' = x_in + g ⊙ (W_v·e_t)"],
-        formula: "e_t = Concat(Table_h[Hash_h(ngram)])；通过上下文门控 g = σ(q_t · k_e / √d) 调制静态记忆并加回主干，避免无关词组干扰。",
-        shape: "查表向量 e_t: [T, d_eng]  ➔  投影 k_e, v_e: [T, 5120]  ➔  门控融合输出 x': [T, 5120]",
-        ops: "196B 权重常驻 Host DRAM（Pinned Memory），因哈希地址仅依赖 Token ID，可提前 1~2 层异步 PCIe DMA 预取完全掩盖延迟。"
+        id: "mhc_pre", idx: 2, title: "② Single-Pass mHC · 聚合四路",
+        badge: "H_pre [1,4]", tone: "violet",
+        micro: ["四路残差", "上层 ffn_pre", "逐位置加权求和", "RMSNorm"],
+        formula: "x_in = Σᵣ pre_mixᵣ X′ᵣ。首层选第 0 路。当前 Attention 的 hc_mixes 同时生成本次 post、comb 和给 FFN 的 attn_pre。",
+        shape: "[T,4,5120] × 逐位置系数 [T,4] → [T,5120]",
+        ops: "四路共享一次子层计算。读出权重无需归一到和为 1。"
       },
       {
         id: "qkv_proj",
@@ -4213,7 +4207,7 @@
         badge: "Full / Reindex / Reuse · 1M 封顶",
         tone: "cyan",
         micro: ["Indexer Top-K 选块", "按索引读 FP4 KV 页", "SRAM 片上 FP4→BF16", "Score = Q·K^T / √d → Softmax", "O_raw = P·V [T, 64, 512]"],
-        formula: "解码器的 L20 建立候选池，Reindex 层在池内重新选择位置，Reuse 层沿用最近的位置表。下式只展示全局分支，局部滑窗仍然参与注意力。",
+        formula: "解码器的 L20 生成候选块，Reindex 层在池内重新选择位置，Reuse 层沿用最近的位置表。下式只展示全局分支，局部滑窗仍然参与注意力。",
         shape: "Q: [T, 64, 512] × K_sel: [TopK, 512]^T ➔ P: [T, 64, TopK] × V_sel: [TopK, 512] ➔ O_raw: [T, 64, 512]",
         ops: "FP4 E2M1 反量化与矩阵吸收必须在 FlashMLA 寄存器/SRAM 内融合，严禁把展开后的 BF16 KV 写回 HBM。"
       },
@@ -4223,10 +4217,10 @@
         title: "⑤ 分组低秩 O-Proj + mHC 双随机流形混合写回",
         badge: "o_rank=1024(8g) · Sinkhorn 4×4",
         tone: "violet",
-        micro: ["O_raw [T, 64, 512]", "8 组低秩 W_o (rank=1024)", "y_attn [T, 5120]", "H_res = Sinkhorn(H̃_res) [4×4]", "x_mid = H_res·x_l + H_post^T·y"],
-        formula: "x_mid = Sinkhorn(H̃_res)·x_l + (2σ(H̃_post))^T · y_attn；H_res 经 Sinkhorn-Knopp 投影至 Birkhoff 多面体（行/列和均为 1，谱范数 ≤ 1），彻底锁死深层多流残差幅值。",
+        micro: ["O_raw [T, 64, 512]", "8 组低秩 W_o (rank=1024)", "y_attn [T, 5120]", "H_res = Sinkhorn(H̃_res) [4×4]", "x_mid = H_res·x_l + H_post·y"],
+        formula: "x_mid = H_res X′ + H_post y_attn。有限轮 Sinkhorn 只让 H_res 近似双随机。",
         shape: "O_raw [T, 32768] ➔ 8 组低秩 [T, 1024] ➔ y_attn [T, 5120] ➔ 混合写回 x_mid [T, 4, 5120]",
-        ops: "H_res (4×4) 与 H_post (1×4) 计算极轻，全部在片上与下一个子层的 RMSNorm 融合，避免 4 倍宽度残差反复读写 HBM。"
+        ops: "写回后用 attn_pre 读出 FFN 输入。是否融合由具体后端决定。"
       },
       {
         id: "moe_ffn",
@@ -4234,8 +4228,8 @@
         title: "⑥ mHC 聚合 + 细粒度 SwiGLU MoE + mHC 写回",
         badge: "moe_d_ff=2304 · 8B(P)/16B(D)",
         tone: "orange",
-        micro: ["H_pre @ x_mid [T, 5120]", "RMSNorm → Router Top-K", "Shared + Routed SwiGLU (2304)", "加权 Combine [T, 5120]", "H_res·x_mid + H_post^T·y_moe"],
-        formula: "y_moe = FFN_shared(u) + Σ_{i∈TopK} w_i · (W_down(SiLU(u·W_gate) ⊙ (u·W_up)))，最终经第二轮 mHC（H_res + H_post^T）写回 4 路残差输出 x_{l+1}。",
+        micro: ["H_pre @ x_mid [T, 5120]", "RMSNorm → Router Top-K", "Shared + Routed SwiGLU (2304)", "加权 Combine [T, 5120]", "H_res·x_mid + H_post·y_moe"],
+        formula: "y_moe = FFN_shared(u) + Σ_{i∈TopK} w_i · (W_down(SiLU(u·W_gate) ⊙ (u·W_up)))，最终经第二轮 mHC（H_res + H_post）写回 4 路残差输出 x_{l+1}。",
         shape: "u: [T, 5120] ➔ 专家隐层 [T_e, 2304] ➔ y_moe: [T, 5120] ➔ 层输出 x_{l+1}: [T, 4, 5120]",
         ops: "Encoder 层激活 8B 轻量专家、Decoder 层激活 16B 强专家；通过 FP8 Grouped GEMM 与多卡 EP All-to-All 计算通信重叠执行。"
       }
@@ -4283,14 +4277,14 @@
           dial.setAttribute("aria-valuetext",label);
           cells.forEach(function (c,i) {c.setAttribute("aria-pressed",i===n);});
           picks.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed",b.textContent==="L"+n); });
-          var why = n<2 ? "本层只读局部滑窗。" : n===20 ? "用 L19 的编码器输出投影全局 KV，建立候选池与首份解码器索引。" :
+          var why = n<2 ? "本层只读局部滑窗。" : n===20 ? "用 L19 的编码器输出投影全局 KV，选出候选块与首份解码器索引。" :
             kind==="Full" ? "本层生成新的压缩 KV、索引键与位置表。" :
-            kind==="Reidx" ? "在 L20 建好的候选池内重新筛选位置，沿用共享的全局 KV。" :
+            kind==="Reidx" ? "在 L20 选出的候选块内重新筛选位置，沿用共享的全局 KV。" :
             "沿用 L"+ix+" 选出的位置，用本层查询重新计算注意力。";
           readout.textContent = (n<2 ? "" : "全局 KV 来自 L"+kv+" · 位置表来自 L"+ix+"。") + why +
-            (memory ? " 这里还按相邻 Token 组合查 Engram 记忆表，再门控写回。" : n===19 ? " 此层的输出供 L20 建立共享 KV。" : "");
-          jumpTo = memory ? 1 : n===19 ? 2 : n<2 ? 0 : 3;
-          deep.textContent = "查看单层示意 · " + ["mHC 聚合","Engram 查表","投影","稀疏注意力"][jumpTo] + " ↓";
+            (memory ? " 这里还按相邻 Token 组合查 Engram 记忆表，在聚合前门控写回四路。" : n===19 ? " 此层的输出供 L20 建立共享 KV。" : "");
+          jumpTo = memory ? 0 : n===19 || n===20 ? 2 : n<2 ? 1 : 3;
+          deep.textContent = "查看单层示意 · " + ["Engram 查表","mHC 聚合","投影","稀疏注意力"][jumpTo] + " ↓";
         }
         [1,14,19,20,24,25].forEach(function(n) {
           var btn=el("button","","L"+n);
@@ -4316,7 +4310,7 @@
         map.setAttribute("aria-label","40 层 CED 结构，可选择任一层查看 KV 与索引来源");
         map.querySelectorAll("text").forEach(function (t) {
           if (t.textContent.startsWith("排布规律")) t.textContent="每层都有局部滑窗。L0、L1 仅用滑窗；L2、L8、L14 更新编码器压缩 KV 和索引，L1 与 L14 接入 Engram。";
-          if (t.textContent.startsWith("Decoder 以")) t.textContent="L20 建立共享全局 KV 与候选池。L24、L28、L32、L36 在池内重选，其余解码层复用最近的位置表。";
+          if (t.textContent.startsWith("Decoder 以")) t.textContent="L20 投影共享 KV 并选择候选块。L24、L28、L32、L36 在候选块内重选，其余解码层复用最近的位置表。";
           if (t.textContent.startsWith("Full：")) t.textContent="Full：生成 KV 与索引";
           if (t.textContent.startsWith("Reuse：")) t.textContent="Reuse：沿用位置表";
         });
@@ -4440,7 +4434,7 @@
           "stroke-width": mix1Sel ? "2.4" : "1.4"
         }));
         svg.appendChild(sEl("text", { x: 103, y: 310, "text-anchor": "middle", "class": "topo-tag", fill: "var(--hue-violet)" }, "H_res (4×4 Sinkhorn)"));
-        svg.appendChild(sEl("text", { x: 103, y: 327, "text-anchor": "middle", "class": "topo-mono" }, "H_res·x_l + H_post^T·y"));
+        svg.appendChild(sEl("text", { x: 103, y: 327, "text-anchor": "middle", "class": "topo-mono" }, "H_res·x_l + H_post·y"));
 
         // Mix 2 (after MoE, y=412)
         var mix2Sel = curIdx === 5;
@@ -4484,25 +4478,10 @@
           svg.appendChild(g);
         }
 
-        // ---- ROW 1 (y: 18..90): ① mHC Pre-Aggregate + ② Engram Gate ----
-        // Arrow from 4-stream rail -> ① mHC Pre
-        svg.appendChild(sEl("line", { x1: 188, y1: 54, x2: 214, y2: 54, stroke: "var(--hue-violet)", "stroke-width": "2", "marker-end": "url(#arr-violet-" + uid + ")" }));
-        drawNode(
-          0, 218, 18, 286, 72, "var(--hue-violet)",
-          "① Single-Pass mHC 聚合",
-          "H_pre = σ(H̃_pre) [1×4] @ x_l",
-          "输出单流 x_in: [T, 5120]（Mega-mHC 融合）",
-          "4 流→1 流"
-        );
-
-        svg.appendChild(sEl("line", { x1: 504, y1: 54, x2: 530, y2: 54, stroke: "var(--hue-green)", "stroke-width": "2", "marker-end": "url(#arr-green-" + uid + ")" }));
-        drawNode(
-          1, 534, 18, 308, 72, "var(--hue-green)",
-          "② Engram 哈希查表 + 门控融合",
-          "DRAM 预取 e_t → g = σ(q·k) ⊙ v",
-          "x' = x_in + g⊙v : [T, 5120]（L1/L14 挂载）",
-          "Host DRAM"
-        );
+        // Engram precedes Block.forward.
+        svg.appendChild(sEl("path",{d:"M188 54H214 M504 54H530",stroke:"var(--hue-green)","stroke-width":2,"marker-end":"url(#arr-violet-"+uid+")"}));
+        drawNode(0,218,18,286,72,"var(--hue-green)","① Engram · 可选","逐流 gate × 共享 value","写回 [T,4,5120]，其余层跳过","L1 / L14");
+        drawNode(1,534,18,308,72,"var(--hue-violet)","② mHC 聚合","pre_mix × 四路残差 → RMSNorm","输出 [T,5120]","4 → 1");
 
         // Wire down from Row 1 -> Row 2 (③ Q/KV Proj)
         svg.appendChild(sEl("path", {
@@ -4542,7 +4521,7 @@
         drawNode(
           4, 218, 328, 624, 68, "var(--hue-violet)",
           "⑤ 分组低秩 O-Proj + mHC 流形混合写回",
-          "O_raw [T,32768] → 8 组低秩 (o_rank=1024) → y_attn [T,5120] → H_post^T (4×1)",
+          "O_raw [T,32768] → 8 组低秩 (o_rank=1024) → y_attn [T,5120] → H_post (4×1)",
           "与左轨 H_res (4×4 Sinkhorn)·x_l 汇合，输出中段 4 路残差态 x_mid : [T, 4, 5120]",
           "o_rank=1024 (8g)"
         );
@@ -4561,7 +4540,7 @@
           5, 218, 412, 624, 84, "var(--hue-orange)",
           "⑥ mHC 聚合 + 细粒度 SwiGLU MoE + 第二轮 mHC 写回",
           "H_pre·x_mid → RMSNorm [T,5120] → Router Top-K + Shared + Routed SwiGLU (d_ff=2304)",
-          "加权 Combine → y_moe [T,5120] → 回写左轨 H_res·x_mid + H_post^T·y_moe → x_{l+1} [T,4,5120]",
+          "加权 Combine → y_moe [T,5120] → 回写左轨 H_res·x_mid + H_post·y_moe → x_{l+1} [T,4,5120]",
           "8B(P) / 16B(D)"
         );
         // Arrow from ⑥ back into Left Rail Mix 2!
@@ -4742,3 +4721,39 @@
   })();
 
 })();
+
+if(document.getElementById('mhc-lab')){
+(()=>{
+const root=document.getElementById('mhc-lab'),[m,h]=root.querySelectorAll('button'),o=root.querySelectorAll('output'),k=root.querySelector('input')
+const X=[[2,0],[0,2]],mul=(a,b)=>a.map(([x,y])=>b[0].map((z,j)=>x*z+y*b[1][j])),fmt=a=>a.map(r=>'['+r.map(x=>+x.toFixed(6)).join(', ')+']').join(' ')
+function show(constrained){
+m.setAttribute('aria-pressed',constrained);h.setAttribute('aria-pressed',!constrained)
+const R=constrained?[[.75,.25],[.25,.75]]:[[1,.5],[.5,1]],s=R[0][0]+R[0][1]
+const z=mul([[.75,.25]],X),f=[[z[0][1],z[0][0]]],b=mul(R,X),d=[[1],[.5]].map(([v])=>f[0].map(x=>x*v))
+root.querySelector('#mc-r').textContent='H_res = '+fmt(R)+' · 各行和与列和均为 '+s
+;[z,f,b,d,b.map((r,i)=>r.map((v,j)=>v+d[i][j]))].forEach((a,i)=>o[i].textContent=fmt(a))
+let a=X
+for(let i=0;i<+k.value;i++)a=mul(R,a)
+const ratio=(a[0][0]+a[1][0])/2
+root.querySelector('#mc-k').textContent=k.value
+o[5].textContent=fmt(a)+' · 第一列总和 '+(2*ratio)+' / 2 = '+ratio+' 倍'
+root.querySelector('meter').value=ratio
+}
+m.onclick=()=>show(true);h.onclick=()=>show(false);k.oninput=()=>show(m.getAttribute('aria-pressed')==='true');show(true)
+})()
+}
+
+if(document.getElementById('ak-selection')){
+(()=>{
+ const fig=document.getElementById('ak-selection').closest('figure')
+ const keys=fig.querySelectorAll('[data-ak-t]')
+ for(const key of keys)key.addEventListener('click',()=>{
+   const t=Number(key.dataset.akT)
+   const values={t,half:Math.floor(t/2),win:Math.min(128,t)}
+   for(const field of fig.querySelectorAll('[data-n]'))field.textContent=values[field.dataset.n]
+   for(const other of keys)other.setAttribute('aria-pressed',String(key===other))
+   const total=Math.ceil(t/8)
+   fig.querySelector('#ak-selection').textContent='最后一个查询最多可见 '+t+' 行全局历史，共 '+total+' 个块，最多保留 '+Math.min(total,2048)+' 个候选块。重选层最多选 '+Math.min(t,512)+' 行。'
+ })
+})()
+}

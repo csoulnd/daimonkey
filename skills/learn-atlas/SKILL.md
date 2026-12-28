@@ -126,3 +126,7 @@ description: 学习内容（/learn，LLM 推理技术基础）的内容骨架、
   - `templates/base.html`：为 `.kb-side-nav` 添加 `data-side-scroll-key`（`learn` / `kb` 分区隔离），并在目录栏紧邻位置内联首帧无闪烁恢复脚本读取 `sessionStorage`。
   - `static/assets/app.js`：在 `#site-nav-fold` 展开状态恢复后二次校准 `.kb-side-nav` 的 `scrollTop`（监听 `scroll`、`click` 与 `pagehide` 实时保存）；当通过正文链接或直链跳到可视区外的章节时自动将当前高亮章节居中滚动至视野内，点击侧栏内链接则保持精确像素位置不动。
 - **备份位置**：`/home/daimonkey/backups/side-scroll-fix-20261123-172500/`。
+
+### 2026-12-28 · mHC 与跨层历史
+- 模型原理与可切换张量流在 deepseek-v41-flash#v41-flow，报告只保留工程交接。更改步骤时同步检查 SVG、STEPS、jumpTo 和键盘定位。
+- mhc-lab 四步只传播旁路时，第一列总和应为 2 或 10.125。构建后检查目录、manifest、搜索和问答链接。

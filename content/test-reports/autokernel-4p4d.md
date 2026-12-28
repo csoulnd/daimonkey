@@ -1,36 +1,17 @@
 **67 号机 · 8 × Ascend 950DT · DeepSeek-V4.1-Flash-1017**　同一台机器上，AutoKernel（AK）把四张卡交给 Prefill，另外四张卡负责首 token 和持续 Decode。vLLM-Ascend（VA）用八卡混部。两套配置都完成了全部请求，达到延迟目标的比例却差异明显。
 
 
-## 01　长度为 T 的输入，经过前 20 层还剩多少个位置？ {#architecture}
+## 01　P 算到哪一步，D 接收什么？ {#architecture}
 
-**仍有 T 个位置。** 输入 1024 个 token，L19 输出的 H 是 `[1024, 4, 5120]`，每个位置保留四条 5120 维残差流。另有 `pre_mix [1024, 4]`，给出下一次逐位置聚合的四个系数。与此同时，各层已经写下供后续查询的历史。**继续往下算的 H，与留给以后读的缓存，是两类不同的输出。**
-
-下图省略 batch 维，按零基层号画出逻辑张量。切换输入长度可以对照三种变化：H 保留全部位置，部分全局缓存按二合一增长，跨卡传递的尾段激活最多保留 140 个位置。形状不代表物理打包格式或实际传输字节。
+[模型张量流](/learn/inference/deepseek-v41-flash#v41-flow) 解释 L19 输出和 L20 投影。这里看单机 4P4D 在哪里切开一次请求。
 
 <!-- flow -->
-
-### 512 行和 1024 行分别从哪来？
-
-**前 20 层留下三份独立的全局历史。** 每层有自己的 128 位置滑窗。L2、L8、L14 还分别从本层输入投影，再用学得的门控权重把相邻两个位置聚合为一行。以 L2 为例，位置 0 和 1 形成第 0 行，2 和 3 形成第 1 行。1024 个位置形成 512 行，每行 512 维，另有 128 维索引键。三层各保存一份，供各自层组共享。二合一只作用于这条缓存分支；遇到奇数长度时，末尾未成对的位置先留在压缩状态里。
-
-**L20 从 H 重新投影，完全不需要拼接上面三份 KV。** 取最后一个输入位置 1023，四条残差各乘该位置的系数再求和，得到一条 5120 维向量。对所有位置分别做同一操作，经 RMSNorm 得到 `X [1024, 5120]`。L20 用 Wkv 投影并归一化，每个位置生成一行 512 维 latent。此处比例是 1:1，不再把相邻位置合并。
-
-- **读什么**　latent 经 RoPE 形成共享全局 KV，逻辑形状 `[1024, 512]`。L20–39 共用这份历史，每层另算自己的局部 SWA。
-- **读哪里**　从旋转前的 latent 另投影出索引键 `[1024, 128]`。L20 选位置并给出候选块，L24、L28、L32、L36 在候选范围内用自己的查询重选，其余后半层沿用最近一次选择。沿用位置的层仍独立计算注意力输出。
-
-用最后一个查询复算：1024 行按每块 8 行划分，只有 128 块。一级最多保留 2048 块，二级每个查询最多选 512 个有效位置。更早的查询还受因果限制。这里的 8 行是索引分组，与显存账本里 128 tokens 的分配块不同。
-
-### 只传尾部激活，D 如何看见更早的内容？
 
 P 处理全部输入的 L0–19 和 L20 的 KV 边界，不运行完整 L20，也不加载 LM Head、采样器或 NextN。它把全局 KV、有效滑窗、索引和状态交给 D，同时传 `min(T, 140)` 个位置的 Hidden、四路 Residual 和混合系数。**1024 个位置中，只有 884–1023 的激活继续跑后半栈；更早的内容仍可通过全局 KV 被选中。**
 
 D 在尾段执行 L20–39，补出自己的局部窗口，再从最后位置聚合、归一化、经 LM Head 采样得到首个输出。生成第 2 个输出时，首个输出 token 从 L0 进入完整 40 层。后续每个新位置仍需完整主干验证，DFlash 可以把多个候选放进同一步。
 
 有界重放依赖窗口、回溯余量和具体实现。140 是这套配置的保留长度，不是任意模型截断后都等价的数学结论。验证时应按 [DeepInfer 的 mask / compact 对照](https://github.com/deepseek-ai/DeepInfer/blob/main/examples/yoco/README.md)检查结果。本轮没有重跑该验证。
-
-<details><summary>核对张量来源与执行边界</summary>
-<p><a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/config.json">1017 配置</a>给出层号、比例、窗口与候选上限。参考实现见 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L1255-L1274">四路展开和逐层返回</a>、<a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L914-L991">mHC 聚合</a>、<a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L396-L582">Compressor / Indexer</a> 和 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L700-L778">全局 KV 写入与注意力</a>。图中 L20 投影表示逻辑依赖，具体融合、分段和打包以 AK 实现为准。</p>
-</details>
 
 AK 在这套实现中将两段放到不同卡组，用 [HCCL 分段交接](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/hccl_bridge.py#L145-L163)。省下的主要是 **P 端后半模型驻留和长前缀的后半栈计算**。D 仍要存全套主干，不能据此推导它比同样 DP4/EP4 的混部实现少用权重。本次也未测 VA DP4/EP4。
 
@@ -266,13 +247,9 @@ AK 直接传尾段 Hidden 与 Residual，减少 D 前半栈重算，代价是同
 
 ## 05　从模型图读到实际执行 {#reading}
 
-1. [架构总览](/learn/inference/deepseek-v41-flash#2-模型架构总览)　按可交互层号看 L1 / L14 的 Engram 和 L19→L20 的共享 KV 边界，再看 L24 重选位置、L25 沿用位置。两层读同一来源的 KV，各自用自己的查询计算输出。
-2. [单层细节](/learn/inference/deepseek-v41-flash#3-模型结构细节)　跟踪低秩 Q、RoPE、局部 SWA 和按层启用的 CSA2 全局分支。典型层把功能集中在一张图里，并非每层都注入 Engram 或重新选位置。V4 的 HCA 层分布不能直接套到 V4.1。
-3. [显存分析](/learn/inference/deepseek-v41-flash#4-显存占用分析)　约 890 B/token 是模型级估算。回到本页的[单卡账本](#memory)，才能核对这次实际分配的 5 GiB。
+[四路残差与 Single-Pass](/learn/inference/mhc) · [架构总览](/learn/inference/deepseek-v41-flash#2-模型架构总览) · [单层计算](/learn/inference/deepseek-v41-flash#3-模型结构细节) · [张量流](/learn/inference/deepseek-v41-flash#v41-flow)
 
-**执行顺序以[官方 forward](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L1256-L1274)为准。** 输入 ID 经 Embedding 形成四路残差。在挂载层，Engram 在 Block 前对 `[B,L,4,D]` 各流门控、广播 value，然后 mHC 才做 4→1 聚合。教学图把门控放在聚合之后，适合辨认模块，不能逐步照作代码顺序。
-
-Attention 沿用上一层 FFN 给出的 pre_mix（首层初始化），写回四路后再按 Attention 输出的 pre_mix 聚合给 MoE。第二次写回后进入下一层，末端聚合、归一化、LM Head 输出 logits。参考实现的普通 forward 走完整层栈。[本报告交接图](#architecture)补充了 AK 在哪一步跨卡传状态、谁完成尾段和首 token。
+模型级约 890 B/token 的估算与[本次分配的单卡 KV 空间](#memory)口径不同。跨卡交接和尾段长度以本报告的配置为准。
 
 ## 06　实验进展 {#progress}
 

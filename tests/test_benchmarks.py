@@ -17,7 +17,7 @@ class Reports(unittest.TestCase):
                 self.assertIn('id="'+marker+'"', detail)
             for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('L20 · Attention 输入 X', 'pre_mix', 'data-ak-t="1024"', '884–1023', '[1024, 4, 5120]', 'Index K', '10.240949', '9.457 s（96%）', '47,066', '244,784', '114,048', '12 × 258', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
+            for marker in ('deepseek-v41-flash#v41-flow', '884–1023', '10.240949', '9.457 s（96%）', '47,066', '244,784', '114,048', '12 × 258', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
                 self.assertIn(marker, detail)
             self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
             self.assertNotIn('93 号机', detail)

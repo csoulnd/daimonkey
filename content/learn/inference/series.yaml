@@ -28,6 +28,7 @@ parts:
       - positional-encoding
       - attention-variants
       - ffn-norm
+      - mhc
       - moe
       - long-context-structure
   - id: families

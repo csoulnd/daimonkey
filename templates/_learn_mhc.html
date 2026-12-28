@@ -1,0 +1,26 @@
+<figure id="mhc-lab" aria-label="双流残差矩阵实验">
+<style>
+#mhc-lab{margin:18px 0;border:1px solid var(--line);padding:14px;background:var(--panel);font-variant-numeric:tabular-nums}
+#mhc-lab button{color:inherit;background:transparent;border:1px solid var(--line);padding:8px;min-height:44px;cursor:pointer;border-radius:5px}
+#mhc-lab button[aria-pressed=true]{color:var(--acc);border-color:currentColor}
+#mhc-lab .mc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(218px,100%),1fr));gap:10px;margin:12px 0}
+#mhc-lab .mc-grid>div{border-left:3px solid var(--acc);padding:8px;background:color-mix(in srgb,var(--acc) 5%,transparent)}
+#mhc-lab output{display:block;font:600 14px/1.7 monospace;white-space:pre-wrap}
+#mhc-lab small{display:block;color:var(--dim);font-size:14px}
+#mhc-lab input{max-width:100%;vertical-align:middle;accent-color:var(--acc)}
+#mhc-lab meter{width:100%;height:18px}
+</style>
+<figcaption>教学矩阵 · 1 token × 2 streams × 2 hidden</figcaption>
+<button type="button" aria-pressed="true">mHC · 双随机</button> <button type="button" aria-pressed="false">HC · 无约束示例</button>
+<div class="mc-grid">
+<div><b>① Aggregate</b><small>X = [[2,0],[0,2]]<br>H_pre = [0.75,0.25]</small><output></output></div>
+<div><b>② Transform</b><small>F(a,b) = (b,a)<br>仅交换两列</small><output></output></div>
+<div><b>③ Residual</b><small id="mc-r"></small><output></output></div>
+<div><b>④ Inject</b><small>H_post = [1,0.5]ᵀ</small><output></output></div>
+</div>
+<strong>③ + ④ → Y</strong><output aria-live="polite"></output>
+<hr>
+<label>仅重复 H_res × X　<input type="range" min="1" max="4" value="1"> <b id="mc-k">1</b> 步</label>
+<output aria-live="polite"></output><meter min="0" max="5.0625" aria-label="第 1 列总和相对输入的倍数"></meter>
+<small>固定同一混合矩阵，关闭 F。条形满刻度 5.0625 倍。两种矩阵均为手算假设，未使用模型权重。</small>
+</figure>

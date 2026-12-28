@@ -23,7 +23,7 @@ class LearnContentTest(unittest.TestCase):
         inference = next(s for s in series if s["id"] == "inference")
         self.assertEqual(inference["title"], "LLM 推理技术基础")
         self.assertTrue(inference["parts"])
-        self.assertEqual(inference["total"], 67)
+        self.assertEqual(inference["total"], 68)
         systems = next(p for p in inference["parts"] if p["id"] == "systems")
         self.assertEqual(systems["chapters"][-1]["slug"], "serving-readiness")
         practice = next(p for p in inference["parts"] if p["id"] == "practice")
@@ -131,6 +131,7 @@ class LearnContentTest(unittest.TestCase):
         env = Environment(loader=FileSystemLoader(learn.ROOT / "templates"), autoescape=True)
         expectations = [
             ("probability", 3, ['data-prob-diagram="pipeline"', 'data-prob-diagram="sampling"', 'data-prob-diagram="speculative"']),
+            ("mhc", 0, ['id="mhc-lab"', 'Single-Pass', 'Sinkhorn']),
             ("numeric-formats", 3, ['data-num-diagram="bits"', 'data-num-diagram="quant"', 'data-num-diagram="schemes"']),
             ("hardware-basics", 2, ['data-hw-diagram="pipeline"', 'data-hw-diagram="hierarchy"']),
             ("inference-stack", 3, ['data-stack-diagram="ecosystem"', 'data-stack-diagram="gpu"', 'data-stack-diagram="exec"']),

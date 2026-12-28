@@ -442,6 +442,8 @@ def _render_diagrams(fragment: str, env) -> str:
         "op-comm-sample-svg": ("_learn_operators_part2.html", {"kind": "comm_sample_svg"}),
         "eval-overview-svg": ("_learn_evaluation.html", {"kind": "overview_svg"}),
         "eval-perf-svg": ("_learn_evaluation.html", {"kind": "perf_svg"}),
+        "mhc-lab": ("_learn_mhc.html", {}),
+        "v41-flow": ("_learn_v41_flow.html", {}),
         "capacity-lab": ("_learn_capacity.html", {"mode": "plan"}),
         "capacity-ledger": ("_learn_capacity.html", {"mode": "ledger"}),
         "eval-acc-svg": ("_learn_evaluation.html", {"kind": "acc_svg"}),
