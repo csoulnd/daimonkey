@@ -151,7 +151,7 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 
 
 ### 3.2　vLLM-Ascend
 
-<span id="va"></span>九组均使用 DP8 / TP1 / EP8 混部、1017 权重、1 Mi tokens 配置上限。AISBench 通过流式 HTTP 采样。
+<span id="va"></span>九组均使用 DP8 / TP1 / EP8 混部、1017 权重、1 Mi tokens 配置上限。AISBench 通过流式 HTTP 采样。下方为 16K / 1K C13 的起服命令，明确关闭 APC。其余八组使用 <code>--enable-prefix-caching</code>，正式窗口均无命中。
 
 <details id="va-latest"><summary><strong>VA 新镜像 · 容器与起服命令 · DP8 / TP1 / EP8</strong></summary>
 <h4>拉取 VA 镜像</h4>
@@ -194,7 +194,7 @@ export ASCEND_LOCAL_COMM_RES='{"version":"1.3"}' CANNBOTDSL_CACHE_DIR=/var/cache
 export VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
 vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
   --data-parallel-size 8 --tensor-parallel-size 1 --enable-expert-parallel \
-  --max-model-len 1048576 --max-num-batched-tokens 4096 --enable-prefix-caching --max-num-seqs 64 \
+  --max-model-len 1048576 --max-num-batched-tokens 4096 --no-enable-prefix-caching --max-num-seqs 64 \
   --gpu-memory-utilization "$SINGLE_GPU_MEMORY_UTILIZATION" --block-size 128 --quantization deepseek_v4_fp8 \
   --engram-config '{"cpu_offload":true,"dp_shared_memory":true}' --tokenizer-mode deepseek_v41 --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41 \
   --enable-auto-tool-choice --trust-remote-code --no-swa-bounded-replay \
@@ -232,19 +232,19 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 
 #### 异常复核与计时边界 {#evidence}
 
-<span id="jit"></span>**AK 混长 C1 含冷编译异常。** 256 条中只有首请求出现 32.586 s 生成间隔，表中保留 151.785 tok/s，不作稳态值。VA 九组均无抢占，但 16K 基线有前缀命中。
+<span id="jit"></span>**AK 混长 C1 含冷编译异常。** 256 条中只有首请求出现 32.586 s 生成间隔，表中保留 151.785 tok/s，不作稳态值。VA 九组正式窗口均无前缀命中、无抢占。
 
 <details markdown="1"><summary>展开原始记录、敏感性估计与 SLO 口径</summary>
 
 - **首请求**　TTFT 480.623 ms，TPOT 261.002 ms，E2EL 33.6279 s。4P Warmup Ready 后，TileLang 编译 `_copy_dflash_decode_input`（日志 07:12:47–07:13:19），与最大间隔的时间尺度吻合，无法单独确认因果。若同时扣除首条输出及其耗时，剩余吞吐为 `32640 / (215.88417593 − 33.62787279) ≈ 179.0885 tok/s`。仅为敏感性估计，未重测。
 - **AK 定长 C16**　输入 1,024 / 13,888 时，分别有 14/256、4/256 条请求的最大间隔超过 100 ms，全局最大为 111.3 / 102.4 ms。两组 Strict SLO 仍为 100%，因为它检查短 / 长 TTFT ≤ 2 / 4 s、TPOT ≤ 35 ms 和每请求 P95 ITL ≤ 120 ms，允许个别间隔超过 100 ms。
-- **VA 16K 基线**　计数器差分含 13 条预热和 52 条正式请求。1,064,960 个查询 token 中命中 65,024 个（6.11%）。预热复用了正式集前 13 条，可能降低部分请求开销，合计数无法定位受益请求。其余八组正式窗口命中为零。较高的 TPOT 和 ITL 与 HTTP 流记录一致，SSE 分块间隔不能直接等同于 AK 引擎发射间隔。
+- **VA 16K 基线**　关闭 APC 后，13 条预热与 52 条正式输入互不重复。前缀查询、命中、外部前缀命中及抢占计数增量均为零。较高的 TPOT 和 ITL 与 HTTP 流记录一致，SSE 分块间隔不能直接等同于 AK 引擎发射间隔。
 
 </details>
 
 ## 5. 实验进展分析 {#progress}
 
-<span id="limits"></span>**12 月 28 日 20:37 · 零命中验收 8/9。** 第 4 节 VA 请求 1,144/1,144 成功，但 16K / 1K C13 的统计含重复预热，命中率 6.11%，暂不能用作零命中基线。以下各项均要求正式窗口前缀命中为零。C1 × 4 表示四条请求依次运行，排除其他请求的 P/D 互扰。
+<span id="limits"></span>**12 月 28 日 20:39:27 · VA 零命中验收 9/9。** 第 4 节 1,144/1,144 条请求成功。C1 × 4 表示四条请求依次运行，排除其他请求的 P/D 互扰。
 
 <style>
 .bm #limits-table table{display:table;width:100%;white-space:normal;table-layout:fixed;font-size:14px}
@@ -266,8 +266,8 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 
 | 问题 | 条件 | 现状 | 待验 |
 |---|---|---|---|
-| ① 缓存影响有多大？ | VA 关闭 APC，独立预热 13 条，正式 52 条 | 服务已就绪，C13 复测中。其余八组正式窗口均为零命中 | 核对启动参数、正式命中增量及逐条长度，通过后仅替换 C13 |
-| ② 窗口与并发能到哪里？ | 16K / 1K 加并发，单请求逐级加长 | AK 吞吐在 C32 附近趋平，C64 等待明显增加。32K 单条未通过 | VA 关闭 APC 逐级测 32K 至 1M，采样 HBM。AK 32/64/128K 参数化副本仅过 CPU 校验 |
+| ① 前缀命中已排除吗？ | VA C13 关闭 APC，独立预热 13 条，正式 52 条 | 已通过。九组正式窗口均无命中、无抢占 | 本轮已验收，后续仍按正式窗口检查计数器 |
+| ② 窗口与并发能到哪里？ | 16K / 1K 加并发，单请求逐级加长 | AK 吞吐在 C32 附近趋平，C64 等待明显增加。AK 32K 单条未通过。VA 关闭 APC 后，C1 总窗 32K、64K、128K 均成功，各输出 128，零命中 | VA 继续验证 256K、512K 和 1M 并采样 HBM。AK 32/64/128K 参数化副本仅过 CPU 校验 |
 | ③ 首 token 时间花在哪？ | 16K 入、1 出，C1 × 4 | 待测。AK 半栈 P 还需 D 补尾，VA 做全模型预填充 | 对照分阶段耗时、TTFT 和输入 tok/s，不能把 TTFT 全算作 P |
 | ④ 持续生成每步有多快？ | 128 入、1K 出，C1 × 4 | 待测。短输入、长输出突出 Decode | 核对 TPOT、每步输出数及 D 步耗时 |
 | ⑤ 额外树分支值得吗？ | 同④，仅切 AK TreeSpark 1 / 0，固定 QKV 补偿 | 两端均用 5 步投机。AK 还利用图填充空位验分支，独立收益待测 | 保留 DFlash，对照每步产出、步长和输出吞吐 |

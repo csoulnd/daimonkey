@@ -47,14 +47,14 @@ def build(dist):
                 evidence = ROOT / 'content/test-reports'
                 name = 'final-comparison-sanitized.json'
                 data = (evidence/name).read_bytes()
-                if hashlib.sha256(data).hexdigest() != '193e07160b68a1573b2a126dbb39d54e36fff20f4940c0fe398997e0890720fe':
+                if hashlib.sha256(data).hexdigest() != '1ecbb7437e62ec0d5836eba825999fc3f1b5b86a4f0289ed81987b5be4d77301':
                     raise ValueError('Check reviewed benchmark evidence')
                 cases = json.loads(data)['cases']
                 (dist/'test-reports').mkdir(exist_ok=True, parents=True)
                 (dist/'test-reports'/name).write_bytes(data)
                 pic = 'ais67-c13-52.png'
                 (dist/'test-reports'/pic).write_bytes((evidence/pic).read_bytes())
-                body = body.replace('<!-- ais-c13 -->', env.get_template('_ais_c13.html').render())
+                body = body.replace('<!-- ais-c13 -->', env.get_template('_ais_c13.html').render(va=cases[8]['va']))
                 body = body.replace('<!-- results -->', env.get_template('_benchmark_ak.html').render(cases=cases))
                 body = body.replace('<!-- flow -->', env.get_template('_benchmark_ak_flow.html').render())
         html = env.get_template('benchmarks.html').render(

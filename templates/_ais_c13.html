@@ -1,15 +1,15 @@
 <section class="c13" aria-labelledby="va-new-16k1k-c13">
 <h3 id="va-new-16k1k-c13" tabindex="-1">B　新 VA 单机基线验证 · 16384 → 1024 · C13</h3>
-<p>67 号机 · 1017 权重 · AISBench 流式闭环。<strong>52/52 成功，整机输出 734.6698 tok/s</strong>。正式用时 72.4788211 s，平均并发 12.7041，峰值 13。共输入 851,968 tokens，生成 53,248 tokens。</p>
+<p>67 号机 · 1017 权重 · AISBench 流式闭环，关闭 APC，13 条独立预热。<strong>52/52 成功，整机输出 703.9638 tok/s</strong>。正式用时 75.6402496 s，平均并发 12.6602，峰值 13。共输入 851,968 tokens，生成 53,248 tokens。</p>
 <table><thead><tr><th>延迟（ms）</th><th>Mean</th><th>P50</th><th>P90</th><th>P99</th></tr></thead><tbody>
-<tr><td>TTFT</td><td>2244.1</td><td>2195.5</td><td>3504.4</td><td>4831.7</td></tr>
-<tr><td>TPOT</td><td>15.1</td><td>16.5</td><td>20.1</td><td>25.3</td></tr>
-<tr><td>E2EL</td><td>17707.3</td><td>19225.9</td><td>22938.8</td><td>27619.1</td></tr>
-<tr><td>ITL</td><td>76.5</td><td>20.7</td><td>341.9</td><td>381.0</td></tr>
-</tbody></table><p>ITL 最大值 485.3 ms，取 AISBench 客户端统计。</p>
+{% for name in ['TTFT','TPOT','E2EL','ITL'] %}
+{% set row=va.native_detail|selectattr('Performance Parameters','equalto',name)|first %}
+<tr><td>{{name}}</td>{% for key in ['Average','Median','P90','P99'] %}<td>{{row[key].split()[0]}}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody></table><p>ITL 最大值 557.9 ms，取 AISBench 客户端统计。</p>
 <details id="ais-proof"><summary>查看 AISBench 终端截图</summary>
-<button class="ais-view" type="button" aria-haspopup="dialog" aria-label="放大终端输出"><img loading="lazy" width="1700" height="1060" alt="AISBench 延迟分位数、请求数及吞吐原始表" src="/test-reports/ais67-c13-52.png">点击放大</button>
+<button class="ais-view" type="button" aria-haspopup="dialog" aria-label="放大终端输出"><img loading="lazy" width="1700" height="1060" alt="AISBench 延迟分位数、请求数及吞吐原始表" src="/test-reports/ais67-c13-52.png?v=8bb4be24">点击放大</button>
 <small>原始PTY打屏忠实回放 · 52 条正式请求。</small>
-<a href="/test-reports/ais67-c13-52.png" download>下载终端表 PNG</a></details>
+<a href="/test-reports/ais67-c13-52.png?v=8bb4be24" download="ais67-c13-52.png">下载终端表 PNG</a></details>
 <dialog id="ais-zoom" aria-label="终端输出大图"><div><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button></div><div class="ais-pan" tabindex="0"><img alt="AISBench 终端表放大视图"></div></dialog>
 </section>

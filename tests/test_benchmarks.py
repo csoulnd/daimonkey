@@ -18,14 +18,14 @@ class Reports(unittest.TestCase):
                 self.assertIn('id="'+marker+'"', detail)
             for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('17,408','7.74×','89.72–90.47','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
+            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','17,408','7.74×','89.72–90.47','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
                 self.assertIn(marker,detail if marker != '9/9' else (root/'test-reports.html').read_text())
-            for old in ('r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
+            for old in ('734.6698','6.11%','复测中','r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
                 self.assertNotIn(old,detail)
             self.assertNotIn('ak-lab', detail)
             self.assertGreaterEqual(detail.count('<pre>'), 8)
             latest = detail.split('id="va-latest"')[1].split('</details>')[0]
-            for flag in ('--enable-prefix-caching', '--max-model-len 1048576', 'VLLM_USE_FASTOKENS=1', 'CANNBOTDSL_CACHE_DIR=', '--port 8000', 'SINGLE_GPU_MEMORY_UTILIZATION=0.90'):
+            for flag in ('--no-enable-prefix-caching', '--max-model-len 1048576', 'VLLM_USE_FASTOKENS=1', 'CANNBOTDSL_CACHE_DIR=', '--port 8000', 'SINGLE_GPU_MEMORY_UTILIZATION=0.90'):
                 self.assertIn(flag, latest)
             for flag in ('--enable-scale-out', '--attention-backend', 'r371'):
                 self.assertNotIn(flag, latest)
