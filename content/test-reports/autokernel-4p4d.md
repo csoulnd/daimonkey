@@ -192,7 +192,7 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 
 ### C　AutoKernel 与新 VA 性能对比 {#ak-va-current}
 
-同一负载上行为 AK，下行为 VA。切换「吞吐」可分开看整机与单请求速率。混长输入按 3∶1 组合 1,024 和 13,888 tokens。两端请求均全部成功。点击负载可查看该组全部指标。
+同一负载上行为 AK，下行为 VA。默认对比整机吞吐。切换「时延」查看 TTFT、TPOT、ITL 和 E2EL。混长输入按 3∶1 组合 1,024 和 13,888 tokens。两端请求均全部成功。点击负载可查看该组全部指标。
 
 <span id="comparison"></span><span id="old-cases"></span>
 

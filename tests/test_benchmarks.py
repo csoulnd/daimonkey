@@ -36,6 +36,8 @@ class Reports(unittest.TestCase):
             self.assertNotIn('import hashlib', detail)
             self.assertNotIn('1171.816', detail)
             self.assertLess(detail.index('id="ak-va-current"'),detail.index('id="memory"'))
+            self.assertNotIn('<table', detail.split('<section class="c13"')[1].split('</section>')[0])
+            self.assertIn('id="ak67" data-view="rate"',detail)
             self.assertEqual(detail.count('data-stat="'), 4)
             self.assertEqual(detail.count('<span data-ms='), 90)
             self.assertIn('--fixed-1024', (root/'test-reports/autokernel-4p4d.sh').read_text())

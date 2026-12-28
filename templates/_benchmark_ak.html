@@ -24,10 +24,10 @@
 {% set cols=['Average','Median','P90','P99'] %}
 {% set stats=['Average','Min','Max','Median','P75','P90','P99','N'] %}
 <section id="metrics">
-<div class="choices"><div role="group" aria-label="指标类型"><button data-kind="time" aria-pressed="true">时延 · ms</button> <button data-kind="rate" aria-pressed="false">吞吐 · tok/s</button></div>
+<div class="choices"><div role="group" aria-label="指标类型"><button data-kind="rate" aria-pressed="true">吞吐 · tok/s</button> <button data-kind="time" aria-pressed="false">时延 · ms</button></div>
 <div role="group" aria-label="请求统计">{% for name in ['Mean','P50','P90','P99'] %}<button type="button" data-stat="{{loop.index0}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{name}}</button> {% endfor %}</div></div>
 <div class="ak-scroll" tabindex="0" role="region" aria-label="九组性能对照，窄屏可横向查看">
-<table id="ak67" data-view="time"><thead><tr><th>输入 · 负载<br>输出 tokens</th><th>框架</th><th>样本</th><th>整机输出<br>tok/s</th>
+<table id="ak67" data-view="rate"><thead><tr><th>输入 · 负载<br>输出 tokens</th><th>框架</th><th>样本</th><th>整机输出<br>tok/s</th>
 {% for m in ['TTFT','TPOT','ITL','E2EL','最大 ITL'] %}<th class="time">{{m}}</th>{% endfor %}
 {% for m in ['整机输入','整机总计','每请求输出'] %}<th class="rate">{{m}}</th>{% endfor %}
 </tr></thead><tbody>
@@ -48,8 +48,8 @@
 <td class="{{'rate' if m=='OutputTokenThroughput' else 'time'}}"><span data-ms="{{x.average}} {{x.median}} {{x.p90}} {{x.p99}}">{{'%.4f'|format(x.average)}}</span><span data-ms="{% for k in cols %}{{y[k].split()[0]}} {% endfor %}">{{y.Average.split()[0]}}</span></td>
 {% endfor %}</tr>
 {% endfor %}</tbody></table></div>
-<small aria-live="polite"><b id="stat-label">Mean</b> · <span id="stat-info">仅切换 TTFT、TPOT、ITL、E2EL。最大 ITL 取全组最大间隔，AK 按引擎 token 发射，VA 按客户端 SSE 事件。</span></small>
-<p>整机输入、输出和总吞吐分别用全组输入、输出或两者之和除以测试墙钟秒数。每请求输出速率先按每条请求的输出 tokens ÷ E2EL 秒数计算，再统计均值或分位，包含首 token 等待。</p>
+<small aria-live="polite"><b id="stat-label">Mean</b> · <span id="stat-info">仅每请求输出速率随分位切换。整机吞吐固定，单位均为 tok/s。</span></small>
+<p>整机吞吐按成功请求的输入、输出或两者之和除以完整测量时长。AK 从原生调度到引擎发射，VA 从客户端发请求到接收 SSE，两者计时边界不同。每请求输出速率先按每条请求的输出 tokens ÷ E2EL 秒数计算，再统计均值或分位，包含首 token 等待。</p>
 <details id="ak-gaps"><summary>查看全部指标与样本数 · AISBench 原生统计 / AK 逐请求推导</summary>
 <label>选择负载 <select id="case-picker">{% for c in cases %}<option value="case-{{c.case}}">{{names[loop.index0]}} → {{1024 if loop.last else 128}}</option>{% endfor %}</select></label>
 <p>VA 保留原始单位与精度。AK 由计划到达或准入时间和引擎发射时间推导，ITL 逐 token 计数，MaxITL 每请求取一次最大值。单请求吞吐均值与整机吞吐口径不同。</p>
@@ -78,7 +78,7 @@ for(const btn of root.querySelectorAll('[data-kind]'))btn.onclick=()=>{
  root.querySelector('#ak67').dataset.view=btn.dataset.kind
  root.querySelector('#stat-info').textContent=btn.dataset.kind==='time'?timing:'仅每请求输出速率随分位切换。整机吞吐固定，单位均为 tok/s。'
 }
-const timing=root.querySelector('#stat-info').textContent
+const timing='仅切换 TTFT、TPOT、ITL、E2EL。最大 ITL 取全组最大间隔，AK 按引擎 token 发射，VA 按客户端 SSE 事件。'
 for(const btn of root.querySelectorAll('[data-stat]'))btn.onclick=()=>{
  for(const b of root.querySelectorAll('[data-stat]'))b.setAttribute('aria-pressed',String(btn===b))
  for(const [i,v] of [...root.querySelectorAll('[data-ms]')].entries()){

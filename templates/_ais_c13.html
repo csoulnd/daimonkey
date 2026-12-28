@@ -1,13 +1,7 @@
 <section class="c13" aria-labelledby="va-new-16k1k-c13">
 <h3 id="va-new-16k1k-c13" tabindex="-1">B　新 VA 单机基线验证 · 16384 → 1024 · C13</h3>
 <p>67 号机 · 1017 权重 · AISBench 流式闭环，关闭 APC，13 条独立预热。<strong>52/52 成功，整机输出 703.9638 tok/s</strong>。正式用时 75.6402496 s，平均并发 12.6602，峰值 13。共输入 851,968 tokens，生成 53,248 tokens。</p>
-<table><thead><tr><th>延迟（ms）</th><th>Mean</th><th>P50</th><th>P90</th><th>P99</th></tr></thead><tbody>
-{% for name in ['TTFT','TPOT','E2EL','ITL'] %}
-{% set row=va.native_detail|selectattr('Performance Parameters','equalto',name)|first %}
-<tr><td>{{name}}</td>{% for key in ['Average','Median','P90','P99'] %}<td>{{row[key].split()[0]}}</td>{% endfor %}</tr>
-{% endfor %}
-</tbody></table><p>ITL 最大值 557.9 ms，取 AISBench 客户端统计。</p>
-<details id="ais-proof"><summary>查看 AISBench 终端截图</summary>
+<details id="ais-proof" open><summary>AISBench 终端截图 · 展开 / 折叠</summary>
 <button class="ais-view" type="button" aria-haspopup="dialog" aria-label="放大终端输出"><img loading="lazy" width="1700" height="1060" alt="AISBench 延迟分位数、请求数及吞吐原始表" src="/test-reports/ais67-c13-52.png?v=8bb4be24">点击放大</button>
 <small>原始PTY打屏忠实回放 · 52 条正式请求。</small>
 <a href="/test-reports/ais67-c13-52.png?v=8bb4be24" download="ais67-c13-52.png">下载终端表 PNG</a></details>
