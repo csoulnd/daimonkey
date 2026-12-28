@@ -1,4 +1,5 @@
 """Public benchmark reports built exclusively from reviewed static sources."""
+import csv
 import hashlib
 import re
 from pathlib import Path
@@ -11,7 +12,7 @@ LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='DeepSeek-V4.1-Flash 单机 4P4D：架构、性能与 vLLM-Ascend 迁移分析',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='67 号机 · AK / VA 各八点 · 4096/4096 成功',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='新 VA · 16K / 1K · C13 · 130/130 成功 ｜ 原八组对照 · 4096/4096 成功',
          mode='AutoKernel 与 VA · 真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
 ]
 
@@ -70,6 +71,15 @@ def build(dist):
             md = (ROOT/'content/test-reports'/(r['slug']+'.md')).read_text()
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
             if r['slug'] == 'autokernel-4p4d':
+                evidence = ROOT / 'content/test-reports'
+                for name in ('ais67-c13.png', 'ais67-c13.csv'):
+                    (dist/'test-reports').mkdir(exist_ok=True, parents=True)
+                    (dist/'test-reports'/name).write_bytes((evidence/name).read_bytes())
+                with (evidence/'ais67-c13.csv').open(encoding='utf-8-sig') as fp:
+                    metrics = {row['Performance Parameters']: row for row in csv.DictReader(fp)}
+                rows = [(label, [metrics[key][col].split()[0] for col in ('Average','Median','P90','P99')])
+                        for label,key in [('TTFT','TTFT'),('TPOT','TPOT'),('E2EL','E2EL'),('ITL','ITL'),('单用户','OutputTokenThroughput')]]
+                body = body.replace('<!-- ais-c13 -->', env.get_template('_ais_c13.html').render(ais_rows=rows))
                 marker = '<!-- results -->'
                 if any(body.count(m) != 1 for m in (marker, '<!-- historical -->', '<!-- flow -->')):
                     raise ValueError(marker)

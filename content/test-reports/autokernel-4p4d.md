@@ -1,6 +1,5 @@
 **67 号机 · 8 × Ascend 950DT · DeepSeek-V4.1-Flash-1017**　同一台机器上，AutoKernel（AK）把四张卡交给 Prefill，另外四张卡负责首 token 和持续 Decode。vLLM-Ascend（VA）用八卡混部。两套配置都完成了全部请求，达到延迟目标的比例却差异明显。
 
-<div class="ak-links"><a href="#architecture">01 计算交接</a><a href="#memory">显存账本</a><a href="#deployment">02 部署</a><a href="#bench">03 实测</a><a href="#migration">04 迁移评估</a><a href="#reading">05 模型导读</a><a href="#progress">06 进展</a></div>
 
 ## 01　长度为 T 的输入，经过前 20 层还剩多少个位置？ {#architecture}
 
@@ -195,7 +194,9 @@ env VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_V2_MODEL_RUNNER=1 \
 <p>本轮为统一权重使用 1017 和 32768 上限，文档为 1214 和 1048576。现场使用 r371 nightly，另设本地端口、日志环境和 --enable-scale-out。未验证文档中的 28 Cube 预览镜像在 1017 单机上的表现。</p>
 </details>
 
-## 03　67 号机 · 12 月 28 日同机对照 {#bench}
+## 03　67 号机 · 12 月 28 日实测 {#bench}
+
+<!-- ais-c13 -->
 
 > **同机、同 case，测试工具与计时边界不同。两套配置均未证明为最优。** AK 用 `run_dt950_bench.py` 记录引擎发射，VA 用自编 `replay_http.py` 记录 HTTP SSE 内容事件。本轮未用 AISBench 或 vLLM benchmark。两边复用相同请求和 token IDs，固定生成 128 tokens，不因 EOS 提前结束。
 
@@ -275,6 +276,6 @@ Attention 沿用上一层 FFN 给出的 pre_mix（首层初始化），写回四
 
 ## 06　实验进展 {#progress}
 
-12 月 28 日，16/16 个测点完成，VA 回放正常退出。北京时间 16:17 八卡已释放，容器停止并保留，日志和编译缓存留存。本轮原始对照到此结束，未追加消融，迁移开发与验证尚未开始。
+17:53 新 VA 完成独立 C13 测试，17:59 确认八卡释放。此前原对照 16/16 个测点完成，VA 回放正常退出。北京时间 16:17 八卡已释放，容器停止并保留，日志和编译缓存留存。本轮原始对照到此结束，未追加消融，迁移开发与验证尚未开始。
 
 <!-- historical -->

@@ -26,8 +26,8 @@
 {% if report %}
 <a href="{{ index }}">← 测试报告</a>
 <div id="summary"><h1{% if report.slug == "autokernel-4p4d" %} id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊"{% endif %}>{{ report.title }}</h1></div>
-<div class="bm-meta" id="hardware"><span id="topology">{{ report.date }} · 单机 8 × 950DT · 1017 真实权重</span> <a href="#bench">数据汇总 ↓</a></div>
-<article class="markdown-body">{{ body|safe }}</article>
+<div class="bm-meta" id="hardware"><span id="topology">{{ report.date }} · 单机 8 × 950DT · 1017 真实权重</span> <a href="#bench">实测结果 ↓</a> <a href="#va-new-16k1k-c13">最新 VA · C13 · 647.8428 tok/s ↓</a></div>
+<div class="report-columns">{% include "_report_nav.html" %}<article class="markdown-body">{{ body|safe }}</article></div>
 {% else %}
 <h1>测试报告</h1>
 <p class="dim">按测试日期收录运行环境、复现命令、实测结果与异常记录。</p>

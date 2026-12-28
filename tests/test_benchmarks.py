@@ -21,6 +21,11 @@ class Reports(unittest.TestCase):
                 self.assertIn(marker, detail)
             self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
             self.assertNotIn('93 号机', detail)
+            self.assertLess(detail.index('id="va-new-16k1k-c13"'), detail.index('id="old-cases"'))
+            for value in ('647.8428','130 / 130','5148.5','55.2312','ais-zoom','report-menu'):
+                self.assertIn(value, detail)
+            for ext in ('png','csv'):
+                self.assertTrue((root/'test-reports'/('ais67-c13.'+ext)).is_file())
             self.assertNotIn('ak-lab', detail)
             self.assertEqual(detail.count('<pre>'), 9)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())

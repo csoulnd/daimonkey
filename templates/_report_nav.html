@@ -1,0 +1,65 @@
+<style>
+.bm .c13{padding:16px;border-top:3px solid var(--acc);background:var(--panel);margin:14px 0 28px}
+.bm .c13 h3{margin:0;font-size:19px}
+.c13-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;font-size:13px;color:var(--dim)}
+.c13-kpi b{display:block;font-size:clamp(16px,1.5vw,22px);color:var(--acc)}
+.bm table.c13-table{display:table;width:100%;table-layout:fixed;font-size:14px}
+.bm .c13-table :is(td,th){text-align:right;padding:8px 4px}
+.bm .c13-table th:first-child{text-align:left}
+.c13 summary,.c13 a[download]{display:block;cursor:pointer;padding:12px 0}
+.c13 summary:before{content:"＋ ";color:var(--acc)}
+.c13 details[open] summary:before{content:"− "}
+.bm button.ais-view{width:100%;white-space:normal}
+.bm .ais-view img,.bm #ais-zoom img{display:block;width:100%;height:auto;margin:0}
+#ais-zoom{width:96vw;max-width:1550px;box-sizing:border-box;padding:10px;background:var(--panel);color:inherit;border:1px solid var(--line)}
+#ais-zoom::backdrop{background:#000b}
+.ais-pan{overflow:auto;max-height:73dvh;margin-top:8px}
+.bm #ais-zoom.zoom img{width:1490px;max-width:none}
+body:has(#ais-zoom[open]){overflow:hidden}
+.bm .report-menu nav{display:grid;gap:0;border:0;margin:0}
+.report-menu a{padding:0 10px;border-left:2px solid transparent;color:var(--dim);font-size:14px}
+.report-menu a[aria-current]{color:var(--acc);border-color:currentColor;background:color-mix(in srgb,var(--acc) 8%,transparent);font-weight:700}
+.bm .report-menu{position:sticky;top:68px;align-self:start;z-index:4;background:var(--panel);border:1px solid var(--line);margin:8px 0;padding:0 4px;max-height:72dvh;overflow:auto}
+.report-menu summary{cursor:pointer;padding:12px;font-weight:bold}
+.bm [id]{scroll-margin-top:132px}
+@media(min-width:1200px){.bm .report-columns{display:grid;grid-template-columns:165px minmax(0,1fr);gap:24px}.bm [id]{scroll-margin-top:90px}}
+@media(max-width:620px){.c13-kpi{grid-template-columns:1fr 1fr}.bm .c13{padding:10px}.bm .c13-table :is(td,th){font-size:clamp(10px,3.1vw,13px);padding:8px 0}.bm table.c13-table{width:100%;min-width:0}}
+</style>
+<details class="report-menu"><summary>章节目录</summary><nav aria-label="报告章节">
+{% for id,title in [('architecture','01　计算交接'),('memory','显存账本'),('deployment','02　部署参数'),('bench','03　实测结果'),('va-new-16k1k-c13','最新 VA · C13'),('old-cases','原八组对照'),('migration','04　迁移评估'),('reading','05　模型导读'),('progress','06　实验进展')] %}<a href="#{{ id }}">{{ title }}</a>{% endfor %}
+</nav></details>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const menu=document.querySelector('.report-menu'),links=[...menu.querySelectorAll('a')],wide=matchMedia('(min-width:1200px)')
+ const setOpen=()=>menu.open=wide.matches
+ setOpen();wide.addEventListener('change',setOpen)
+ const active=()=>{
+ let chosen=links.filter(l=>document.querySelector(l.hash).getBoundingClientRect().top<=148).pop()||links[0]
+ if(innerHeight+scrollY>=document.documentElement.scrollHeight-2) chosen=links.at(-1)
+ if(chosen.hasAttribute('aria-current'))return
+ for(const l of links)l.removeAttribute('aria-current')
+ chosen.setAttribute('aria-current','location')
+ }
+ for(const link of links)link.onclick=()=>{if(!wide.matches)menu.open=false
+ const el=document.querySelector(link.hash);el.tabIndex=-1;el.focus({preventScroll:true})}
+ menu.onkeydown=e=>{if(e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus()}}
+ addEventListener('scroll',active,{passive:true});addEventListener('resize',active);active()
+ for(const link of document.querySelectorAll('.c13 a[download]')) link.onclick=async event=>{
+ event.preventDefault()
+ try{
+ const res=await fetch(link.href)
+ if(!res.ok)throw Error('download')
+ const file=document.createElement('a')
+ file.href=URL.createObjectURL(await res.blob())
+ file.download=link.download||link.href.split('/').pop()
+ file.click()
+ setTimeout(()=>URL.revokeObjectURL(file.href),30000)
+ }catch{location.assign(link.href)}
+ }
+ const dlg=document.querySelector('#ais-zoom'),scale=document.querySelector('#ais-scale')
+ document.querySelector('.ais-view').onclick=()=>{dlg.querySelector('img').src=document.querySelector('.ais-view img').src;dlg.showModal()}
+ scale.onclick=()=>scale.textContent=dlg.classList.toggle('zoom')?'适应窗口':'原始尺寸'
+ document.querySelector('#ais-close').onclick=()=>dlg.close()
+ dlg.onclose=()=>{dlg.classList.remove('zoom');scale.textContent='原始尺寸'}
+})
+</script>
