@@ -56,7 +56,8 @@ def build(dist):
                 (dist/'test-reports'/pic).write_bytes((evidence/pic).read_bytes())
                 body = body.replace('<!-- ais-c13 -->', env.get_template('_ais_c13.html').render(va=cases[8]['va']))
                 body = body.replace('<!-- results -->', env.get_template('_benchmark_ak.html').render(cases=cases))
-                body = body.replace('<!-- flow -->', env.get_template('_benchmark_ak_flow.html').render())
+                flow, sequence = env.get_template('_benchmark_ak_flow.html').render().split('<!-- sequence -->')
+                body = body.replace('<!-- flow -->', flow).replace('<!-- sequence -->', sequence)
         html = env.get_template('benchmarks.html').render(
             site=reg['site'], meta={}, benchmark_page=True, nav_directions=nav,
             report=r, reports=REPORTS, body=body, index=INDEX,

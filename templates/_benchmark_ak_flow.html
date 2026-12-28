@@ -1,18 +1,50 @@
-<figure id="topology" aria-label="AutoKernel 单机四卡预填充与四卡生成">
 <style>
-#topology{margin:20px 0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
+#topology,#ak-steps{margin:16px 0;font-size:14px;line-height:1.55;--d:var(--up,var(--acc))}
+#topology{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px}
 #topology section{border:1px solid var(--line);border-top:3px solid var(--role);padding:14px;background:var(--panel)}
 #topology b{color:var(--role)}
 #topology .chips{display:flex;gap:6px;margin:12px 0}
 #topology i{font:600 14px monospace;text-align:center;flex:1;padding:9px 0;background:color-mix(in srgb,var(--role) 10%,transparent);border:1px solid color-mix(in srgb,var(--role) 45%,transparent)}
-#topology span{font-size:24px;color:var(--dim)}
-@media(max-width:680px){ #topology{grid-template-columns:1fr;gap:3px}#topology span{justify-self:center;transform:rotate(90deg)}}
+#topology .bus{text-align:center;font:600 13px/1.65 monospace}
+#topology .bus svg{display:block;width:100%;height:30px;color:var(--acc)}
+#ak-steps{border:1px solid var(--line);background:var(--panel);padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;position:relative;isolation:isolate}
+#ak-steps:before,#ak-steps:after{content:"";position:absolute;top:70px;bottom:36px;left:25%;border-left:1px dashed var(--acc);z-index:-1}
+#ak-steps:after{left:75%;border-color:var(--d)}
+#ak-steps div{padding:7px 10px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--role,var(--acc))}
+#ak-steps .producer{grid-column:1}
+#ak-steps .consumer{grid-column:2;--role:var(--d)}
+#ak-steps .span{grid-column:1/-1;text-align:center;border-left:1px solid var(--line);background:var(--bg)}
+#ak-steps b{font:600 13px/1.65 monospace;color:var(--role,var(--acc));display:block}
+#ak-steps .wire{grid-column:1/-1;position:relative;justify-self:center;width:50%;padding:3px 0;text-align:center;border:0;border-bottom:2px solid var(--acc)}
+#ak-steps .wire:after{content:"";position:absolute;right:0;bottom:-5px;border-left:8px solid var(--acc);border-block:4px solid transparent}
+#ak-steps .back{border-color:var(--d)}
+#ak-steps .back:after{left:0;right:auto;transform:rotate(180deg);border-left-color:var(--d)}
+@media(max-width:680px){
+#topology{grid-template-columns:1fr;gap:4px}#topology .bus svg{display:none}#topology .bus:after{content:" ↓"}
+#ak-steps{padding:6px;gap:8px 4px;font-size:13px}#ak-steps div{padding:6px}#ak-steps b{font-size:12px}
+#ak-steps .producer{grid-column:1/-1;margin-right:15%}#ak-steps .consumer:not(.lane){grid-column:1/-1;margin-left:15%}
+}
 </style>
+<figure id="topology" aria-label="单机 4P4D 数据流与配对通道">
 <section style="--role:var(--acc)"><b>Prefill · DP4 / EP4</b>
-<div class="chips">{% for n in range(4) %}<i>P{{ n }}</i>{% endfor %}</div>
-L0–19 全长预填充<br>L20 构建共享 KV</section>
-<span aria-hidden="true">⟶</span>
-<section style="--role:var(--up,var(--acc))"><b>Decode · DP4 / EP4</b>
-<div class="chips">{% for n in range(4,8) %}<i>D{{ n }}</i>{% endfor %}</div>
-L20–39 尾段预填充<br>L0–39 逐步生成</section>
+<div class="chips">{% for n in range(4) %}<i>P{{n}}</i>{% endfor %}</div>
+Prompt → L0–19 全长<br>L20 · 共享 KV 构建</section>
+<div class="bus">HCCL × 4<svg viewBox="0 0 140 32" aria-hidden="true">{% for y in [4,12,20,28] %}<path d="M3 {{y}}H136m-6 -3 6 3 -6 3" fill="none" stroke="currentColor" stroke-width="1.5"/>{% endfor %}</svg>KV · State · Tail</div>
+<section style="--role:var(--d)"><b>Decode · DP4 / EP4</b>
+<div class="chips">{% for n in range(4,8) %}<i>D{{n}}</i>{% endfor %}</div>
+L20–39 尾段 → 首 token<br>↻ L0–39 完整主干 · 专家分片</section>
+</figure>
+<!-- sequence -->
+<figure id="ak-steps" aria-label="Native runner 启动与请求时序，从上到下阅读">
+<div class="span"><b>01　run_dt950_bench.py · main</b>Native runner → _run_disagg_4p4d_system · 启动 4P + 4D</div>
+<div class="lane"><b>Producer × 4</b>_disagg_4p_worker</div>
+<div class="lane consumer"><b>Consumer × 4</b>_disagg_4d_worker</div>
+<div class="producer"><b>02　adaptive_vote</b>按到达与空槽选请求，预留 D 槽</div>
+<div class="producer"><b>03　forward_producer_prefill</b>前 20 层 + L20 KV → handoff_ready</div>
+<div class="wire">KV / State / Hidden tail</div>
+<div class="consumer"><b>04　transfer_tensors</b>接收并同步 · barrier</div>
+<div class="consumer"><b>05　forward_consumer_tail</b>后 20 层补算 ≤ 140 个位置<br>execute_sample → 首 token</div>
+<div class="consumer"><b>06　execute_main_model ↻</b>全 40 层 → 采样 → 记录 emit_s</div>
+<div class="wire back">free_slot_q · 归还槽位</div>
+<div class="span"><b>07　mark_done</b>记录请求完成，P 可复用已归还的槽位</div>
 </figure>

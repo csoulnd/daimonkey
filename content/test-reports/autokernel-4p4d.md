@@ -20,159 +20,13 @@ AK 把八张卡分成两组。P 侧只装前 20 层（L0–19）和 L20 构建�
 
 <!-- flow -->
 
-### D 侧怎样留出 KV 空间？ {#memory}
+### 一条请求如何走完 4P4D？ {#ak-sequence}
 
-D 侧把 FP4 专家权重按 EP4 分片，词表嵌入按行分片。约 189 GiB 的 Engram 表由主机 DDR 共享，P 在卡上保留 10% 热表，D 不留热表。D 用紧凑 KV 布局，在较小的缓存预算内维持生成槽位。
+<!-- sequence -->
 
-<style>
-.bm #physical-hbm + p + table :is(td,th),.bm #va-window :is(td,th),.bm #ak-active + p + div table :is(td,th){white-space:nowrap;overflow-wrap:normal;min-width:max-content}
-.bm #ak-window + p + table{display:table;width:100%;font-size:13px}
-.bm #ak-window + p + table :is(th,td){min-width:0;padding:7px 3px;overflow-wrap:normal}
-.bm #ak-window + p + table td,.bm #ak-window-profile table td{white-space:nowrap}
-.bm #memory-window + p + table :is(td,th){white-space:normal;min-width:92px}
-.bm #ak-active + p + div table :is(td,th):first-child{position:sticky;left:0;background:var(--panel);min-width:42px}
-</style>
+P 与 D 分卡后，P 不占用 D 的计算卡。但 D 在步骤之间检查交接信号。新请求的同步、尾段计算和首采样可能推迟已有请求的下一步，图中间距不代表耗时。
 
-### 两个框架各占多少显存，能跑多长的上下文？ {#memory-window}
-
-**同机 C1 下，AK 扩窗副本已跑通 65,536 tokens，VA 已跑通 1,048,576 tokens。** AK 生成 16 个 token，VA 生成 128 个，计时边界也不同。这里只比较已验证的总长度，不能据此推算时延倍数或满窗并发。
-
-| 单请求总窗 | AK · 4P + 4D | VA · 8 卡混部 |
-|---|---|---|
-| 原配置上限 | 32,768 | 1,048,576 |
-| 最长成功 · 输入 + 输出 | 65,520 + 16（扩窗副本） | 1,048,448 + 128 |
-| 当前边界 | 128K 在 P 初始化失败 | 1M 仅验 C1 |
-
-#### AK 为什么能跑 64K，却在 128K 发请求前就失败？ {#ak-window}
-
-实验副本按总窗 L 为 P 侧一次处理整个 prompt 预留工作区。每卡预算固定在 **91.75 × 0.85 ≈ 77.99 GiB**，工作区随 L 扩大，留给 KV 的空间随之缩小。原生 16K / 1K 测试中，P 每卡分配 26 GiB KV。下表为独立副本的实测，每卡单位 GiB。
-
-| 总窗 | P 峰值 Torch | P 非 Torch | P / D KV | 正式请求 |
-|---|---:|---:|---:|---|
-| 32K | 44.58 | 11.47 | 21 / 4.75 | 4/4 |
-| 64K | 49.74 | 14.80 | 13 / 4.75 | 4/4 |
-| 128K | 60.08 | 22.35 | 0 / — | 未发出 |
-
-128K 时，P 侧峰值 Torch、非 Torch 与状态合计约 **82.61 GiB**，超过预算约 4.62 GiB。P 侧报可用 KV 块不足，四个 worker 早退，P 的 KV 预算为 0，D 未驻留。计划的 131,056 + 16 没有进入正式测试。64K 是这套配置已验证的最高档，模型的绝对上限仍未知。
-
-**同为 32K，输入和输出分配很重要。** 副本跑通了 32,752 入、16 出。原生配置的 16K 入、16K 出在 D 侧报 MegaMoE source count timeout（ACL 507011），不能归因于 KV 不足，也不能用短输出成功替代长生成验证。原生 16K 入、1K 出（共 17,408）已通过。
-
-<details id="ak-window-profile" markdown="1"><summary>扩窗参数、逐档时延与整卡 HBM 采样</summary>
-
-只在隔离副本调整参数，原仓源码未改。P / D 的 max_model_len 均为 L。P 的 max_num_batched_tokens 为 L，prefill_sum_k 为 2L。D 的 batch token 预算为 2,048，sum_k 为 L + 4,096，lookahead 为 256。P / D 显存比例保持 0.85 / 0.96，D 每 rank 12 槽。
-
-32K 和 64K 各预热 4 条，再各串行发 4 条正式请求。分位数仅描述这四条样本。两档退出码均为 0，退出时都有 process group 重复析构警告。
-
-| 总窗 | TTFT P50 / P90 / P99（ms） | TPOT P50 / P90（ms） | 正式耗时（s） |
-|---|---|---|---:|
-| 32K | 1062.53 / 1079.52 / 1082.17 | 11.14 / 13.73 | 4.9809 |
-| 64K | 2158.81 / 2190.02 / 2196.73 | 14.714 / 19.666 | 9.6115 |
-
-D 峰值 Torch 分别为 79.11 / 79.27 GiB，非 Torch 为 3.67–3.68 / 3.61 GiB。64K 时 P / D 各分配 122,392 / 44,712 块。
-
-| 总窗 | P 整卡 MiB | D 整卡 MiB | 全驻留采样 |
-|---|---:|---:|---:|
-| 32K | 78,133–84,072 | 86,924–93,943 | 4 次 |
-| 64K | 73,379–85,035 | 86,930–93,978 | 5 次 |
-
-128K 初始化时 P 初始 Torch 为 39.52 GiB，状态占 0.18 GiB。P 整卡采样最高 83,935 MiB，D 卡仍空闲（约 4,842 MiB），未形成双组全驻留，退出码 1。整卡采样与框架预算口径不同。
-
-</details>
-
-<details id="va-window" markdown="1"><summary>VA · 从 32K 到 1M 的六次单请求验证</summary>
-
-每档仅发一条，输入为总窗减 128，均生成 128 tokens。usage 总数与目标相符，结束原因为 length。APC 关闭，每档前缀查询、命中、外部命中和抢占的增量均为零。这是容量检查，不能估计尾延迟。
-
-| 总窗 | TTFT (s) | E2E (s) | HBM 采样次数 |
-|---:|---:|---:|---:|
-| 32,768 | 2.8266 | 3.4041 | 未采到 |
-| 65,536 | 5.6279 | 6.2323 | 未采到 |
-| 131,072 | 11.5514 | 12.0751 | 1 |
-| 262,144 | 24.0575 | 24.6138 | 1 |
-| 524,288 | 51.5739 | 52.0208 | 2 |
-| 1,048,576 | 120.9856 | 122.1299 | 4 |
-
-</details>
-
-#### 外部并发升到 64，D 为什么最多只有 48 条活跃？ {#ak-active}
-
-AK 每个 D rank 配置 12 个槽，四卡共 48 个。下表固定 16K 输入、1K 输出，活跃峰值来自 D 侧 trace。客户端未完成的请求还可能在排队或预填充。
-
-<div class="ak-scroll" tabindex="0" role="region" aria-label="AK 并发实测，可横向查看" markdown="1">
-
-| 闭环 | 成功 | D 活跃峰值 | 输出 tok/s | TTFT P90 (ms) | Strict SLO |
-|---|---:|---:|---:|---:|---:|
-| C32 | 128/128 | 32 | 3024.1316 | 4047.5 | 87.50% |
-| C48 | 192/192 | 46 | 3027.4499 | 6539.1 | 79.1667% |
-| C64 | 256/256 | 48 | 2951.1381 | 10990.9 | 19.1406% |
-
-</div>
-
-**C32 到 C48，吞吐只增加 0.11%，首 token 的 P90 却多等约 2.49 秒。** C64 时活跃槽已满，吞吐反降。小并发下的低延迟不能外推到高负载；VA 的 HTTP 在途数也不能代替 D 侧活跃数来比较并发容量。
-
-#### 整卡 HBM 与 KV 池各占多少？ {#physical-hbm}
-
-每 30 秒读取整卡 HBM，单位 MiB / 卡，范围覆盖各卡与各采样时刻，含系统底座，不能当作全程峰值。AK 只统计四张 P 卡均超过 65,000 且四张 D 卡均超过 80,000 MiB 的时刻，含起服和负载阶段。
-
-| AK 负载 | P 卡 | D 卡 | 采样次数 |
-|---|---:|---:|---:|
-| C32 | 80,537–84,078 | 88,206–94,215 | 5 |
-| C48 | 80,536–84,077 | 86,912–94,214 | 6 |
-| C64 | 79,994–84,076 | 86,912–94,216 | 7 |
-| 原生 16K + 16K · 失败 | 80,537–84,077 | 88,203–94,212 | 7 |
-
-VA 正式 52 条 C13 为 91,900–92,764 MiB，128K 至 1M 共 8 次采样为 91,902–92,764 MiB，均约 **89.75–90.59 GiB / 卡**。32K、64K 请求太短，未采到中间读数。
-
-#### 每多一个 token，显存会增加多少？ {#kv-per-token}
-
-**池内占用随长度阶梯式增长，整卡读数通常不会逐 token 增长。** 压缩比例固定时，持久 KV 平均用量近似线性。一个块没有写满时，新 token 可沿用原块。两端启动时已预分配缓存池，因而 `npu-smi` 看不到池内每次分块。
-
-| 计量口径 | B / 逻辑 token | 64K（MiB） |
-|---|---:|---:|
-| AK · 单 rank 满块均摊 | 891 | 55.69 |
-| VA · DP0 页池容量折算 | ≈ 3,936.90 | ≈ 246.06 |
-
-**4.42 倍**是两种单位成本的比值。VA 的估算含分组与对齐开销，不能由此推断每次追加的精确字节数或整机显存倍数。
-
-<details id="kv-unit-proof" markdown="1"><summary>复算块大小与页池容量，区分扩窗工作区</summary>
-
-- **AK**　32K、64K 的 P 和 D 均记录 uint8 块，每块 114,048 B（含 128 B 填充，约 0.11%），对应压缩前 128 个逻辑 token。每块均摊 891 B，64K 需 512 块。每序列的固定 SWA 环形缓存、压缩状态和 D 侧 8 个临时块另计。交接期间可能短暂保留两份，不能按四卡复制计算。
-- **VA**　取同次启动、同一 DP0 的两条记录，统一 KV 池 31,957,340,160 B ÷ 8,117,381 个逻辑 token ≈ 3,936.9028 B/token。13 个 KV 组的块长为 128、32 和另外 11 个 128。折算涵盖整池，不能当作单层成本。
-- **AK 扩窗**　32K、64K、128K 三次 P 侧启动的峰值 Torch 加非 Torch 分别为 56.05、64.54、82.43 GiB。相邻配置相差 8.49 GiB / 32,768 和 17.89 GiB / 65,536，折合新增窗口每 token 约 272、286 KiB。P 一次处理完整输入（Q = K），同时调大了批次、最大长度和 sum K。这是配置变化带来的开销，不能加到请求的 891 B 上。VA 使用 Chunked Prefill，每步预算仍为 4,096 tokens。
-
-</details>
-
-<details markdown="1"><summary>对照每卡框架分项与开环采样</summary>
-
-AK 的 D 侧以 EP4 承担完整模型，VA 以 EP8 分摊专家。加载与峰值统计定义不同，不能直接相减得到权重差额，各行也不可累加。
-
-| 67 号机 · 每卡 GiB | AK P · EP4 | AK D · EP4 | 新 VA · EP8 |
-|---|---:|---:|---:|
-| 加载记录 | 39.43 初始 Torch | 78.66 初始 Torch | 46.52 权重 |
-| Profile 峰值 | 42.02 Torch | 79.11 Torch | 1.31 激活 |
-| 非 Torch | 8.82–8.83 | 3.66 | 4.99 |
-| KV 分配记录 | 26.000 | 5.000 | 29.76 |
-| 开环整卡 HBM | 未采样 | 未采样 | 89.72–90.47 |
-| 配置上限（tokens/请求） | 32,768 | 32,768 | 1,048,576 |
-
-三组开环测试后半段，每隔 30 秒采样一次，共 8 次。VA 八卡整卡 HBM 在 91,874–92,640 MiB 之间，包含系统底座，未测到全程峰值。各行不可累加。7.74× 是 VA 单个 DP 引擎对满窗并发的容量估算，实测仅验证单请求。
-
-</details>
-
-<details markdown="1"><summary>核对显存预算、块数和槽位限制</summary>
-
-- **AK**　16K / 1K 运行的 Profile 初始设备占用 P 48.24、D 82.28 GiB。P / D 各有 244,784 / 47,066 个物理块，每块 128 tokens、114,048 B，D 含 8 个 scratch 块。P 每步预算 16,384 tokens。D 每 rank 12 个槽，按空池计算每槽上限 `min(258, floor((47066−2)/13)) = 258` 块。空池余量不会解除原生配置的 32K 限制。
-- **VA**　每卡可用 91.75 GiB，按 90% 预算约 82.58 GiB。图占 1.02 GiB，预热后 Torch reserved / allocated 分别为 77.56 / 76.82 GiB。另一批启动记录中，各 DP 引擎估算 KV 容量约 812 万 tokens，不能把八个引擎的容量合成一条请求的窗口。
-
-</details>
-
-<details markdown="1"><summary>如果把 VA 也拆成 4 + 4，D 侧还有多少空间？</summary>
-
-只做容量推算。1017 权重文件中路由专家共 275.6689 GiB，保持格式与 TP1 不变，EP8 改 EP4 每卡多约 34.46 GiB。权重由 46.52 增到约 80.98 GiB。假定其他开销仍为 7.32 GiB，分配 KV 前已需 **88.30 GiB**，超过 90% 预算约 5.72 GiB。即便用满 91.75 GiB，也仅余约 3.45 GiB。
-
-按当前框架估算，每 GiB 约容纳 27 万个逻辑 KV tokens。即使仅留 1–3 GiB，单请求 64K 或 128K 仍有可能，并发余量则受限。实际还取决于布局与工作区。P 若关闭 DSpark 可少约 2.25 GiB 草稿专家权重，Eager 也会改变图开销。TP4 / EP4 需另验。[官方 1P1D 示例](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/DeepSeek-V4.1-Flash.html) 使用两台各八卡 EP8，本次没有实测 VA 单机 4 + 4。
-
-</details>
+[原生入口](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/run_dt950_bench.py#L183) · [创建工作进程](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py#L1189-L1212) · [P 调度](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py#L517-L650) · [D 接收与回收](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/_dt950_worker.py#L879-L1112)
 
 <span id="reading"></span>模型原理见 [四路残差与 mHC](/learn/inference/mhc)、[L19 → L20 张量流](/learn/inference/deepseek-v41-flash#v41-flow) 和 [单层结构](/learn/inference/deepseek-v41-flash#3-模型结构细节)。
 
@@ -182,13 +36,13 @@ AK 容器内模型路径为 `/models/DeepSeek-V4.1-Flash-1017`。以下容器需
 
 ### 3.1　AutoKernel
 
-原生 runner 同时初始化引擎和执行测试，不启动 HTTP 服务。最大长度 32,768。每个 D rank 有 12 个槽，四卡共 48 个，不能直接当作客户端并发。
+原生 runner 同时初始化引擎和执行测试，不启动 HTTP 服务。
 
 <details id="ak-commands" markdown="1"><summary><strong>AK · 4aaa869f · P / D 各 DP4、EP4、CP1</strong></summary>
 
 [固定版本 README](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/README.md) · [参数定义](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/benchmarks/run_dt950_bench.py#L155-L157)。AK 使用容器内原生 benchmark 初始化引擎，Online 在进程内按 Poisson 计划发压，不提供 HTTP 接口。VA 走主机 HTTP 回放。
 
-- **D slots**　`--d-slots 12` 管每个 D rank，四卡共 48 个槽。外部并发上限和在途请求数另计。
+- **D slots**　`--d-slots 12` 为每个 D rank 提供 12 个活跃 Decode 槽，4D 共 48 个。客户端并发可更高，超出的请求排队。
 - **TreeSpark**　`--treespark 1` 把图中空余的查询行用于额外候选分支，暂存分支状态，验证后只提交选中路径。没有空行时无此空间。
 - **QKV 补偿**　`--qkv-comp 1` 补偿特定 28 核融合内核对 q_a_norm 的 2 倍输出缩放。符合条件时另取 BF16 半值权重，逐位检查乘回 2 后是否还原，保留原权重。这是缩放补偿，不压缩 KV。两项开关都可设 0 或 1。
 
@@ -338,7 +192,7 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 
 ### C　AutoKernel 与新 VA 性能对比 {#ak-va-current}
 
-每行比较整机输出吞吐与请求延迟。混长输入按 3∶1 组合 1,024 和 13,888 tokens。**样本数按 AK / VA 排列**，两边全部成功。点击负载可查看该组全部指标。
+同一负载上行为 AK，下行为 VA。切换「吞吐」可分开看整机与单请求速率。混长输入按 3∶1 组合 1,024 和 13,888 tokens。两端请求均全部成功。点击负载可查看该组全部指标。
 
 <span id="comparison"></span><span id="old-cases"></span>
 
@@ -361,6 +215,40 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 - **VA 16K 基线**　关闭 APC 后，13 条预热与 52 条正式输入互不重复。前缀查询、命中、外部前缀命中及抢占计数增量均为零。较高的 TPOT 和 ITL 与 HTTP 流记录一致，SSE 分块间隔不能直接等同于 AK 引擎发射间隔。
 
 </details>
+
+### D　框架显存占用分析 {#memory}
+
+<span id="physical-hbm"></span>**Ready 空闲实测**　VA 图捕获完成后，6 次请求前快照中，8 个 DP 的 Running 和 Waiting 均为零。单卡物理 96 GiB 还剩 **5.41–6.25 GiB**，已分配的 KV 池包含在占用中。AK 预热后立即提交请求，30 秒采样未捕获独立空闲快照。
+
+| 每卡 GiB | AK P · EP4 | AK D · EP4 | VA · EP8 |
+|---|---:|---:|---:|
+| Ready 空闲整卡 HBM | — | — | 89.75–90.59 |
+| 纯权重 | — | — | 46.52 |
+| 加载适配后 Torch | 39.43 | 78.66 | — |
+| 峰值 Torch（增量） | 42.02 (+2.59) | 79.11 (+0.45) | — |
+| 激活峰值 | — | — | 1.31 |
+| 非 Torch | 9.02 | 3.67–3.68 | 4.99 |
+| State 预算 | 0.18 | 0.30 | — |
+| NPU Graph | — | — | 1.02 |
+| KV 预算 / 分配 | 26.77 / 26 | 4.99 / 4.75 | — / 29.76 |
+
+AK 分项取同一次 16K 入、1 出的 C1 启动 Profile，初始 Torch 含运行时适配。VA 分项取混部启动日志。横线表示无独立读数，峰值和初值不可相加。
+
+<span id="kv-per-token"></span><span id="kv-unit-proof"></span>**持久 KV**　AK 每块 114,048 B ÷ 128 = 891 B/token，滑窗和状态另计。VA 单个 DP 引擎的统一池可容纳约 812 万逻辑 tokens，含分组对齐约 3,937 B/token。两端均预分配，池内按块增长。
+
+<span id="memory-window"></span><span id="ak-window"></span><span id="ak-window-profile"></span><span id="va-window"></span><span id="ak-active"></span>**实测窗口**　AK 原生上限 32K，16K 入 + 16K 出曾在 D 超时（ACL 507011）。扩窗副本短输出跑通 32K、64K（65,520 + 16），128K 时 P 工作区挤占预算，启动可用 KV 为零。VA 单请求跑通 **1,048,448 + 128**，满窗并发未验证。
+
+#### VA 改为单机 4P4D 的单卡预算估算
+
+| 同格式、TP1 不变 | 分组后每卡 GiB（估算） |
+|---|---:|
+| 路由专家增量 | 275.66895 × (1/4 − 1/8) ≈ 34.46 |
+| 权重 | 46.52 + 34.46 ≈ 80.98 |
+| 分配 KV 前 | 80.98 + 1.31 + 4.99 + 1.02 ≈ 88.30 |
+| 90% 预算余量 | 91.75 × 0.90 − 88.30 ≈ **−5.72** |
+| 用满可见显存时 | 91.75 − 88.30 ≈ 3.45 |
+
+从 EP8 改为两组 EP4，若沿用混部的运行开销，90% 预算在分配 KV 前就已不足。按当前池约 27.2 万 tokens/GiB 折算，3.45 GiB 只是理论余量。P 采用 Eager、停用 DSpark 或调整 TP/EP 都会改变结果，单机 4P4D 尚未实测。
 
 ## 5. 实验进展分析 {#progress}
 
@@ -387,7 +275,7 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 | 问题 | 条件 | 现状 | 待验 |
 |---|---|---|---|
 | ① 前缀命中已排除吗？ | VA C13 关闭 APC，独立预热 13 条，正式 52 条 | 已通过。九组正式窗口均无命中、无抢占 | 本轮已验收，后续仍按正式窗口检查计数器 |
-| ② 窗口与并发能到哪里？ | C1 扩窗，16K / 1K 加并发 | VA C1 达 1M。AK 副本 64K 成功，128K 的 P 侧 KV 预算归零。原生 D 活跃峰值 48 条 | 提高 P 预算或分块 Prefill 尚待验证。两端满窗并发未验 |
+| ② 窗口与并发能到哪里？ | C1 扩窗，核对槽位配置 | VA C1 达 1M。AK 副本 64K 成功，128K 的 P 侧 KV 预算归零 | 提高 P 预算或分块 Prefill 尚待验证。两端满窗并发未验 |
 | ③ 首 token 时间花在哪？ | 16K 入、1 出，C1 × 4 | 暂缓，待实测。AK 半栈 P 还需 D 补尾，VA 做全模型预填充 | 对照分阶段耗时、TTFT 和输入 tok/s，不能把 TTFT 全算作 P |
 | ④ 持续生成每步有多快？ | 128 入、1K 出，C1 × 4 | 暂缓，待实测。短输入、长输出突出 Decode | 核对 TPOT、每步输出数及 D 步耗时 |
 | ⑤ 额外树分支值得吗？ | 同④，仅切 AK TreeSpark 1 / 0，固定 QKV 补偿 | 两端均用 5 步投机。AK 还利用图填充空位验分支，对照暂缓，独立收益待测 | 保留 DFlash，对照每步产出、步长和输出吞吐 |
@@ -395,11 +283,11 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
 
 </div>
 
-**容量归因**　[AK 的 KV 更紧凑](#kv-per-token)，但 P 全量预填充的工作区会挤压 KV 预算，D 还要容纳完整模型权重并受每卡 12 个槽位限制。判断[长窗与并发容量](#memory-window)时，两侧都要核对。
+**容量归因**　[AK 的 KV 更紧凑](#kv-per-token)，但 P 全量预填充的工作区会挤压 KV 预算，D 还要容纳完整模型权重并受槽位限制。判断[长窗与并发容量](#memory-window)时，两侧都要核对。
 
 <details markdown="1"><summary>查看投机步数、图填充与交接证据</summary>
 
-AK 16K / 1K 的 C13、C32、C48、C64 每条活跃序列每个 target 步平均输出 5.104、5.162、4.940、4.741 tokens，对应图填充 22.9%、9.2%、6.8%、6.5%。填充空间随负载而变，不能直接推出 TreeSpark 的收益。
+AK 16K / 1K C13 每条活跃序列每个 target 步平均输出 5.104 tokens，图填充 22.9%。仅凭这组记录不能推出 TreeSpark 的独立收益。
 
 VA 混长 C1 的 4 条请求共起草 795、接受 358 个 token，159 轮。每轮另计一个基础输出，名义产出为 `1 + 358 / 159 ≈ 3.252`。AK 混长 C1 有 256 条，样本与统计口径均不同。
 

@@ -16,11 +16,11 @@ class Reports(unittest.TestCase):
             detail = (root/(url[1:]+'.html')).read_text()
             for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-gaps', 'ak67-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
-            for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
+            for marker in ('architecture', 'ak-sequence', 'ak-steps', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','17,408','7.74×','89.72–90.47','120.9856','122.1299','89.75–90.59','3027.4499','19.1406%','ACL 507011','65,520 + 16','131,056 + 16','2196.73','82.61 GiB','73,379–85,035','ak-window-profile','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
+            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','框架显存占用分析','−5.72','1,048,448 + 128','89.75–90.59','ACL 507011','65,520 + 16','891 B/token','ak-window-profile','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
                 self.assertIn(marker,detail if marker != '9/9' else (root/'test-reports.html').read_text())
-            for old in ('734.6698','6.11%','复测中','r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
+            for old in ('扩窗参数、逐档时延','六次单请求验证','D 活跃峰值','3027.4499','734.6698','6.11%','复测中','r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
                 self.assertNotIn(old,detail)
             self.assertNotIn('ak-lab', detail)
             self.assertGreaterEqual(detail.count('<pre>'), 8)
@@ -35,8 +35,9 @@ class Reports(unittest.TestCase):
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
             self.assertNotIn('import hashlib', detail)
             self.assertNotIn('1171.816', detail)
+            self.assertLess(detail.index('id="ak-va-current"'),detail.index('id="memory"'))
             self.assertEqual(detail.count('data-stat="'), 4)
-            self.assertEqual(detail.count('<td data-ms='), 36)
+            self.assertEqual(detail.count('<span data-ms='), 90)
             self.assertIn('--fixed-1024', (root/'test-reports/autokernel-4p4d.sh').read_text())
             self.assertNotIn('noindex', detail)
             script = (root/'test-reports/autokernel-4p4d.sh').read_text()

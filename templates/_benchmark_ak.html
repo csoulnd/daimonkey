@@ -1,12 +1,20 @@
 <style>
-@media(max-width:760px){.bm #ak67 tbody td:first-child,.bm #metrics .case-data th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}.bm #ak67 tbody td:first-child{min-width:102px;white-space:nowrap}.bm #metrics .case-data th:first-child{max-width:115px;white-space:normal;overflow-wrap:anywhere}}
+@media(max-width:760px){.bm #ak67 tbody td:first-child,.bm #metrics .case-data th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}.bm #ak67 tbody td:first-child{width:102px;min-width:102px;white-space:nowrap}.bm #metrics .case-data th:first-child{max-width:115px;white-space:normal;overflow-wrap:anywhere}}
 .ak-scroll{max-width:100%;overflow:auto;margin:12px 0}
 .bm .ak-scroll table{display:table;white-space:nowrap;margin:0}
 .ak-scroll :is(th,td){text-align:right}
 .ak-scroll :is(th,td):first-child{text-align:left}
 .ak-scroll th[colspan]{color:var(--acc);text-align:center}
-#ak67 tr>*:is(:nth-child(4),:nth-child(7)){border-left:1px solid var(--line)}
-#ak67 tbody tr:is(:nth-child(4),:nth-child(7),:nth-child(9)){border-top:2px solid var(--line)}
+@media(max-width:760px){.bm #ak67 :is(td,th):nth-child(2){position:sticky;left:102px;z-index:1;background:var(--panel)}}
+#ak67 tbody tr:nth-child(4),#ak67 tbody tr:nth-child(7),#ak67 tbody tr:nth-child(9){border-top:2px solid var(--line)}
+.bm #ak67 :is(td,th){font-size:13px;white-space:nowrap;line-height:1.75}
+#ak67 td span{display:block}
+#ak67 td span:first-child{color:var(--acc)}
+#ak67 td span+span{border-top:1px dotted var(--line)}
+#metrics .choices{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+#metrics [data-kind=rate]~button{margin-left:4px}
+#ak67[data-view=time] .rate,#ak67[data-view=rate] .time{display:none}
+@media(max-width:760px){.bm #ak67 :is(td,th):first-child{position:sticky;left:0;background:var(--panel);z-index:1}}
 .bm :is(button[aria-pressed=true],button:hover){background:var(--acc);color:var(--bg)}
 #metrics select{max-width:100%;min-height:42px;color:inherit;background:var(--panel);border:1px solid var(--line);padding:6px}
 #metrics [hidden]{display:none}
@@ -16,19 +24,32 @@
 {% set cols=['Average','Median','P90','P99'] %}
 {% set stats=['Average','Min','Max','Median','P75','P90','P99','N'] %}
 <section id="metrics">
-<div role="group" aria-label="延迟统计">{% for name in ['Mean','P50','P90','P99'] %}<button type="button" data-stat="{{loop.index0}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{name}}</button> {% endfor %}</div>
-<div class="ak-scroll" tabindex="0" role="region" aria-label="九组性能对照">
-<table id="ak67"><thead><tr><th colspan="3">输入 / 输出 · tokens</th><th colspan="3">AutoKernel</th><th colspan="3">vLLM-Ascend</th></tr>
-<tr><th>输入 · 负载</th><th>输出</th><th>样本</th>{% for _ in range(2) %}<th>tok/s</th><th>TTFT</th><th>TPOT</th>{% endfor %}</tr></thead><tbody>
+<div class="choices"><div role="group" aria-label="指标类型"><button data-kind="time" aria-pressed="true">时延 · ms</button> <button data-kind="rate" aria-pressed="false">吞吐 · tok/s</button></div>
+<div role="group" aria-label="请求统计">{% for name in ['Mean','P50','P90','P99'] %}<button type="button" data-stat="{{loop.index0}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{name}}</button> {% endfor %}</div></div>
+<div class="ak-scroll" tabindex="0" role="region" aria-label="九组性能对照，窄屏可横向查看">
+<table id="ak67" data-view="time"><thead><tr><th>输入 · 负载<br>输出 tokens</th><th>框架</th><th>样本</th><th>整机输出<br>tok/s</th>
+{% for m in ['TTFT','TPOT','ITL','E2EL','最大 ITL'] %}<th class="time">{{m}}</th>{% endfor %}
+{% for m in ['整机输入','整机总计','每请求输出'] %}<th class="rate">{{m}}</th>{% endfor %}
+</tr></thead><tbody>
+{% macro pair(a,b) %}<span>{{'%.4f'|format(a)}}</span><span>{{'%.4f'|format(b.split()[0]|float)}}</span>{% endmacro %}
 {% for c in cases %}
-{% set va=c.va.native_common %}
-<tr><td><a href="#case-{{c.case}}">{{names[loop.index0]}}</a></td><td>{{1024 if loop.last else 128}}</td><td>{{c.ak.common.success}} / {{va['Success Requests'].total}}</td>
-<td>{{'%.4f'|format(c.ak.common.achieved_out_tok_s)}}</td>
-{% for m in ['TTFT','TPOT'] %}{% set d=c.ak.derived_detail[m] %}<td data-ms="{{d.average}} {{d.median}} {{d.p90}} {{d.p99}}">{{'%.3f'|format(d.average)}}</td>{% endfor %}
-<td>{{'%.4f'|format(va['Output Token Throughput'].total.split()[0]|float)}}</td>
-{% for m in ['TTFT','TPOT'] %}{% set d=c.va.native_detail|selectattr('Performance Parameters','equalto',m)|first %}<td data-ms="{% for k in cols %}{{d[k].split()[0]}} {% endfor %}">{{d.Average.split()[0]}}</td>{% endfor %}</tr>
+{% set va=c.va.native_common %}{% set ak=c.ak.common %}
+<tr><td><a href="#case-{{c.case}}">{{names[loop.index0]}}</a><br>→ {{1024 if loop.last else 128}}</td><td><span>AK</span><span>VA</span></td>
+<td><span>{{ak.success}}</span><span>{{va['Success Requests'].total}}</span></td>
+<td>{{pair(ak.achieved_out_tok_s,va['Output Token Throughput'].total)}}</td>
+{% for m in ['TTFT','TPOT','ITL','E2EL','OutputTokenThroughput'] %}
+{% set x=c.ak.derived_detail['ITL_token_intervals' if m=='ITL' else m] %}
+{% set y=c.va.native_detail|selectattr('Performance Parameters','equalto',m)|first %}
+{% if m=='OutputTokenThroughput' %}
+<td class="time">{{pair(c.ak.derived_detail.MaxITL_per_request.max,(c.va.native_detail|selectattr('Performance Parameters','equalto','ITL')|first).Max)}}</td>
+<td class="rate">{{pair(ak.achieved_in_tok_s,va['Input Token Throughput'].total)}}</td>
+<td class="rate">{{pair(ak.achieved_total_tok_s,va['Total Token Throughput'].total)}}</td>
+{% endif %}
+<td class="{{'rate' if m=='OutputTokenThroughput' else 'time'}}"><span data-ms="{{x.average}} {{x.median}} {{x.p90}} {{x.p99}}">{{'%.4f'|format(x.average)}}</span><span data-ms="{% for k in cols %}{{y[k].split()[0]}} {% endfor %}">{{y.Average.split()[0]}}</span></td>
+{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
-<small aria-live="polite">TTFT / TPOT · <b id="stat-label">Mean</b>（ms） · 吞吐为整机总输出 / 墙钟时间</small>
+<small aria-live="polite"><b id="stat-label">Mean</b> · <span id="stat-info">仅切换 TTFT、TPOT、ITL、E2EL。最大 ITL 取全组最大间隔，AK 按引擎 token 发射，VA 按客户端 SSE 事件。</span></small>
+<p>整机输入、输出和总吞吐分别用全组输入、输出或两者之和除以测试墙钟秒数。每请求输出速率先按每条请求的输出 tokens ÷ E2EL 秒数计算，再统计均值或分位，包含首 token 等待。</p>
 <details id="ak-gaps"><summary>查看全部指标与样本数 · AISBench 原生统计 / AK 逐请求推导</summary>
 <label>选择负载 <select id="case-picker">{% for c in cases %}<option value="case-{{c.case}}">{{names[loop.index0]}} → {{1024 if loop.last else 128}}</option>{% endfor %}</select></label>
 <p>VA 保留原始单位与精度。AK 由计划到达或准入时间和引擎发射时间推导，ITL 逐 token 计数，MaxITL 每请求取一次最大值。单请求吞吐均值与整机吞吐口径不同。</p>
@@ -52,9 +73,18 @@
 <script>
 (()=>{
 const root=document.querySelector('#metrics'),pick=root.querySelector('select'),panel=root.querySelector('details')
+for(const btn of root.querySelectorAll('[data-kind]'))btn.onclick=()=>{
+ for(const b of root.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(btn===b))
+ root.querySelector('#ak67').dataset.view=btn.dataset.kind
+ root.querySelector('#stat-info').textContent=btn.dataset.kind==='time'?timing:'仅每请求输出速率随分位切换。整机吞吐固定，单位均为 tok/s。'
+}
+const timing=root.querySelector('#stat-info').textContent
 for(const btn of root.querySelectorAll('[data-stat]'))btn.onclick=()=>{
  for(const b of root.querySelectorAll('[data-stat]'))b.setAttribute('aria-pressed',String(btn===b))
- for(const [i,v] of [...root.querySelectorAll('[data-ms]')].entries())v.textContent=Number(v.dataset.ms.split(' ')[btn.dataset.stat]).toFixed(i%4<2?3:1)
+ for(const [i,v] of [...root.querySelectorAll('[data-ms]')].entries()){
+ const raw=v.dataset.ms.split(' ')[btn.dataset.stat]
+ v.textContent=i%2?raw:Number(raw).toFixed(4)
+ }
  document.querySelector('#stat-label').textContent=btn.textContent
 }
 pick.onchange=()=>{for(const d of root.querySelectorAll('.case-data'))d.hidden=d.id!==pick.value}
