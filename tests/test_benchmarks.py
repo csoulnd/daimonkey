@@ -18,7 +18,7 @@ class Reports(unittest.TestCase):
                 self.assertIn('id="'+marker+'"', detail)
             for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','17,408','7.74×','89.72–90.47','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
+            for marker in ('703.9638','6580.9','557.9','VA 零命中验收 9/9','17,408','7.74×','89.72–90.47','120.9856','122.1299','89.75–90.59','3027.4499','19.1406%','ACL 507011','ais67-c13-52.png','ais-zoom','report-menu','1,144/1,144','9/9'):
                 self.assertIn(marker,detail if marker != '9/9' else (root/'test-reports.html').read_text())
             for old in ('734.6698','6.11%','复测中','r371','647.8428','130 / 130','ais67-c13.png','刷新中','93 号机'):
                 self.assertNotIn(old,detail)
