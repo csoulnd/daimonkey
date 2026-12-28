@@ -1,45 +1,37 @@
 {% extends "base.html" %}
-{% block title %}{{ report.title if report else '测试报告' }} · InferTech 观察站{% endblock %}
+{% block title %}{{ report.title if report else '技术报告' }} · InferTech 观察站{% endblock %}
 {% block head_extra %}
 <style>
-.bm{max-width:1040px;margin:12px auto 80px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.bm h1{font-size:clamp(24px,3vw,34px);line-height:1.35;margin:14px 0}
-.bm .bm-meta,.bm nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}
-.bm .bm-meta{font-size:14px;color:var(--dim)}
-.bm .bm-status{color:var(--acc);font-weight:650}
-.bm nav{margin:20px 0;border-block:1px solid var(--line);padding:6px 0}
-.bm nav a,.bm .bm-read{display:inline-flex;min-height:44px;align-items:center}
-.bm .bm-record{padding:clamp(16px,3vw,32px);margin-top:22px;border:1px solid var(--line);border-top:3px solid var(--acc);border-radius:8px;background:var(--panel)}
-.bm h2{line-height:1.45;scroll-margin-top:85px}
-.bm .markdown-body{min-width:0;max-width:100%}
-.bm pre{max-width:100%;overflow:auto;white-space:pre}
+.bm{min-width:0;overflow-wrap:anywhere}
+.bm [id]{scroll-margin-top:82px}
+.bm summary{cursor:pointer;padding:10px 0;color:var(--acc)}
+.bm pre{overflow:auto}
 .bm :not(pre)>code{white-space:normal;overflow-wrap:anywhere}
-.bm p{max-width:80ch}
-.bm .markdown-body h2{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:20px 0 8px;font-size:18px}
-.bm button{background:var(--panel);color:var(--acc);border:1px solid var(--line);border-radius:6px;min-height:40px;font:14px system-ui;padding:8px;cursor:pointer;white-space:nowrap}
-.bm [id]{scroll-margin-top:84px}
-.bm pre code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+.bm h4{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bm button{border:1px solid var(--line);background:var(--panel);color:var(--acc);border-radius:5px;min-height:40px;padding:6px 10px;font-size:14px;cursor:pointer}
+.bm table{font-variant-numeric:tabular-nums}
+.bm .ak-scroll table{table-layout:auto;width:100%;font-size:13px}
+.bm .ak-scroll table :is(td,th){padding:7px 4px;min-width:0}
+.bm .ak-scroll table td:first-child{white-space:normal;min-width:80px}
+.bm .ak-scroll table td:nth-child(3){white-space:nowrap}
+.bm .ak-scroll table td[data-ms]{white-space:nowrap}
 </style>
 {% endblock %}
 {% block content %}
-<div class="bm">
 {% if report %}
-<a href="{{ index }}">← 测试报告</a>
-<div id="summary"><h1{% if report.slug == "autokernel-4p4d" %} id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊"{% endif %}>{{ report.title }}</h1></div>
-<div class="bm-meta" id="hardware"><span id="topology">{{ report.date }} · 单机 8 × 950DT · 1017 真实权重</span> <a href="#bench">实测结果 ↓</a> <a href="#va-new-16k1k-c13">最新 VA · C13 · 647.8428 tok/s ↓</a></div>
-<div class="report-columns">{% include "_report_nav.html" %}<article class="markdown-body">{{ body|safe }}</article></div>
-{% else %}
-<h1>测试报告</h1>
-<p class="dim">按测试日期收录运行环境、复现命令、实测结果与异常记录。</p>
-{% for r in reports %}
-<article class="bm-record">
-<div class="bm-meta"><time>{{ r.date }}</time><span class="bm-status">{{ r.status }}</span></div>
-<h2><a href="{{ index }}/{{ r.slug }}">{{ r.title }}</a></h2>
-<strong>{{ r.hardware }}</strong>
-<p>{{ r.mode }}</p>
-<a class="bm-read" href="{{ index }}/{{ r.slug }}">查看报告 →</a>
-</article>
-{% endfor %}
-{% endif %}
+<div class="kb-breadcrumb"><a href="{{ index }}">技术报告</a> / <span>{{ report.title }}</span></div>
+<div class="kb-note-meta"><span>DeepSeek-V4.1-Flash-1017</span><time>{{ report.date }}</time></div>
+<div class="kb-reading">
+<article class="markdown-body bm"><div id="summary"><h1 id="autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊">{{ report.title }}</h1></div>{{ body|safe }}</article>
+<div class="toc-resizer" id="toc-resizer" role="separator" aria-orientation="vertical" title="拖拽调整目录宽度"></div>
+{% include "_report_nav.html" %}
 </div>
+{% else %}
+<article class="markdown-body"><h1>技术报告</h1>
+{% for r in reports %}
+<h2><a href="{{ index }}/{{ r.slug }}">{{ r.title }}</a></h2>
+<p>{{ r.mode }}</p><p class="dim">{{ r.date }} · {{ r.hardware }}</p>
+<p>{{ r.status }}</p><a href="{{ index }}/{{ r.slug }}#bench">查看实测数据 →</a>
+{% endfor %}</article>
+{% endif %}
 {% endblock %}

@@ -173,7 +173,7 @@
       {% endfor %}
       <a href="/inference" data-path="/inference"><svg class="ti" aria-hidden="true"><use href="#i-index"/></svg>推理前沿</a>
       <a href="/learn" data-path="/learn"><svg class="ti" aria-hidden="true"><use href="#i-learn"/></svg>推理基础</a>
-      <a href="/test-reports" data-path="/test-reports"><svg class="ti" aria-hidden="true"><use href="#i-report"/></svg>测试报告</a>
+      <a href="/test-reports" data-path="/test-reports"><svg class="ti" aria-hidden="true"><use href="#i-report"/></svg>技术报告</a>
       <div class="tree-group auth-only">个人工作台</div>
       <a href="/reports" data-path="/reports" class="auth-only"><svg class="ti" aria-hidden="true"><use href="#i-report"/></svg>报告厅</a>
       <a href="/knowledge" data-path="/knowledge" class="auth-only"><svg class="ti" aria-hidden="true"><use href="#i-book"/></svg>个人知识库</a>
@@ -203,7 +203,7 @@
           {% elif learn_page %}
           <span class="asof">{{ learn_meta.count }}/{{ learn_meta.total }} 篇 · 课程更新 {{ learn_meta.updated[:10] if learn_meta.updated else '—' }}</span>
           {% elif benchmark_page %}
-          <span class="asof">公开测试报告</span>
+          <span class="asof">公开技术报告</span>
           {% elif frontier_page %}
           <span class="asof">精选核验 {{ review }}</span>
           {% elif reports_page %}

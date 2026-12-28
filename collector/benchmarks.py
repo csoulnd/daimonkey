@@ -11,9 +11,9 @@ INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
     dict(slug='autokernel-4p4d', date='2026-12-28',
-         title='DeepSeek-V4.1-Flash 单机 4P4D：架构、性能与 vLLM-Ascend 迁移分析',
+         title='AutoKernel 框架技术报告与性能分析',
          hardware='8 × Ascend 950DT · 96 GiB / 卡', status='新 VA · 16K / 1K · C13 · 130/130 成功 ｜ 原八组对照 · 4096/4096 成功',
-         mode='AutoKernel 与 VA · 真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
+         mode='DeepSeek-V4.1-Flash-1017 · AutoKernel 4P4D 与 vLLM-Ascend 混部'),
 ]
 
 
@@ -45,7 +45,7 @@ VA67 = [
 
 
 def pages():
-    return [("测试报告", INDEX, "公开性能测试、运行环境与实测数据")] + [
+    return [("技术报告", INDEX, "公开性能测试、运行环境与实测数据")] + [
         (r["title"], INDEX + "/" + r["slug"], r["hardware"] + " · " + r["mode"])
         for r in REPORTS]
 
@@ -90,11 +90,11 @@ def build(dist):
         html = env.get_template('benchmarks.html').render(
             site=reg['site'], meta={}, benchmark_page=True, nav_directions=nav,
             report=r, reports=REPORTS, body=body, index=INDEX,
-            meta_desc=r['title'] if r else '公开性能测试报告、版本与运行条件、实测结果。')
+            meta_desc=r['title'] if r else '公开性能技术报告、版本与运行条件、实测结果。')
         write(INDEX + ('/'+r['slug'] if r else ''), re.sub(r'/(assets/[\w.-]+)\?v=', version, html))
     write_script = dist / "test-reports/autokernel-4p4d.sh"
     write_script.write_bytes((ROOT / "content/test-reports/autokernel-4p4d.sh").read_bytes())
     write(LEGACY, """<!doctype html><html lang="zh"><meta charset="utf-8">
-<meta name="robots" content="noindex"><title>测试报告已迁移</title>
-<a href="/test-reports/autokernel-4p4d">打开 AutoKernel 4P+4D 测试报告</a>
+<meta name="robots" content="noindex"><title>技术报告已迁移</title>
+<a href="/test-reports/autokernel-4p4d">打开 AutoKernel 4P+4D 技术报告</a>
 <script>location.replace('/test-reports/autokernel-4p4d'+location.hash)</script></html>""")

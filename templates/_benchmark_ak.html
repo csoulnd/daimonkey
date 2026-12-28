@@ -4,7 +4,7 @@
 .ak-scroll :is(th,td){text-align:right;padding:8px 6px}
 .ak-scroll :is(th,td):first-child{text-align:left}
 .ak-scroll th[colspan]{text-align:center;color:var(--acc)}
-.ak-scroll :is(td:nth-child(5),td:nth-child(8),th[colspan],tr:nth-child(2) th:nth-child(3n+1)){border-left:1px solid var(--line)}
+.ak-scroll :is(td:nth-child(4),td:nth-child(7),th[colspan],tr:nth-child(2) th:nth-child(3n+1)){border-left:1px solid var(--line)}
 .ak-scroll tbody tr:nth-child(4),.ak-scroll tbody tr:nth-child(7){border-top:2px solid var(--line)}
 .ak-scroll small{display:block;font-size:12px;color:var(--dim)}
 .ak-scroll tbody tr:hover{background:color-mix(in srgb,var(--acc) 6%,transparent)}
@@ -17,18 +17,18 @@
 {% set latency = [[[177.4496,78.0797,476.1336,482.1962],[5.2382,4.2956,6.1496,8.2132],[595.3911,331.7426,1393.2467,1928.6755],[5.0654,4.542,7.9926,9.5346]],[[525.8429,507.2418,867.8053,1073.3887],[10.3751,10.0334,15.283,20.2601],[964.5873,742.0233,1788.0333,2826.5762],[49.894,42.562,81.3574,114.12]],[[719.0795,724.035,1123.0177,1986.0633],[13.0011,11.8577,20.032,23.3264],[1345.9887,1083.3838,2432.469,3783.1214],[77.6746,70.2911,127.6299,154.5889]],[[392.5747,402.2865,753.9985,963.229],[7.6441,6.9346,11.9116,15.5972],[1601.419,1265.566,2583.1609,3660.8017],[102.9537,89.4694,177.7576,207.1826]],[[594.6986,570.9323,936.7199,1300.0476],[10.483,9.8507,16.1511,20.2826],[2910.4634,2769.7637,5030.8748,6870.7789],[108.5718,106.8636,174.7982,220.9007]],[[691.7653,659.0114,1134.396,1485.1974],[13.0098,11.8987,19.7787,25.9427],[3765.7273,3297.6603,7070.3484,9770.0859],[98.6428,105.5988,155.0187,189.8271]],[[105.2454,90.9514,119.4107,385.7537],[12.8851,12.6517,18.4956,23.4439],[511.2869,381.2673,696.2048,955.5615],[32.6342,30.7409,49.7136,77.6241]],[[2129.4301,2224.1571,2465.1786,2909.7638],[6.1725,5.2907,9.6097,11.8369],[2542.2977,2317.8811,3527.4228,5733.0386],[80.6374,76.1755,126.0522,161.5515]]] %}
 <div id="metrics">
 <div role="group" aria-label="TTFT 与 TPOT 统计量">{% for label in ["Mean","P50","P90","P99"] %}<button type="button" data-stat="{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div>
-<small>每组 256 条请求，分位数按线性插值计算。切换仅改变 TTFT 和 TPOT，整机吞吐不变。</small>
+<small>每框架每组 256 条请求，延迟单位 ms，分位数按线性插值计算。切换仅改变 TTFT 和 TPOT，整机吞吐不变。</small>
 {% for gaps in [false,true] %}
 {% if gaps %}<details><summary>全局最大间隔与 Strict SLO · AK 原生发射 / VA 客户端 SSE</summary>{% endif %}
 <div class="ak-scroll" id="{{ 'ak-gaps' if gaps else 'ak67' }}" tabindex="0" role="region" aria-label="67 号机{{ '间隔与达标' if gaps else '吞吐与延迟' }}，可横向滚动">
-<table><thead><tr><th rowspan="2">输入 tokens<br>条数 × 长度</th><th rowspan="2">输出<br>tokens</th><th rowspan="2">并发上限<br>或目标 QPS</th><th rowspan="2">请求数<br>每框架</th>
+<table><thead><tr><th rowspan="2">输入 tokens<br>条数 × 长度</th><th rowspan="2">输出</th><th rowspan="2">并发<br>或 QPS</th>
 {% for name in ['AK','VA'] %}<th scope="colgroup" colspan="{{ 2 if gaps else 3 }}">{{ name }} · {{ 'Engine emit' if name=='AK' else 'HTTP SSE' }}</th>{% endfor %}</tr>
-<tr>{% for n in range(2) %}{% if gaps %}<th>全局 Max gap<br>ms</th><th>Strict SLO<br>达标率</th>{% else %}<th>整机输出<br>tok/s</th><th>TTFT <span class="stat-label">Mean</span><br>ms</th><th>TPOT <span class="stat-label">Mean</span><br>ms</th>{% endif %}{% endfor %}</tr></thead>
+<tr>{% for n in range(2) %}{% if gaps %}<th>全局 Max gap<br>ms</th><th>Strict SLO<br>达标率</th>{% else %}<th>整机<br>tok/s</th><th>TTFT<br><span class="stat-label">Mean</span></th><th>TPOT<br><span class="stat-label">Mean</span></th>{% endif %}{% endfor %}</tr></thead>
 <tbody>
 {% for load,rate,ttft,tpot,gap,slo in points %}
 {% set v=va[loop.index0] %}
 {% set length='混长' if loop.index<=6 else ('1024' if loop.index==7 else '13888') %}
-<tr><td>{{ '192×1024 + 64×13888' if loop.index<=6 else '256×'+length }}</td><td>128</td><td>{{ '%s QPS'|format(load) if 4<=loop.index<=6 else 'C%s'|format(load) }}<small>{{ length }}</small></td><td>256</td>
+<tr><td>{{ '192×1024 + 64×13888' if loop.index<=6 else '256×'+length }}</td><td>128</td><td>{{ '%s QPS'|format(load) if 4<=loop.index<=6 else 'C%s'|format(load) }}<small>{{ length }}</small></td>
 {% if gaps %}<td>{{ '%.3f'|format(gap) }}</td><td>{{ slo }}%</td><td>{{ '%.3f'|format(v[3]) }}</td><td>{{ v[4] }}%</td>
 {% else %}{% set row=latency[loop.index0] %}{% for i in [0,2] %}<td>{{ '%.3f'|format(rate if i==0 else v[0]) }}</td>{% for j in [i,i+1] %}<td data-ms>{{ '%.4f'|format(row[j][0]) }}</td>{% endfor %}{% endfor %}{% endif %}</tr>
 {% endfor %}
@@ -65,7 +65,7 @@ for(const pre of document.querySelectorAll('.bm pre')){
  const button=document.createElement('button')
  button.type='button';button.textContent='复制命令'
  let h=pre.previousElementSibling
- while(h&&h.tagName!=='H2')h=h.previousElementSibling
+ while(h&&h.tagName!=='H4')h=h.previousElementSibling
  if(!h)continue
  h.append(button)
  button.onclick=async()=>{

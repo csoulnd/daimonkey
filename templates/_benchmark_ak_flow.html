@@ -1,46 +1,18 @@
+<figure id="topology" aria-label="AutoKernel 单机四卡预填充与四卡生成">
 <style>
-.bm .ak-map{margin:16px 0;--p:#2878aa;--d:#18836c;--x:#ac7127;font-variant-numeric:tabular-nums}
-:root:not([data-theme=light]) .bm .ak-map{--p:#86bdeb;--d:#71ceaf;--x:#efc17d}
-.ak-map .ak-zone{padding:14px;border:1px solid var(--line);border-left:4px solid var(--role);background:var(--panel)}
-.ak-zone header{display:flex;gap:6px 20px;justify-content:space-between;flex-wrap:wrap;color:var(--role);font:600 14px/1.5 ui-monospace,monospace}
-.ak-steps{display:flex;align-items:center;gap:10px;margin-top:10px}
-.ak-steps b{flex:1;text-align:center;padding:9px 4px;line-height:1.45;font-size:15px;border:1px solid var(--line);border-radius:4px}
-.ak-steps small{display:block;color:var(--dim);font-size:13px;font-weight:400}
-.ak-steps i{color:var(--role);font:22px/1 system-ui}
-.ak-bus{display:grid;grid-template-columns:1fr 210px 1fr;align-items:center;gap:10px;color:var(--x);text-align:center;font:600 14px/1.6 ui-monospace,monospace}
-.ak-bus svg{display:block;width:100%;max-width:210px;margin:auto}
-.ak-bus small{color:var(--dim);display:block;font:13px/1.6 system-ui}
-.ak-map figcaption{font-size:14px;color:var(--dim);margin-top:10px}
-.bm .ak-book{display:table;width:100%;font-size:14px;table-layout:fixed;font-variant-numeric:tabular-nums}
-.bm .ak-book :is(th,td){text-align:right;padding:7px}
-.bm .ak-book :is(th,td):first-child{width:43%;text-align:left}
-.ak-book .meter{display:block;height:5px;margin:6px 0 2px;background:var(--line)}
-.ak-book .meter i{display:block;height:100%;background:var(--role)}
-.bm details summary{cursor:pointer;padding:10px 0;line-height:1.5}
-.bm .ak-links{display:flex;flex-wrap:wrap;gap:6px 20px;margin:12px 0}
-.bm .ak-links a{padding:6px 0}
-@media(max-width:680px){
- .ak-steps{flex-direction:column;gap:3px}.ak-steps b{width:100%;box-sizing:border-box;padding:6px}
- .ak-steps i{transform:rotate(90deg);font-size:18px}
- .ak-bus{grid-template-columns:1fr 1fr;font-size:13px;padding:8px 0}
- .ak-bus svg{grid-column:1/-1;grid-row:2}
- .bm .ak-book :is(th,td){font-size:13px;padding:6px 3px}
-}
+#topology{margin:20px 0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
+#topology section{border:1px solid var(--line);border-top:3px solid var(--role);padding:14px;background:var(--panel)}
+#topology b{color:var(--role)}
+#topology .chips{display:flex;gap:6px;margin:12px 0}
+#topology i{font:600 14px monospace;text-align:center;flex:1;padding:9px 0;background:color-mix(in srgb,var(--role) 10%,transparent);border:1px solid color-mix(in srgb,var(--role) 45%,transparent)}
+#topology span{font-size:24px;color:var(--dim)}
+@media(max-width:680px){ #topology{grid-template-columns:1fr;gap:3px}#topology span{justify-self:center;transform:rotate(90deg)}}
 </style>
-<figure class="ak-map" aria-label="67 号机 AutoKernel 4P4D 计算与交接">
-<div class="ak-zone" style="--role:var(--p)">
-<header><span>P · Prefill　NPU 0–3</span><span>DP4 / EP4 / CP1</span></header>
-<div class="ak-steps"><b>L0–19<small>全长 Prefill</small></b><i>→</i><b>L20 · KV 边界<small>仅投影与索引状态</small></b></div></div>
-<div class="ak-bus"><div>KV blocks + State<small>全局 KV、有效 SWA、索引状态</small></div>
-<svg viewBox="0 0 210 104" role="img" aria-label="四对 HCCL 直连，0 到 4、1 到 5、2 到 6、3 到 7">
-{% for i in range(4) %}<g transform="translate({{ 27+52*i }} 0)" fill="currentColor" font-size="13" text-anchor="middle">
-<text y="17">P{{ i }}</text><path d="M0 23V39M0 64V75" stroke="currentColor" stroke-width="2"/><path d="M-5 74H5L0 82Z"/><text y="98">D{{ i+4 }}</text></g>{% endfor %}
-<path d="M15 39H195V64H15Z" fill="none" stroke="currentColor"/><text x="105" y="56" fill="currentColor" text-anchor="middle" font-size="13">HCCL · 4 × P2P</text>
-</svg>
-<div>Hidden + Residual<small>尾段激活与混合系数 · 最多 140 tokens</small></div></div>
-<div class="ak-zone" style="--role:var(--d)">
-<header><span>D · Tail + Decode　NPU 4–7</span><span>DP4 / EP4 / CP1</span></header>
-<div class="ak-steps"><b>L20–39 · Tail<small>最多 140 个位置 · 补自身 SWA</small></b><i aria-hidden="true">→</i><b>LM Head → 首 token<small>Sampler</small></b><i aria-hidden="true">→</i><b>↻ L0–39 · Decode<small>主模型验证 DFlash 草稿</small></b></div>
-</div>
-<figcaption>四对通道按卡号一一对应。140 限制的是尾段激活长度，全局 KV 仍需按块交接。传输跳过 D 侧尚未写入的滑窗区域。</figcaption>
+<section style="--role:var(--acc)"><b>Prefill · DP4 / EP4</b>
+<div class="chips">{% for n in range(4) %}<i>P{{ n }}</i>{% endfor %}</div>
+L0–19 全长预填充<br>L20 构建共享 KV</section>
+<span aria-hidden="true">⟶</span>
+<section style="--role:var(--up,var(--acc))"><b>Decode · DP4 / EP4</b>
+<div class="chips">{% for n in range(4,8) %}<i>D{{ n }}</i>{% endfor %}</div>
+L20–39 尾段预填充<br>L0–39 逐步生成</section>
 </figure>

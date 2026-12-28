@@ -1,48 +1,47 @@
-**67 号机 · 8 × Ascend 950DT · DeepSeek-V4.1-Flash-1017**　同一台机器上，AutoKernel（AK）把四张卡交给 Prefill，另外四张卡负责首 token 和持续 Decode。vLLM-Ascend（VA）用八卡混部。两套配置都完成了全部请求，达到延迟目标的比例却差异明显。
+本报告比较 AutoKernel（AK）单机 4P4D 与 vLLM-Ascend（VA）八卡混部。两者使用相同的 1017 权重和请求计划，计时位置不同。直接查看 [八组同机对照](#bench) 或 [新 VA 单点](#va-new-16k1k-c13)。
 
+## 1. 实验环境 {#hardware}
 
-## 01　P 算到哪一步，D 接收什么？ {#architecture}
+67 号机配备 8 张 Ascend 950DT，标称每卡 96 GiB，合计 768 GiB。AK 启动时读到每卡可用 HBM 为 91.75 GiB。
 
-[模型张量流](/learn/inference/deepseek-v41-flash#v41-flow) 解释 L19 输出和 L20 投影。这里看单机 4P4D 在哪里切开一次请求。
+<details><summary>对照镜像 · AutoKernel 与 VA r371 nightly</summary>
+<p>AutoKernel · 固定 digest</p><code>autokernel-opensource.tencentcloudcr.com/deepinfer-opensource/autokernel-deepseek-v4.1-flash-dt950-4p4d@sha256:5a09b35dba887c194645afe19493319e29824336568d16f07161cc465bf49e35</code>
+<p>VA r371 · vLLM 0.35.0+empty · VA 0.30.0.post2.dev832+ge5bdf4314</p><code>swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:nightly-ci-main-a5-openeuler-cann9.3.0_20261217171500-20261222-r371</code>
+</details>
+
+<details><summary>单测镜像 · VA 0.1.dev8133+g09b4446c7 · vLLM 0.35.0+empty</summary>
+<p><code>swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222</code></p>
+<p>Image ID <code>sha256:3ef07cc83bd417e4dfb9efdfb320fe18daebb154fc9d0a7e91e072ed2bfbc000</code></p>
+<p>Registry digest <code>sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb</code></p>
+</details>
+
+## 2. AutoKernel 框架分析 {#architecture}
+
+AK 把八张卡分成两组。P 侧只装前 20 层（L0–19）和 L20构建共享 KV 所需的模块。D 侧接续尾段预填充，生成首个 token，此后每步都跑完整 40 层。**半栈节省的是 P 侧权重，D 仍需容纳全模型。**
 
 <!-- flow -->
 
-P 处理全部输入的 L0–19 和 L20 的 KV 边界，不运行完整 L20，也不加载 LM Head、采样器或 NextN。它把全局 KV、有效滑窗、索引和状态交给 D，同时传 `min(T, 140)` 个位置的 Hidden、四路 Residual 和混合系数。**1024 个位置中，只有 884–1023 的激活继续跑后半栈；更早的内容仍可通过全局 KV 被选中。**
+### D 侧怎样留出 KV 空间？ {#memory}
 
-D 在尾段执行 L20–39，补出自己的局部窗口，再从最后位置聚合、归一化、经 LM Head 采样得到首个输出。生成第 2 个输出时，首个输出 token 从 L0 进入完整 40 层。后续每个新位置仍需完整主干验证，DFlash 可以把多个候选放进同一步。
+D 侧把 FP4 专家权重按 EP4 分片，词表嵌入按行分片。约 189 GiB 的 Engram 表由主机 DDR 共享，P 在卡上保留 10% 热表，D 不留热表。D 用紧凑 KV 布局，在较小的缓存预算内维持生成槽位。
 
-有界重放依赖窗口、回溯余量和具体实现。140 是这套配置的保留长度，不是任意模型截断后都等价的数学结论。验证时应按 [DeepInfer 的 mask / compact 对照](https://github.com/deepseek-ai/DeepInfer/blob/main/examples/yoco/README.md)检查结果。本轮没有重跑该验证。
+| 单卡读数（GiB） | Prefill | Decode |
+|---|---:|---:|
+| 模型加载后 Torch 占用 | 39.432 | 78.657 |
+| Profile 后 KV 预算 | 26.99 | 5.02 |
+| 实际 KV 分配 | 26 | 5 |
 
-AK 在这套实现中将两段放到不同卡组，用 [HCCL 分段交接](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/hccl_bridge.py#L145-L163)。省下的主要是 **P 端后半模型驻留和长前缀的后半栈计算**。D 仍要存全套主干，不能据此推导它比同样 DP4/EP4 的混部实现少用权重。本次也未测 VA DP4/EP4。
+三行取自不同阶段，不能累加。实际分配分别为 244,784 和 47,066 个物理块，块数不代表同时活跃的序列数。
 
-## 同样有 91.75 GiB 可用 HBM，D 为什么只分到 5 GiB KV？ {#memory}
+<span id="reading"></span>模型原理见 [四路残差与 mHC](/learn/inference/mhc)、[L19 → L20 张量流](/learn/inference/deepseek-v41-flash#v41-flow) 和 [单层结构](/learn/inference/deepseek-v41-flash#3-模型结构细节)。
 
-下表是各角色的**单卡**记录。设备初占、Torch 统计、profile 峰值与缓存预算取自不同口径和阶段，不能纵向相加。条长以 91.75 GiB 为满刻度，分别表示加载后 Torch 占用和实际 KV 分配。
+## 3. 部署与参数 {#deployment}
 
-<div class="ak-map">
-<table class="ak-book" aria-label="单卡显存各阶段读数，容量单位 GiB">
-<thead><tr><th>阶段 / GiB</th><th>P · 单卡</th><th>D · 单卡</th></tr></thead>
-<tbody>
-<tr><td>可用 HBM</td><td>91.75</td><td>91.75</td></tr>
-<tr><td>模型加载后 Torch</td><td>39.432<span class="meter"><i style="--role:var(--p);width:42.98%"></i></span></td><td>78.657<span class="meter"><i style="--role:var(--d);width:85.73%"></i></span></td></tr>
-<tr><td>设备初占</td><td>48.218</td><td>82.257</td></tr>
-<tr><td>Profile 峰值 Torch</td><td>42.02</td><td>79.11</td></tr>
-<tr><td>非 Torch</td><td>8.81</td><td>3.64</td></tr>
-<tr><td>KV 预算</td><td>26.99</td><td>5.02</td></tr>
-<tr><td>实际 KV 分配</td><td>26<span class="meter"><i style="--role:var(--p);width:28.34%"></i></span></td><td>5<span class="meter"><i style="--role:var(--d);width:5.45%"></i></span></td></tr>
-<tr><td>块数（128 tokens/块）</td><td>244,784</td><td>47,066</td></tr>
-</tbody></table>
-</div>
+容器内模型路径为 `/models/DeepSeek-V4.1-Flash-1017`。以下容器需要设备权限，仅在受信任的专用主机上使用。
 
-D 卡加载后 Torch 占用已经比 P 多 39.225 GiB。按每块 114,048 B 复核，`47,066 × 114,048 ÷ 2³⁰ ≈ 5.00 GiB`。它是预分配池，不能用单 rank 的 12 × 258 个活跃槽逻辑块替代。
+### 3.1　AutoKernel
 
-- **权重**　FP4 路由专家按 EP4 分片，每个专家层每卡约 96 个路由专家，其余主权重以 FP8 为主。Embedding 按词表行切分，D 每卡约 0.31 GiB，另用约 0.04 GiB 接收 UB 单边查表结果。
-- **Engram**　八卡共享主机 DDR 中一份约 189 GiB 参数表。P 常驻 10% 热行，每卡约 4.58 GiB，另有 0.33 GiB 接收与缩放数据。D 不留热行，相关缓冲约 0.02 GiB。这是参数查表，和请求 KV 分开计。
-- **缓存**　稀疏 FP4 与 MXFP8 滑窗采用紧凑布局，本次回退到 2 MiB 大页。D 与 VA 的利用率配置分别为 96% 和 90%，仅这一差值就对应 `91.75 × 0.06 = 5.505 GiB` 的名义预算差，不能当作实际节省量。
-
-## 02　部署与参数 {#deployment}
-
-容器内权重路径　`/models/DeepSeek-V4.1-Flash-1017`
+原生 runner 同时初始化引擎和执行测试，不启动 HTTP 服务。最大长度 32,768。每个 D rank 有 12 个槽，四卡共 48 个，不能直接当作客户端并发。
 
 <details id="ak-commands" markdown="1"><summary><strong>AK · 4aaa869f · P / D 各 DP4、EP4、CP1</strong></summary>
 
@@ -62,14 +61,14 @@ P/D 均为 DP4、EP4、CP1。该版本 worker 内置 P/D 批次 token 上限 16,
 
 主机准备 1017 模型目录、工作区和本机 rootinfo。容器内读取 <code>/datasets</code> 下的 workload_eval.json 和 workload_warmup.json，定长用对应子目录，结果写入挂载的 runs。实测冻结输入与到达计划未随脚本分发。
 
-## AutoKernel · 拉取镜像 {#image}
+#### AutoKernel · 拉取镜像 {#image}
 
 ```bash
 export IMAGE_TAG=autokernel-opensource.tencentcloudcr.com/deepinfer-opensource/autokernel-deepseek-v4.1-flash-dt950-4p4d@sha256:5a09b35dba887c194645afe19493319e29824336568d16f07161cc465bf49e35
 docker pull "$IMAGE_TAG"
 ```
 
-## 启动固定容器 {#deploy}
+#### 启动固定容器 {#deploy}
 
 67 号机按原路径只读挂载本机 rootinfo。手动操作时给脚本追加 `--prepare-only`，进入输出的工作目录。全流程脚本已自动执行以下步骤，无需重复启动。
 
@@ -83,7 +82,7 @@ docker compose --env-file test-configs/compose.env \
 docker exec -it -w /workspace/autokernel-deepseek-v4.1-flash-dt950-4p4d autokernel-4p4d bash
 ```
 
-## 同一容器 Shell 内执行 {#run}
+#### 同一容器 Shell 内执行 {#run}
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
@@ -94,7 +93,7 @@ AK_SHM=$(mktemp -d /dev/shm/ak-4p4d.XXXXXXXXXXXX)
 
 Compose 注入 `DEEPINFER_ACCELERATOR=ascend` 和 `DEEPINFER_MODEL_DIR=/models/DeepSeek-V4.1-Flash-1017`。TILELANG_CACHE_ROOT 持久化编译缓存，两种模式各留一份约 189 GiB 的 Engram 共享表，需另留运行余量。
 
-## Offline {#offline}
+#### Offline {#offline}
 
 ```bash
 export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/offline.bin"
@@ -104,7 +103,7 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 
   --warmup /datasets/workload_warmup.json --output-dir runs/offline
 ```
 
-## Online {#online}
+#### Online {#online}
 
 ```bash
 export DEEPINFER_ENGRAM_SHM_PATH="$AK_SHM/online.bin"
@@ -116,7 +115,7 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode online --qps 5 10 13 \
 
 原生 runner 直接初始化引擎。67 号机复用同一容器和 TileLang 缓存，保留混长 C1 首点。
 
-## 定长 1024 或 13888 → 128 · C16 {#fixed}
+#### 定长 1024 或 13888 → 128 · C16 {#fixed}
 
 ```bash
 N=1024  # 长输入改为 13888
@@ -129,13 +128,25 @@ python benchmarks/run_dt950_bench.py --system 4p4d --mode offline --concurrency 
 
 </details>
 
+### 3.2　vLLM-Ascend
+
+两次均为 DP8 / TP1 / EP8 混部。新镜像用 1M 长度上限测试 C13，八组对照用 r371 和 32K 上限。两套启动参数分列，避免混用。
+
+<details id="va-latest"><summary><strong>VA 新镜像 · 服务配置与启动条件</strong></summary>
+<h4>拉取单测镜像</h4>
+<pre><code>docker pull swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222</code></pre>
+<p>仅用 MODEL_PATH 将脚本默认 1214 换为 1017。DP8 / TP1 / EP8，模型上限 1,048,576，调度 4096 / 64，block 128，HBM 0.90，CPU 共享 Engram、FULL_DECODE_ONLY、DSpark 5。GLOO 走 lo，启用 Fastokens、ASCEND_LOCAL_COMM_RES 1.3 和 CANNBOTDSL 缓存。未指定 1P1D 专用 FlashMLA 后端，未开外部池或额外 scale-out。</p>
+
+<p>容器挂载本机设备、驱动和模型目录。此处记录启动配置，未附本次完整容器及起服脚本。服务就绪后使用第 4.2 节的 AISBench 命令。</p>
+</details>
+
 <details id="va"><summary><strong>VA · r371 nightly · vLLM 0.35.0 · DP8、TP1、EP8</strong></summary>
 <p>单机混部 DP8 / TP1 / EP8，1017 权重，32K 上下文。实测为 nightly，core <code>0.35.0+empty</code>，VA <code>0.30.0.post2.dev832+ge5bdf4314</code>，非正式版或 RC1。</p>
 <p>本地镜像 ID <code>sha256:0e58904a9742af45b26b53ffd958076b407d3335675ed157b1f2597463a24891</code></p>
-<p>CANN 9.3.0.P250 · torch-npu 2.13.0.post1+dev20261216 · DeepGEMM 0.1.6+gfd5d22d.p2.cann9.3.0.20261217171500</p>
-<h2>VA · 主机启动容器</h2>
+<h4>VA · 主机启动容器</h4>
 <p>按实测参数整理的 Bash 示例，仅在可信专用机使用。先指定主机模型目录 MODEL_DIR 和工作区 WORKDIR。核对本机设备、驱动及 UB 配置文件，ROOTINFO 在容器内保持同一路径。使用独立 IPC。</p>
 <pre><code>IMAGE=swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:nightly-ci-main-a5-openeuler-cann9.3.0_20261217171500-20261222-r371
+docker pull "$IMAGE"
 ROOTINFO=/home/cann/atlas_850_2_uboe.json
 docker run -it --runtime runc --net=host --shm-size=512g \
   --ulimit memlock=-1:-1 --cap-add IPC_LOCK --privileged \
@@ -149,7 +160,7 @@ docker run -it --runtime runc --net=host --shm-size=512g \
   -v /etc/hccn.conf:/etc/hccn.conf:ro -v "$ROOTINFO:$ROOTINFO:ro" \
   -v "${MODEL_DIR:?}:/models/DeepSeek-V4.1-Flash-1017:ro" \
   -v "${WORKDIR:?}:/work" --entrypoint /bin/bash "$IMAGE"</code></pre>
-<h2>VA · 容器内启动</h2>
+<h4>VA · 容器内启动</h4>
 <pre><code>source /usr/local/Ascend/ascend-toolkit/set_env.sh
 source /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh
 source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
@@ -167,7 +178,7 @@ env VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_V2_MODEL_RUNNER=1 \
   --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
   --speculative-config '{"method":"dspark","num_speculative_tokens":5}' \
   --additional-config '{"multistream_overlap_shared_expert":true,"combine_quant_mode":4}' --enable-scale-out</code></pre>
-<h2>VA · 主机回放</h2>
+<h4>VA · 主机回放</h4>
 <p>使用 <code>/inference/v1/generate</code> 的 Token ID 接口。长短各一次非流式冒烟验证，回显输入逐 token 一致，各输出 128 token。以下以 <code>$WORKDIR</code> 代指实验工作区，专用回放脚本和冻结数据未随 AK 脚本提供。</p>
 <pre><code>python3 -u "$WORKDIR/scripts/replay_http.py" --base http://127.0.0.1:18080 \
   --group all --route auto --output-dir "$WORKDIR/log/tests/baseline-20261228-67-r02/round-01"</code></pre>
@@ -175,21 +186,30 @@ env VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_V2_MODEL_RUNNER=1 \
 <p>本轮为统一权重使用 1017 和 32768 上限，文档为 1214 和 1048576。现场使用 r371 nightly，另设本地端口、日志环境和 --enable-scale-out。未验证文档中的 28 Cube 预览镜像在 1017 单机上的表现。</p>
 </details>
 
-## 03　67 号机 · 12 月 28 日实测 {#bench}
+## 4. 数据对比 {#bench}
 
-<!-- ais-c13 -->
+### 4.1　同机八组对照 · AK 与 VA r371 {#old-cases}
 
-> **同机、同 case，测试工具与计时边界不同。两套配置均未证明为最优。** AK 用 `run_dt950_bench.py` 记录引擎发射，VA 用自编 `replay_http.py` 记录 HTTP SSE 内容事件。本轮未用 AISBench 或 vLLM benchmark。两边复用相同请求和 token IDs，固定生成 128 tokens，不因 EOS 提前结束。
+两套配置合计 **4096/4096 成功**。每点 256 条，输出 128 tokens。C 表示闭环并发上限，QPS 表示 Poisson 目标到达率。三组开放到达逐条复用同一计划，时间差为 0。
 
-**AutoKernel（AK）与 vLLM-Ascend（VA）各 8 点，合计 4096/4096 成功。** 每点 256 条，均输出 128 tokens。混长输入为 192 × 1024 加 64 × 13888。C 为闭环并发上限，QPS 为到达目标。
-
-三组 Online 逐请求回放 AK 的 Poisson 计划，最大计划时间差 0 s。5 / 10 / 13 QPS 下 VA 实际在途均值与峰值分别为 73.31 / 106、131.37 / 209、148.38 / 246。
-
-**同输入不保证同一条生成轨迹。** 2048 对请求的编号、输入长度与输出长度均对齐。两边用 greedy，VA 通过 TITO 传 token IDs（temperature 0、top_p 1、detokenize 关闭、ignore_eos）。首 token 一致 **1513 / 2048（73.88%）**，完整 128 个 ID 一致 **129 / 2048（6.30%）**。后续专家路由和投机接受率可能随轨迹改变。不同镜像与执行路径下的输出差异不构成精度判定，本轮未做语义准确率测试。
+AK 用原生 `run_dt950_bench.py`，VA 用 `replay_http.py`。前者记录引擎发射，后者记录客户端收到有效内容的 SSE 事件。此表反映两套配置的实测表现，不能视作同一工具的最优基线。
 
 <!-- results -->
 
-### 定长 C16 的差距主要在首 token 之后
+三组 Online 负载（5 / 10 / 13 QPS）下，r371 的平均在途请求数分别为 73.31、131.37、148.38，峰值为 106、209、246。目标 QPS 不等于并发数。
+
+<!-- ais-c13 -->
+
+
+## 5. 实验进展分析 {#progress}
+
+混长 C16 下，AK 和 VA r371 都完成了 256 条请求，分别有 256 条和 1 条达到三项延迟阈值。定长 C16 下，短、长输入平均请求时长差额的 **86% 和 96% 出现在首 token 之后**。计时边界、调度和投机路径同时变化，无法分离出 4P4D 的单项收益。
+
+**同输入不保证同一条生成轨迹。** 2048 对请求的编号、输入长度与输出长度均对齐。两边用 greedy，VA 通过 TITO 传 token IDs（temperature 0、top_p 1、detokenize 关闭、ignore_eos）。首 token 一致 **1513 / 2048（73.88%）**，完整 128 个 ID 一致 **129 / 2048（6.30%）**。后续专家路由和投机接受率可能随轨迹改变。不同镜像与执行路径下的输出差异不构成精度判定，本轮未做语义准确率测试。
+
+八组对照与新镜像单点均已结束，17:59 确认八卡释放。新 VA 的样本与预热尚未对齐其他基线，也没有 AK 同负载结果。
+
+<details markdown="1"><summary>定长时延分解与日志证据</summary>
 
 每条请求输出 128 个 token。首个 token 等待计入 TTFT，余下 127 个间隔合计为 `127 × TPOT`。下表取逐请求**均值**，使用未舍入值计算，不能把各阶段的 P90 相加。最后一列是整组 256 条请求的墙钟时间。
 
@@ -212,47 +232,33 @@ env VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_V2_MODEL_RUNNER=1 \
 
 </details>
 
-### 对照能说明什么？
+</details>
 
-混长 C16 下，AK 与 VA 都成功返回 256 条，但分别有 **256 条和 1 条**同时达到三项延迟阈值。13 QPS 时 VA 的在途峰值达 246，TTFT P90 为 7.07 s。吞吐、排队和逐请求达标必须分开看，仅凭客户端时间不能定位某个算子。
+<details id="migration" markdown="1"><summary>下一步 · 迁移候选与验证依据</summary>
 
-本次比较的是 **固定 4P4D 与 DP8 / TP1 / EP8 混部两套完整配置**。VA 使用 nightly，显式关闭 SWA bounded replay，草稿为 DSpark 5 步。并行度、显存预算、调度、投机路径和计时边界均不同。八点数据不能分解出 YoCo 或任一融合的单项贡献，未做额外消融。
-
-## 04　迁移到 vLLM-Ascend，先查什么？ {#migration}
-
-以下是**静态审查与未来验收条件**。以 [实测镜像对应代码](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/worker/v2/model_runner.py#L1500-L1565) 为基准。[950 路线图](https://github.com/vllm-project/vllm-ascend/issues/24571) 中合入的功能不保证这条命令实际采用。AK 作者的[独立微基准](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/README.md#L185-L188)也不计入上表。
-
-### P0　先辨认已执行的路径
+#### P0　先辨认已执行的路径
 
 本次 VA 没有显式指定 attention、linear 或 sparse indexer top-k 后端。应先核对启动选择、实际 kernel、权重打包、图捕获及回退记录，再评估是否需要改代码。特别区分已合入的输入投影和 WoA/WoB（#24599）、C1/C2 的 MQA 与 DeepSelect（#24482）、POD A4W4 MegaMoE（#25709）和仍属草案的 [target/draft 槽位打包](https://github.com/vllm-project/vllm-ascend/pull/24623)。
 
-### P1　把融合与数值补偿拆开验证
+#### P1　把融合与数值补偿拆开验证
 
 **QKV。** VA 的 [pack_qkv_weights → project_qkv → project_decode_qkv](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/models/deepseek_v41/input_projections.py#L32-L153) 已有 K32 FP8 打包、DeepGEMM、归一化与转换、SWA 并流写和 Q-B 投影。未确认存在 [AK 的内部 2× 缩放](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/model_executor/models/v4_modules/v41f_projections.py#L62-L85)，直接折半可能改错数值。仅在确认内核契约后改局部投影，核对 Q、索引查询、KV 字节、RoPE 边界及图内外回退，再看 TPOT。
 
 **树验证。** VA 的 DSpark 5 步不代表已回收空行。[V4.1 树解码开发 PR](https://github.com/vllm-project/vllm-ascend/pull/28454) 展示 1017 的 28 层路径，尚不能证明完整 40 层端到端收益。优先评估复用其写时复制和回滚机制，再试 [TreeSpark](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/model_executor/models/mtp/treespark.py#L141-L188) 在空行至少 2 且占图容量至少 12.5%、活跃序列及缓存满足限制时填入低置信位置的兄弟分支。需限制暂存预算，核对贪心逐 token、随机采样分布、拒绝后 C2 / Engram 状态，联看接受长度、单步耗时、ITL 和额外 HBM。接受更多也可能更慢。
 
-### P2　容量优化要看能否多容纳有效请求
+#### P2　容量优化要看能否多容纳有效请求
 
 - **KV 页布局**　VA [A5 packed cache](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/models/deepseek_v41/cache_config.py#L32-L90) 已有 FP8 滑窗与 FP4 长程缓存。含 scale 的默认记录分别为 544 / 320 B，[FlashMLA](https://github.com/vllm-project/vllm-ascend/pull/24599) 特化为 528 / 288 B。单行不能与 AK 整块 114,048 B 相除。先核对 128-token 块、算子 ABI、TP/PP/PCP/DCP 均为 1、关闭 SP 等适用条件。变更读写两端布局前，按相同逻辑覆盖验证每请求字节、有效槽数、精度与图稳定性。
 - **Engram**　VA 本次已用 CPU offload 和 DP 共享。[跨 DP HBM 行分片](https://github.com/vllm-project/vllm-ascend/pull/24606) 依赖 DeepEP 和图支持，要求启用 embedding_across_dp、关闭 DP 共享内存且 TP/PCP/DCP 为 1。AK 可借鉴的是 P 热行预取与晋升、D 不驻留的差异策略。混部没有固定 P/D 卡，先核对热度分布，再衡量命中、DDR 流量、查表 P99 和挤出的 KV。
 - **普通词嵌入**　VA 已有 [跨 DP 分片](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/ops/vocab_parallel_embedding.py#L400-L430)，先核对 embedding_tensor_parallel_size。其路径是收集 ID、本地查表、ReduceScatter。改成 UB 单边取行涉及通信和图重放，需比较临时缓冲、填充及延迟，覆盖空闲 rank、主草稿共享、远端失败与回退。
 - **长短聚批**　Chunked Prefill 控制计算切块，[ShortRequestFirst](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/user_guide/feature_guide/short_request_first.html) 才管优先级。RC 文档中默认关闭，支持混部和独立 P，不支持独立 D。先评估 threshold 和 long_max_wait_ms。再考虑 [AK 的五整数跨 DP 投票](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/adaptive_scheduler.py#L1-L91)，积压时将已到请求的查找范围由 4 扩到 12，聚合同长输入。比较短长 TTFT、队列尾部、跨卡步长差和长请求饥饿风险。
 
-### P3　改写交接协议之前，先比较两种重放代价
+#### P3　改写交接协议之前，先比较两种重放代价
 
 [核心 RFC 57383](https://github.com/vllm-project/vllm/issues/57383) 让 P 处理前 N−W 个位置。[RFC 57738](https://github.com/vllm-project/vllm/issues/57738) 让 P 处理整段并传全局 KV，D 从 H−W 重放到 N。N 为输入长度，W 为窗口，H 是对齐后的命中边界，重算长度未必等于 128。两者仍是提案。有界重放本身也不会自动卸掉 P 的后半权重。
 
 AK 直接传尾段 Hidden 与 Residual，减少 D 前半栈重算，代价是同时协调分段权重、KV / SWA / 索引状态、激活与请求元数据。需联改 ModelRunner、调度器和 KV connector，验证异构 DP/EP 映射、取消、超时、重试与状态回收。应先比较重算时间、交接流量、D 的 ITL 与端到端达标率。固定槽有利于图形状稳定，也可能闲置容量，不能直接取代分页调度。
 
-## 05　从模型图读到实际执行 {#reading}
-
-[四路残差与 Single-Pass](/learn/inference/mhc) · [架构总览](/learn/inference/deepseek-v41-flash#2-模型架构总览) · [单层计算](/learn/inference/deepseek-v41-flash#3-模型结构细节) · [张量流](/learn/inference/deepseek-v41-flash#v41-flow)
-
-模型级约 890 B/token 的估算与[本次分配的单卡 KV 空间](#memory)口径不同。跨卡交接和尾段长度以本报告的配置为准。
-
-## 06　实验进展 {#progress}
-
-17:53 新 VA 完成独立 C13 测试，17:59 确认八卡释放。此前原对照 16/16 个测点完成，VA 回放正常退出。北京时间 16:17 八卡已释放，容器停止并保留，日志和编译缓存留存。本轮原始对照到此结束，未追加消融，迁移开发与验证尚未开始。
+</details>
 
 <!-- historical -->
