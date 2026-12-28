@@ -7,14 +7,14 @@
 #ais-zoom{width:96vw;max-width:1550px;box-sizing:border-box;padding:10px;background:var(--panel);color:inherit;border:1px solid var(--line)}
 #ais-zoom::backdrop{background:#000b}
 .ais-pan{overflow:auto;max-height:73dvh;margin-top:8px}
-.bm #ais-zoom.zoom img{width:1490px;max-width:none}
+.bm #ais-zoom.zoom img{width:1700px;max-width:none}
 body:has(#ais-zoom[open]){overflow:hidden}
 
 @media(max-width:1150px){.report-menu a{padding:9px 0}.report-menu summary{padding:10px 0}}
 </style>
 <aside class="kb-toc"><details class="report-menu"><summary>本文目录</summary>
 <nav class="toc" aria-label="报告章节"><ul>
-{% for id,title in [('hardware','1. 实验环境'),('architecture','2. AutoKernel 框架分析'),('deployment','3. 部署与参数'),('bench','4. 数据对比'),('old-cases','4.1　同机八组'),('ak-online-check','作者吞吐对照'),('va-new-16k1k-c13','4.2　新 VA · C13'),('ak-16k1k-c13','4.3　AK · C13'),('progress','5. 实验进展分析')] %}
+{% for id,title in [('hardware','1. 实验环境'),('architecture','2. AutoKernel 框架分析'),('memory-window','显存与上下文'),('deployment','3. 部署与参数'),('bench','4. 数据对比'),('ak-online-check','A　作者吞吐复现'),('va-new-16k1k-c13','B　新 VA 基线'),('ak-va-current','C　性能对比'),('progress','5. 实验进展分析')] %}
 <li><a href="#{{ id }}">{{ title }}</a></li>
 {% endfor %}
 </ul></nav></details></aside>

@@ -12,7 +12,7 @@ LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='AutoKernel 框架技术报告与性能分析',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='16K / 1K · C13 · AK 52/52、VA 130/130 成功 ｜ 八组对照 4096/4096 成功',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='新 VA 已验收 3/9 · 16K / 1K C13 两端各 52/52 成功',
          mode='DeepSeek-V4.1-Flash-1017 · AutoKernel 4P4D 与 vLLM-Ascend 混部'),
 ]
 
@@ -72,7 +72,7 @@ def build(dist):
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
             if r['slug'] == 'autokernel-4p4d':
                 evidence = ROOT / 'content/test-reports'
-                for name in ('ais67-c13.png', 'ais67-c13.csv'):
+                for name in ('ais67-c13.png', 'ais67-c13.csv', 'ais67-c13-52.png'):
                     (dist/'test-reports').mkdir(exist_ok=True, parents=True)
                     (dist/'test-reports'/name).write_bytes((evidence/name).read_bytes())
                 with (evidence/'ais67-c13.csv').open(encoding='utf-8-sig') as fp:

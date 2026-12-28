@@ -17,15 +17,20 @@ class Reports(unittest.TestCase):
                 self.assertIn('id="'+marker+'"', detail)
             for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('deepseek-v41-flash#v41-flow', '四路残差与 mHC', '10.240949', '9.457 s（96%）', '47,066', '244,784', '39.432', '78.657', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
+            for marker in ('deepseek-v41-flash#v41-flow', '四路残差与 mHC', '10.240949', '9.457 s（96%）', '47,066', '244,784', '39.43', '78.66', '89.72–90.47', '17,408', '7.74×', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
                 self.assertIn(marker, detail)
             self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
             self.assertNotIn('93 号机', detail)
-            self.assertGreater(detail.index('id="va-new-16k1k-c13"'), detail.index('id="old-cases"'))
+            self.assertLess(detail.index('id="va-new-16k1k-c13"'), detail.index('id="old-cases"'))
             for value in ('647.8428','130 / 130','5148.5','55.2312','ais-zoom','report-menu'):
                 self.assertIn(value, detail)
             for ext in ('png','csv'):
                 self.assertTrue((root/'test-reports'/('ais67-c13.'+ext)).is_file())
+            self.assertEqual(detail.count('>刷新中</td>'), 6)
+            self.assertIn('734.6698',detail)
+            self.assertIn('269.2962',detail)
+            self.assertIn('104.6950',detail)
+            self.assertIn('ais67-c13-52.png',detail)
             self.assertNotIn('ak-lab', detail)
             self.assertEqual(detail.count('<pre>'), 13)
             latest = detail.split('id="va-latest"')[1].split('</details>')[0]

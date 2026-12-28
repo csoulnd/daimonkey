@@ -1,4 +1,4 @@
-本报告比较 AutoKernel（AK）单机 4P4D 与 vLLM-Ascend（VA）八卡混部。八组对照使用相同的 1017 权重和请求计划，计时位置不同。直接查看 [八组同机对照](#bench)、[作者吞吐对照](#ak-online-check) 或 [AK 定长 C13](#ak-16k1k-c13)。
+本报告比较 AutoKernel（AK）单机 4P4D 与 vLLM-Ascend（VA）八卡混部。查看 [作者吞吐复现](#ak-online-check)、[新 VA 基线](#va-new-16k1k-c13) 和 [九组性能对照](#ak-va-current)。
 
 ## 1. 实验环境 {#hardware}
 
@@ -25,13 +25,27 @@ AK 把八张卡分成两组。P 侧只装前 20 层（L0–19）和 L20构建共
 
 D 侧把 FP4 专家权重按 EP4 分片，词表嵌入按行分片。约 189 GiB 的 Engram 表由主机 DDR 共享，P 在卡上保留 10% 热表，D 不留热表。D 用紧凑 KV 布局，在较小的缓存预算内维持生成槽位。
 
-| 单卡读数（GiB） | Prefill | Decode |
-|---|---:|---:|
-| 模型加载后 Torch 占用 | 39.432 | 78.657 |
-| Profile 后 KV 预算 | 26.99 | 5.02 |
-| 实际 KV 分配 | 26 | 5 |
+### 两个框架各占多少显存，能跑多长的上下文？ {#memory-window}
 
-三行取自不同阶段，不能累加。实际分配分别为 244,784 和 47,066 个物理块，块数不代表同时活跃的序列数。
+**两端实际验证的最长请求均为 17,408 tokens（16,384 输入 + 1,024 输出）。** AK 的 D 侧用 EP4 承担完整模型，VA 混部用 EP8 分摊专家。两边的加载统计定义不同，不能直接相减得到权重节省量。
+
+| 67 号机 · 每卡 GiB | AK P · EP4 | AK D · EP4 | 新 VA · EP8 |
+|---|---:|---:|---:|
+| 加载记录 | 39.43 初始 Torch | 78.66 初始 Torch | 46.52 权重 |
+| Profile 峰值 | 42.02 Torch | 79.11 Torch | 1.31 激活 |
+| 非 Torch | 8.82–8.83 | 3.66 | 4.99 |
+| KV 分配记录 | 26.000 | 5.000 | 29.76 |
+| 负载中整卡 HBM | 未采样 | 未采样 | 89.72–90.47 |
+| 配置上限（tokens/请求） | 32,768 | 32,768 | 1,048,576 |
+
+VA 整卡值取 19:55 定长 13888 → 128 测试时八卡的 npu-smi 快照，含系统底座。各行不可累加。**1 Mi tokens 是 VA 配置上限，7.74× 是单个 DP 引擎的容量估算，均未做满长验证。**
+
+<details markdown="1"><summary>核对显存预算、块数和槽位限制</summary>
+
+- **AK**　16K / 1K 运行的 Profile 初始设备占用 P 48.24、D 82.28 GiB。P / D 各有 244,784 / 47,066 个物理块，每块 128 tokens、114,048 B，D 含 8 个 scratch 块。P 每步预算 16,384 tokens。D 每 rank 12 个槽，按空池计算每槽上限 `min(258, floor((47066−2)/13)) = 258` 块。空池余量不会解除源码中的 32K 限制。
+- **VA**　每卡可用 91.75 GiB，按 90% 预算约 82.58 GiB。图占 1.02 GiB，预热后 Torch reserved / allocated 分别为 77.56 / 76.82 GiB。各 DP 引擎日志估算 KV 容量 8,116,206–8,117,146 tokens，不能把八个引擎的容量合成一条请求的窗口。
+
+</details>
 
 <span id="reading"></span>模型原理见 [四路残差与 mHC](/learn/inference/mhc)、[L19 → L20 张量流](/learn/inference/deepseek-v41-flash#v41-flow) 和 [单层结构](/learn/inference/deepseek-v41-flash#3-模型结构细节)。
 
@@ -179,7 +193,7 @@ vllm serve "$MODEL_PATH" --host 0.0.0.0 --port 8000 --served-model-name dsv41 \
   --enable-auto-tool-choice --trust-remote-code --no-swa-bounded-replay \
   --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' --speculative-config '{"method":"dspark","num_speculative_tokens":5}' \
   --additional-config '{"multistream_overlap_shared_expert":true,"combine_quant_mode":4}'</code></pre>
-<p>服务就绪后，按<a href="#va-new-16k1k-c13">第 4.2 节</a>的 AISBench 命令测试。</p>
+<p><a href="#va-new-16k1k-c13">第 4 节 B</a>查看 AISBench 基线。折叠的首轮命令对应 130 条。</p>
 </details>
 
 <details id="va"><summary><strong>VA · r371 nightly · vLLM 0.35.0 · DP8、TP1、EP8</strong></summary>
@@ -230,17 +244,7 @@ env VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_V2_MODEL_RUNNER=1 \
 
 ## 4. 数据对比 {#bench}
 
-### 4.1　同机八组对照 · AK 与 VA r371 {#old-cases}
-
-两套配置合计 **4096/4096 成功**。每点 256 条，输出 128 tokens。C 表示闭环并发上限，QPS 表示 Poisson 目标到达率。三组开放到达逐条复用同一计划，时间差为 0。
-
-AK 用原生 `run_dt950_bench.py`，VA 用 `replay_http.py`。前者记录引擎发射，后者记录客户端收到有效内容的 SSE 事件。此表反映两套配置的实测表现，不能视作同一工具的最优基线。
-
-<!-- results -->
-
-三组 Online 负载（5 / 10 / 13 QPS）下，r371 的平均在途请求数分别为 73.31、131.37、148.38，峰值为 106、209、246。目标 QPS 不等于并发数。
-
-#### 作者公布的整机吞吐，67 号机跑到了多少？ {#ak-online-check}
+### A　AutoKernel 作者吞吐复现 {#ak-online-check}
 
 | 目标 QPS | 作者 AK（tok/s） | 67 号机 AK（tok/s） | 相对原文 |
 |---:|---:|---:|---:|
@@ -251,7 +255,44 @@ AK 用原生 `run_dt950_bench.py`，VA 用 `replay_http.py`。前者记录引擎
 
 <!-- ais-c13 -->
 
-### 4.3　AutoKernel 定长实测 · 16384 → 1024 · C13 {#ak-16k1k-c13}
+### C　AutoKernel 与新 VA 性能对比 {#ak-va-current}
+
+下表均为整机输出吞吐（tok/s）。样本数按 AK / VA 排列。混长输入按 3∶1 分配 1024 和 13888 tokens。C 为闭环并发上限，QPS 为开环目标到达率。
+
+| 输入 → 输出 | 负载 | 样本数 | AK | 新 VA |
+|---|---|---:|---:|---:|
+| 混长 → 128 | C1 | 256 / 4 | 151.7851 | 104.6950 |
+| 混长 → 128 | C16 | 256 / 64 | 1088.5054 | 269.2962 |
+| 混长 → 128 | C32 | 256 / — | 1625.0990 | 刷新中 |
+| 混长 → 128 | 5 QPS | 256 / — | 671.8327 | 刷新中 |
+| 混长 → 128 | 10 QPS | 256 / — | 1197.2428 | 刷新中 |
+| 混长 → 128 | 13 QPS | 256 / — | 1565.5118 | 刷新中 |
+| 1024 → 128 | C16 | 256 / — | 1143.7111 | 刷新中 |
+| 13888 → 128 | C16 | 256 / — | 686.7513 | 刷新中 |
+| 16384 → 1024 | C13 | 52 / 52 | 1908.7376 | 734.6698 |
+
+**混长闭环**用 AISBench 输入适配器还原 AK 冻结的 token ID 数组，含隔离前缀，保留原生 SSE 请求和统计。新 VA 正式样本取前 4 / 64 条，分别为 3 短 1 长、48 短 16 长，独立预热 16 条不计入。C1 只有 4 条，不据此判断稳定尾延迟。AK C1 保留首次 JIT 同期的 32.586 s 异常间隔。
+
+<details markdown="1"><summary>新 VA 混长延迟 · C1 成功 4/4，C16 成功 64/64</summary>
+
+| 负载 · ms | Mean | P50 | P90 | P99 |
+|---|---:|---:|---:|---:|
+| C1 TTFT | 581.3 | 322.5 | 1053.2 | 1333.1 |
+| C1 TPOT | 5.0 | 4.2 | 7.4 | 8.4 |
+| C1 E2EL | 1221.8 | 1163.1 | 1714.6 | 1831.3 |
+| C1 ITL | 15.7 | 16.0 | 16.3 | 18.5 |
+| C16 TTFT | 1376.7 | 1359.5 | 2333.1 | 3728.8 |
+| C16 TPOT | 47.3 | 41.2 | 79.2 | 120.7 |
+| C16 E2EL | 7385.1 | 7027.5 | 11092.7 | 16833.0 |
+| C16 ITL | 147.7 | 26.9 | 353.0 | 925.1 |
+
+C1 正式用时 4.8903979 s。C1 / C16 的 ITL 最大值分别为 18.7 / 957.6 ms。
+
+</details>
+
+**定长 C13** 对齐了长度、并发和样本数。AK 取相同文本的末尾 16,382 个 ID，另加两个隔离 token，替代原始前两个 ID。AK 记录引擎发射，VA 记录客户端 SSE，不能直接推导同一端到端口径的加速比。
+
+<details id="ak-16k1k-c13" markdown="1"><summary>AK 定长 C13 · 原生延迟与 Strict SLO</summary>
 
 闭环并发 13，预热 12 条。正式请求 **52/52 成功**，全部通过原生 Strict SLO。整机输出 **1908.7376 tok/s**（53,248 tokens ÷ 27.896972 s）。
 
@@ -263,16 +304,29 @@ AK 用原生 `run_dt950_bench.py`，VA 用 `replay_http.py`。前者记录引擎
 
 先对每条请求取最大生成间隔，再对 52 个最大值统计分位数。全局最大值为 **95.156 ms**。计时取引擎原生发射时刻。
 
-AK 取 [VA 单测](#va-new-16k1k-c13) 的前 52 条文本，用相同分词器保留末尾 16,382 个 ID，再加两个隔离 token。两组输入等长，但 ID 序列不完全相同。VA 测了 130 条，按客户端 SSE 计时，不能直接用两组吞吐计算框架加速比。
+</details>
 
+<details id="old-cases" markdown="1"><summary>历史对照 · 旧 VA r371 与 AK 八组数据及 CSV</summary>
+
+两套配置合计 **4096/4096 成功**。每点 256 条，输出 128 tokens。C 表示闭环并发上限，QPS 表示 Poisson 目标到达率。三组开放到达逐条复用同一计划，时间差为 0。
+
+AK 用原生 `run_dt950_bench.py`，VA 用 `replay_http.py`。前者记录引擎发射，后者记录客户端收到有效内容的 SSE 事件。此表反映两套配置的实测表现，不能视作同一工具的最优基线。
+
+<!-- results -->
+
+三组 Online 负载（5 / 10 / 13 QPS）下，r371 的平均在途请求数分别为 73.31、131.37、148.38，峰值为 106、209、246。目标 QPS 不等于并发数。
+
+</details>
 
 ## 5. 实验进展分析 {#progress}
+
+新 VA 已验收 **3/9**，包括定长 C13 和混长 C1、C16。混长 C32、三组开环和另外两组定长仍在刷新。开环计划逐条回放原 256 个到达时间。现阶段最接近的对照是 C13，但输入 ID 和计时边界仍有差别，不能将差距单独归因于 P/D 分离。
+
+<details markdown="1"><summary>历史分析 · 仅适用于旧 VA r371 八组对照</summary>
 
 混长 C16 下，AK 和 VA r371 都完成了 256 条请求，分别有 256 条和 1 条达到三项延迟阈值。定长 C16 下，短、长输入平均请求时长差额的 **86% 和 96% 出现在首 token 之后**。计时边界、调度和投机路径同时变化，无法分离出 4P4D 的单项收益。
 
 **同输入不保证同一条生成轨迹。** 2048 对请求的编号、输入长度与输出长度均对齐。两边用 greedy，VA 通过 TITO 传 token IDs（temperature 0、top_p 1、detokenize 关闭、ignore_eos）。首 token 一致 **1513 / 2048（73.88%）**，完整 128 个 ID 一致 **129 / 2048（6.30%）**。后续专家路由和投机接受率可能随轨迹改变。不同镜像与执行路径下的输出差异不构成精度判定，本轮未做语义准确率测试。
-
-已完成八组同机对照、VA 130 条和 AK 52 条定长 C13 测试。VA 同样本量的 52 条结果及其余负载复测尚待核验，现有对照保留原值。
 
 <details markdown="1"><summary>定长时延分解与日志证据</summary>
 
@@ -294,6 +348,8 @@ AK 取 [VA 单测](#va-new-16k1k-c13) 的前 52 条文本，用相同分词器�
 8 个 rank 都提示 4096 预算可能限制性能。ASCEND_DSA_V41_CACHE 无法原地更新草稿解码的注意力元数据，改为逐次 eager 重建元数据。该提示只涉及草稿路径。目标侧配置为 FULL_DECODE_ONLY，实际命中的后端仍需核查。
 
 含冒烟与预热的全程计数增量为 2098 条成功、0 次抢占、0 个前缀缓存命中 token。草稿接受 184389 / 403840（45.66%），缺少逐组统计，不能用全程接受率解释某个定长点。
+
+</details>
 
 </details>
 

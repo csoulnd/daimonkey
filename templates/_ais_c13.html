@@ -1,21 +1,29 @@
 <section class="c13" aria-labelledby="va-new-16k1k-c13">
-<h3 id="va-new-16k1k-c13" tabindex="-1">4.2　VA 新镜像单测 · 16384 → 1024 · C13</h3>
+<h3 id="va-new-16k1k-c13" tabindex="-1">B　新 VA 单机基线验证 · 16384 → 1024 · C13</h3>
+<p>67 号机 · 1017 权重 · AISBench 流式闭环。<strong>52/52 成功，整机输出 734.6698 tok/s</strong>。正式用时 72.4788211 s，平均并发 12.7041，峰值 13。共输入 851,968 tokens，生成 53,248 tokens。</p>
+<table><thead><tr><th>延迟（ms）</th><th>Mean</th><th>P50</th><th>P90</th><th>P99</th></tr></thead><tbody>
+<tr><td>TTFT</td><td>2244.1</td><td>2195.5</td><td>3504.4</td><td>4831.7</td></tr>
+<tr><td>TPOT</td><td>15.1</td><td>16.5</td><td>20.1</td><td>25.3</td></tr>
+<tr><td>E2EL</td><td>17707.3</td><td>19225.9</td><td>22938.8</td><td>27619.1</td></tr>
+<tr><td>ITL</td><td>76.5</td><td>20.7</td><td>341.9</td><td>381.0</td></tr>
+</tbody></table><p>ITL 最大值 485.3 ms，取 AISBench 客户端统计。</p>
+<details id="ais-proof"><summary>查看 AISBench 终端截图</summary>
+<button class="ais-view" type="button" aria-haspopup="dialog" aria-label="放大终端输出"><img loading="lazy" width="1700" height="1060" alt="AISBench 延迟分位数、请求数及吞吐原始表" src="/test-reports/ais67-c13-52.png">点击放大</button>
+<small>原始PTY打屏忠实回放 · 52 条正式请求。</small>
+<a href="/test-reports/ais67-c13-52.png" download>下载终端表 PNG</a></details>
+<dialog id="ais-zoom" aria-label="终端输出大图"><div><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button></div><div class="ais-pan" tabindex="0"><img alt="AISBench 终端表放大视图"></div></dialog>
+<details><summary>历史记录 · 新 VA 首轮 130 条（含原命令和 CSV）</summary>
 <p>12 月 28 日 17:53 · 67 号机 · 8 × 950DT · 1017 权重 · AISBench 流式闭环</p>
 <p>成功 130 / 130，整机输出 <strong>647.8428 tok/s</strong>，请求吞吐 0.6327 req/s，平均并发 12.7927，峰值 13。</p>
 <p>逐条核验输入 16,384、输出 1,024 tokens。正式用时 205.482 s，输入 2,129,920、生成 133,120 tokens。输入吞吐 10,365.4851 tok/s，总吞吐 11,013.3279 tok/s。</p>
 <table class="c13-table"><thead><tr><th>指标</th><th>Mean</th><th>P50</th><th>P90</th><th>P99</th></tr></thead><tbody>
 {% for name,row in ais_rows %}<tr><th scope="row">{{ name }}</th>{% for x in row %}<td>{{ x }}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table>
-<small>延迟均为 ms，单用户一行是 OutputTokenThroughput（tok/s）。ITL 沿用 AISBench 统计。与下方 AK 单测的样本数、预热和计时边界不同，不能据此计算提升比例。</small>
-<details id="ais-proof"><summary>查看 AISBench 终端截图</summary>
-<button class="ais-view" type="button" aria-haspopup="dialog" aria-label="放大终端输出"><img loading="lazy" width="1490" height="985" alt="AISBench 延迟分位数、请求数及吞吐原始表" src="/test-reports/ais67-c13.png">点击放大</button>
-<small>原始 PTY 尾表离屏回放，裁去含主机路径的末行。</small>
-<a href="/test-reports/ais67-c13.png" download>下载终端表 PNG</a></details>
-<dialog id="ais-zoom" aria-label="终端输出大图"><div><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button></div><div class="ais-pan" tabindex="0"><img alt="AISBench 终端表放大视图"></div></dialog>
+<p>延迟单位 ms，单用户吞吐单位 tok/s。</p><a href="/test-reports/ais67-c13.png" download>下载首轮 130 条截图</a>
 <details><summary>发压命令与样本口径</summary>
 <p>17:49:10 就绪并冒烟，17:53:06 正常退出，17:59 八卡已释放。AISBench 3.1.20261013（7bcb6440da11bef020943b2af9ed7c1ac8362306）从官方源码运行。独立随机文本不刻意共享前缀，开启前缀缓存，13 条预热复用前 13 条样本。<code>/v1/completions</code> 流式请求，temperature 0、top_p 1、ignore_eos 开、add_special_tokens 关。</p>
 <p>以下用 AISBENCH_REPO 代指源码目录，配置与逐请求原档未随页提供。</p>
 <h4>AISBench</h4><pre><code>PYTHONPATH="$AISBENCH_REPO" /usr/local/bin/ais_bench test-configs/aisbench_16k1k_c13.py --mode perf --num-prompts 130 --num-warmups 13 -w log/tests/1017-16k1k-c13/round-01</code></pre>
 </details>
 <a href="/test-reports/ais67-c13.csv" download="fixed-16384-1024.csv">下载 AISBench 原生 CSV · 16K / 1K</a>
-</section>
+</details></section>
