@@ -12,7 +12,7 @@ LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='AutoKernel 框架技术报告与性能分析',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='新 VA · 16K / 1K · C13 · 130/130 成功 ｜ 原八组对照 · 4096/4096 成功',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='16K / 1K · C13 · AK 52/52、VA 130/130 成功 ｜ 八组对照 4096/4096 成功',
          mode='DeepSeek-V4.1-Flash-1017 · AutoKernel 4P4D 与 vLLM-Ascend 混部'),
 ]
 

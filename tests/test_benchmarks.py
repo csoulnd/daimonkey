@@ -62,6 +62,18 @@ class Reports(unittest.TestCase):
             self.assertIn(url, pages)
             self.assertNotIn(benchmarks.LEGACY, pages)
 
+    def test_ak_online_and_c13(self):
+        with tempfile.TemporaryDirectory() as d:
+            benchmarks.build(Path(d))
+            body = (Path(d)/'test-reports/autokernel-4p4d.html').read_text()
+            for i, npu in [(4,1250.43839325977/8),(5,1612.36738557521/8)]:
+                measured = benchmarks.AK67[i][1]
+                for val in (f'{8*npu:.2f}', f'{measured:.2f}', f'−{1-measured/(8*npu):.2%}'):
+                    self.assertIn(val, body)
+            for val in ('ak-online-check','ak-16k1k-c13','52/52','95.156','95.126', f'{52*1024/27.896972:.4f}'):
+                self.assertIn(val, body)
+            self.assertNotIn('没有对应 AK 数据',body)
+
     def test_event_gap_slo(self):
         self.assertEqual(len(benchmarks.VA67), len(benchmarks.AK67))
         for i, counts in [(4,[256,1,1,1,0,0,6,1]), (5,[256,12,7,6,2,0,53,6])]:
