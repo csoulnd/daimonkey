@@ -10,9 +10,9 @@ INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
     dict(slug='autokernel-4p4d', date='2026-12-28',
-         title='DeepSeek-V4.1-Flash AutoKernel 4P+4D 与 vLLM-Ascend 同机性能测试报告',
+         title='DeepSeek-V4.1-Flash 单机 4P4D：架构、性能与 vLLM-Ascend 迁移分析',
          hardware='8 × Ascend 950DT · 96 GiB / 卡', status='67 号机 · AK / VA 各八点 · 4096/4096 成功',
-         mode='真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
+         mode='AutoKernel 与 VA · 真实权重 · 合成输入 · Offline 并发 / Online Poisson'),
 ]
 
 
@@ -68,12 +68,15 @@ def build(dist):
         body = ''
         if r:
             md = (ROOT/'content/test-reports'/(r['slug']+'.md')).read_text()
-            body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list'])
+            body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
             if r['slug'] == 'autokernel-4p4d':
                 marker = '<!-- results -->'
-                if body.count(marker) != 1:
+                if any(body.count(m) != 1 for m in (marker, '<!-- historical -->', '<!-- flow -->')):
                     raise ValueError(marker)
-                body = body.replace(marker, env.get_template('_benchmark_ak.html').render(points=AK67, va=VA67))
+                current, history = env.get_template('_benchmark_ak.html').render(
+                    points=AK67, va=VA67).split('<!-- historical -->')
+                body = body.replace(marker, current).replace('<!-- historical -->', history)
+                body = body.replace('<!-- flow -->', env.get_template('_benchmark_ak_flow.html').render())
         html = env.get_template('benchmarks.html').render(
             site=reg['site'], meta={}, benchmark_page=True, nav_directions=nav,
             report=r, reports=REPORTS, body=body, index=INDEX,

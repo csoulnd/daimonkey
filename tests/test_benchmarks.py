@@ -15,6 +15,12 @@ class Reports(unittest.TestCase):
             detail = (root/(url[1:]+'.html')).read_text()
             for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
+            for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress', 'history'):
+                self.assertEqual(detail.count('id="'+marker+'"'), 1)
+            for marker in ('L20 · KV 边界', '47,066', '244,784', '114,048', '12 × 258', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
+                self.assertIn(marker, detail)
+            self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
+            self.assertLess(detail.index('id="progress"'), detail.index('id="history"'))
             self.assertNotIn('ak-lab', detail)
             self.assertEqual(detail.count('<pre>'), 8)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())

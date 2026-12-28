@@ -32,7 +32,7 @@
 <p id="limits">Strict SLO 逐请求检查短 / 长 TTFT ≤ 2 / 4 s、TPOT ≤ 35 ms、P95 间隔 ≤ 120 ms，全局最大间隔不参与判定。VA 表中按事件重算，CSV 另列包含同一 chunk 零间隔的原始达标率。</p>
 <p id="jit">AK C1 首个请求为长输入。最大间隔 32.586 s 与约 32 s 的首次 JIT 编译同期出现，保留原值，未确认因果。</p>
 </div>
-<h2 id="history">历史记录 · 93 号机 · 12 月 26–27 日</h2>
+<!-- historical --><h2 id="history">历史记录 · 93 号机 · 12 月 26–27 日</h2>
 <p>两台机器驱动不同。1017 权重的配置、索引和词表哈希相同，未逐一核验全部权重分片。以下数据单列，不作同机对照。</p>
 <h3>混长六点 · 12 月 26 日</h3>
 <p>并发 1 和 5 QPS 采用暖补测，历史 CSV 保留冷首点。Online 在途为实测均值 / 峰值。</p>
@@ -41,6 +41,13 @@
 <button type="button" id="ak-csv">下载 93 号机 CSV · 7 个测点 + 2 个冷首点</button>
 <script>
 (()=>{
+function revealCommand(){
+ const target = document.getElementById(location.hash.slice(1))
+ const panel = target && target.closest('.bm details')
+ if(panel){panel.open=true;target.scrollIntoView()}
+}
+addEventListener('hashchange',revealCommand)
+revealCommand()
 for(const pre of document.querySelectorAll('.bm pre')){
  const button=document.createElement('button')
  button.type='button';button.textContent='复制命令'
