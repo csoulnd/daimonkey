@@ -1,16 +1,39 @@
 **67 号机 · 8 × Ascend 950DT · DeepSeek-V4.1-Flash-1017**　同一台机器上，AutoKernel（AK）把四张卡交给 Prefill，另外四张卡负责首 token 和持续 Decode。vLLM-Ascend（VA）用八卡混部。两套配置都完成了全部请求，达到延迟目标的比例却差异明显。
 
-<div class="ak-links"><a href="#architecture">01 计算交接</a><a href="#memory">显存账本</a><a href="#deployment">02 部署</a><a href="#bench">03 实测</a><a href="#migration">04 迁移评估</a><a href="#reading">05 模型导读</a><a href="#progress">06 进展</a><a href="#history">93 号机历史</a></div>
+<div class="ak-links"><a href="#architecture">01 计算交接</a><a href="#memory">显存账本</a><a href="#deployment">02 部署</a><a href="#bench">03 实测</a><a href="#migration">04 迁移评估</a><a href="#reading">05 模型导读</a><a href="#progress">06 进展</a></div>
 
-## 01　P 只跑前半，为什么 D 仍要装下 40 层？ {#architecture}
+## 01　长度为 T 的输入，经过前 20 层还剩多少个位置？ {#architecture}
 
-**Prefill 可以省掉大段重复计算，生成下一个 token 仍要走完整主干。** P 对全部输入执行 L0–19，再写 L20 边界 KV，不加载 LM Head、采样器或 NextN。D 接住尾段，跑完 L20–39 得到首个 token。后续每一步，主模型从 L0 走到 L39，并配合 DFlash 草稿验证。
+**仍有 T 个位置。** 输入 1024 个 token，L19 输出的 H 是 `[1024, 4, 5120]`，每个位置保留四条 5120 维残差流。另有 `pre_mix [1024, 4]`，给出下一次逐位置聚合的四个系数。与此同时，各层已经写下供后续查询的历史。**继续往下算的 H，与留给以后读的缓存，是两类不同的输出。**
+
+下图省略 batch 维，按零基层号画出逻辑张量。切换输入长度可以对照三种变化：H 保留全部位置，部分全局缓存按二合一增长，跨卡传递的尾段激活最多保留 140 个位置。形状不代表物理打包格式或实际传输字节。
 
 <!-- flow -->
 
-**两种数据的寿命不同。** 全局压缩 KV 和窗口状态支持后续查读。Hidden 是尾段当前的中间激活，Residual 与混合系数让 D 能接续多路残差计算。仅交接 KV，D 就缺少直接续算后半栈的输入。只交接 Hidden，又无法查询前文。
+### 512 行和 1024 行分别从哪来？
 
-[DeepInfer 的有界重放](https://github.com/deepseek-ai/DeepInfer/blob/main/examples/yoco/README.md)已有保留窗口和回溯余量的机制。AK 在这套实现中将两段放到不同卡组，用 [HCCL 分段交接](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/hccl_bridge.py#L145-L163)。省下的主要是 **P 端后半模型驻留和长前缀的后半栈计算**。D 仍要存全套主干，不能据此推导它比同样 DP4/EP4 的混部实现少用权重。本次也未测 VA DP4/EP4。
+**前 20 层留下三份独立的全局历史。** 每层有自己的 128 位置滑窗。L2、L8、L14 还分别从本层输入投影，再用学得的门控权重把相邻两个位置聚合为一行。以 L2 为例，位置 0 和 1 形成第 0 行，2 和 3 形成第 1 行。1024 个位置形成 512 行，每行 512 维，另有 128 维索引键。三层各保存一份，供各自层组共享。二合一只作用于这条缓存分支；遇到奇数长度时，末尾未成对的位置先留在压缩状态里。
+
+**L20 从 H 重新投影，完全不需要拼接上面三份 KV。** 取最后一个输入位置 1023，四条残差各乘该位置的系数再求和，得到一条 5120 维向量。对所有位置分别做同一操作，经 RMSNorm 得到 `X [1024, 5120]`。L20 用 Wkv 投影并归一化，每个位置生成一行 512 维 latent。此处比例是 1:1，不再把相邻位置合并。
+
+- **读什么**　latent 经 RoPE 形成共享全局 KV，逻辑形状 `[1024, 512]`。L20–39 共用这份历史，每层另算自己的局部 SWA。
+- **读哪里**　从旋转前的 latent 另投影出索引键 `[1024, 128]`。L20 选位置并给出候选块，L24、L28、L32、L36 在候选范围内用自己的查询重选，其余后半层沿用最近一次选择。沿用位置的层仍独立计算注意力输出。
+
+用最后一个查询复算：1024 行按每块 8 行划分，只有 128 块。一级最多保留 2048 块，二级每个查询最多选 512 个有效位置。更早的查询还受因果限制。这里的 8 行是索引分组，与显存账本里 128 tokens 的分配块不同。
+
+### 只传尾部激活，D 如何看见更早的内容？
+
+P 处理全部输入的 L0–19 和 L20 的 KV 边界，不运行完整 L20，也不加载 LM Head、采样器或 NextN。它把全局 KV、有效滑窗、索引和状态交给 D，同时传 `min(T, 140)` 个位置的 Hidden、四路 Residual 和混合系数。**1024 个位置中，只有 884–1023 的激活继续跑后半栈；更早的内容仍可通过全局 KV 被选中。**
+
+D 在尾段执行 L20–39，补出自己的局部窗口，再从最后位置聚合、归一化、经 LM Head 采样得到首个输出。生成第 2 个输出时，首个输出 token 从 L0 进入完整 40 层。后续每个新位置仍需完整主干验证，DFlash 可以把多个候选放进同一步。
+
+有界重放依赖窗口、回溯余量和具体实现。140 是这套配置的保留长度，不是任意模型截断后都等价的数学结论。验证时应按 [DeepInfer 的 mask / compact 对照](https://github.com/deepseek-ai/DeepInfer/blob/main/examples/yoco/README.md)检查结果。本轮没有重跑该验证。
+
+<details><summary>核对张量来源与执行边界</summary>
+<p><a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/config.json">1017 配置</a>给出层号、比例、窗口与候选上限。参考实现见 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L1255-L1274">四路展开和逐层返回</a>、<a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L914-L991">mHC 聚合</a>、<a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L396-L582">Compressor / Indexer</a> 和 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py#L700-L778">全局 KV 写入与注意力</a>。图中 L20 投影表示逻辑依赖，具体融合、分段和打包以 AK 实现为准。</p>
+</details>
+
+AK 在这套实现中将两段放到不同卡组，用 [HCCL 分段交接](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/hccl_bridge.py#L145-L163)。省下的主要是 **P 端后半模型驻留和长前缀的后半栈计算**。D 仍要存全套主干，不能据此推导它比同样 DP4/EP4 的混部实现少用权重。本次也未测 VA DP4/EP4。
 
 ## 同样有 91.75 GiB 可用 HBM，D 为什么只分到 5 GiB KV？ {#memory}
 
@@ -152,13 +175,44 @@ env VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_V2_MODEL_RUNNER=1 \
   --group all --route auto --output-dir "$WORKDIR/log/tests/baseline-20261228-67-r02/round-01"</code></pre>
 </details>
 
+**与官方单机示例的差异。** [镜像对应源码文档](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#51-single-node-colocated-deployment)和 [0.35 RC 指南](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/tutorials/models/DeepSeek-V4.1-Flash.html#52-single-node-colocated-deployment) 的单机混部示例同样使用 DP8 / TP1 / EP8、4096 / 64、DSpark 5、FULL_DECODE_ONLY、关闭 SWA bounded replay，未显式指定 Attention、Linear 和稀疏索引后端。实际分派仍需核实。
+
+本轮为统一权重使用 1017 和 32768 上限，文档为 1214 和 1048576。现场用 r371 nightly，另设本地端口、日志环境和 `--enable-scale-out`。未验证文档中的 28 Cube 预览镜像在 1017 单机上的表现。
+
 ## 03　67 号机 · 12 月 28 日同机对照 {#bench}
+
+> **同机、同 case，测试工具与计时边界不同。两套配置均未证明为最优。** AK 用 `run_dt950_bench.py` 记录引擎发射，VA 用自编 `replay_http.py` 记录 HTTP SSE 内容事件。本轮未用 AISBench 或 vLLM benchmark。两边复用相同请求和 token IDs，固定生成 128 tokens，不因 EOS 提前结束。
 
 **AutoKernel（AK）与 vLLM-Ascend（VA）各 8 点，合计 4096/4096 成功。** 每点 256 条，均输出 128 tokens。混长输入为 192 × 1024 加 64 × 13888。C 为闭环并发上限，QPS 为到达目标。
 
 三组 Online 逐请求回放 AK 的 Poisson 计划，最大计划时间差 0 s。5 / 10 / 13 QPS 下 VA 实际在途均值与峰值分别为 73.31 / 106、131.37 / 209、148.38 / 246。
 
+**同输入不保证同一条生成轨迹。** 2048 对请求的编号、输入长度与输出长度均对齐。两边用 greedy，VA 通过 TITO 传 token IDs（temperature 0、top_p 1、detokenize 关闭、ignore_eos）。首 token 一致 **1513 / 2048（73.88%）**，完整 128 个 ID 一致 **129 / 2048（6.30%）**。后续专家路由和投机接受率可能随轨迹改变。不同镜像与执行路径下的输出差异不构成精度判定，本轮未做语义准确率测试。
+
 <!-- results -->
+
+### 定长 C16 的差距主要在首 token 之后
+
+每条请求输出 128 个 token。首个 token 等待计入 TTFT，余下 127 个间隔合计为 `127 × TPOT`。下表取逐请求**均值**，使用未舍入值计算，不能把各阶段的 P90 相加。最后一列是整组 256 条请求的墙钟时间。
+
+| 输入 | 引擎 | TTFT 均值 (ms) | TPOT 均值 (ms) | 首 token 后均值 (s) | 整组 (s) |
+|---|---|---:|---:|---:|---:|
+| 1024 | AK | 105.245 | 12.885 | 1.636403 | 28.65059 |
+| 1024 | VA | 511.287 | 32.634 | 4.144547 | 74.93031 |
+| 13888 | AK | 2129.430 | 6.173 | 0.783909 | 47.71451 |
+| 13888 | VA | 2542.298 | 80.637 | 10.240949 | 205.16664 |
+
+短输入的平均请求时长相差 2.914 s，其中 **2.508 s（86%）** 出现在首 token 后。长输入相差 9.870 s，其中 **9.457 s（96%）** 在首 token 后。AK 记录引擎发出时间，VA 记录客户端收到有效 SSE 事件的时间。这一分解能定位差距出现的阶段，无法单独量出内核耗时。
+
+**为什么 AK 的长输入反而有更低的 TPOT？** 闭环 C16 持续补入新请求，长输入让更多时间花在 Prefill。AK 的 D 侧平均活跃流数从 14.62 降至 4.21，两次 Decode 负载并不相同。VA 平均在途 15.91 / 15.95 包括等待和计算，不能当作 Decode batch。VA 混部每步调度预算 4096 tokens，13888 的新输入需要分段处理，可能与生成争用执行时间。AK 的 P 和 D 分卡运行。
+
+<details><summary>VA 归档日志能确认哪些线索？</summary>
+
+8 个 rank 都提示 4096 预算可能限制性能。ASCEND_DSA_V41_CACHE 无法原地更新草稿解码的注意力元数据，改为逐次 eager 重建元数据。该提示只涉及草稿路径。目标侧配置为 FULL_DECODE_ONLY，实际命中的后端仍需核查。
+
+含冒烟与预热的全程计数增量为 2098 条成功、0 次抢占、0 个前缀缓存命中 token。草稿接受 184389 / 403840（45.66%），缺少逐组统计，不能用全程接受率解释某个定长点。
+
+</details>
 
 ### 对照能说明什么？
 
@@ -208,21 +262,3 @@ Attention 沿用上一层 FFN 给出的 pre_mix（首层初始化），写回四
 12 月 28 日，16/16 个测点完成，VA 回放正常退出。北京时间 16:17 八卡已释放，容器停止并保留，日志和编译缓存留存。本轮原始对照到此结束，未追加消融，迁移开发与验证尚未开始。
 
 <!-- historical -->
-
-
-
-### 定长 1024 → 128 · 12 月 27 日
-
-**93 号机** · Offline 并发上限 16，同一 1017 权重及容器，输入 1022 + 2 个隔离 token。预热 16 条，完成 256/256，耗时 27.9634 s。
-
-| 指标 | 实测 |
-|---|---:|
-| 输出吞吐 | 1171.816 tok/s |
-| TTFT P90 | 117.941 ms |
-| TPOT P90 | 17.982 ms |
-| Max-ITL P90 | 65.308 ms |
-| Max-ITL P99 | 108.168 ms |
-| 全局最大间隔 | 108.168 ms |
-| Strict SLO | 256/256 |
-
-Max-ITL 先取每条请求的最大间隔，再跨请求取分位。14/256 条超过 100 ms；本点达标条件为 TTFT ≤2 s、TPOT ≤35 ms、**请求内 P95 ITL ≤120 ms**。

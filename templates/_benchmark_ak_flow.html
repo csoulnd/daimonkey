@@ -26,11 +26,42 @@
  .ak-bus svg{grid-column:1/-1;grid-row:2}
  .bm .ak-book :is(th,td){font-size:13px;padding:6px 3px}
 }
+.ak-length{display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap;font-size:14px}
+.bm .ak-length button{color:inherit;font-variant-numeric:tabular-nums;padding:6px 10px}
+.ak-length button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--p);font-weight:bold}
+.ak-length button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.ak-map em[data-n]{font-style:normal}
+.ak-map .ak-steps small,.ak-state small{font:14px/1.6 ui-monospace,monospace;display:block}
+.ak-tap{text-align:center;padding:10px 0;font-size:14px;font-weight:600}
+.ak-tap span{font-size:13px;color:var(--dim);font-weight:400}
+.ak-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ak-state{display:grid;align-content:center;gap:4px;padding:10px 14px;border-left:3px solid var(--d);background:color-mix(in srgb,var(--d) 6%,transparent);font-size:15px}
+.ak-hidden{--d:var(--p)}
+.ak-index{--d:var(--x)}
+.ak-strips{display:grid;gap:3px;margin:4px 0}
+.ak-strips i{height:5px;background:repeating-linear-gradient(to right,var(--p) 0 12px,transparent 12px 14px);opacity:.72}
+.ak-view{margin:10px 0;font-size:14px;border-left:3px solid var(--x);padding:8px 12px;line-height:1.7}
+@media(max-width:680px){.ak-pair{grid-template-columns:1fr;gap:8px}.ak-tap span{display:block}.ak-state{padding:8px}.ak-length{gap:4px}.bm .ak-length button{padding:6px 8px}}
 </style>
 <figure class="ak-map" aria-label="67 号机 AutoKernel 4P4D 计算与交接">
 <div class="ak-zone" style="--role:var(--p)">
 <header><span>P · Prefill　NPU 0–3</span><span>DP4 / EP4 / CP1</span></header>
-<div class="ak-steps"><b>Prompt IDs<small>Token Embedding</small></b><i aria-hidden="true">→</i><b>L0–19 · 全部输入<small>L1 / L14 注入 Engram</small></b><i aria-hidden="true">→</i><b>L20 · KV 边界<small>写入共享历史</small></b></div>
+<div class="ak-length" role="group" aria-label="输入长度 T，单位 token"><b>输入 T</b>{% for length in [128,1024,32768] %}<button type="button" data-ak-t="{{ length }}" aria-pressed="{{ 'true' if length == 1024 else 'false' }}">{{ length }}</button>{% endfor %}</div>
+<div class="ak-steps"><b>Token IDs<small>[<em data-n="t">1024</em>]</small></b><i aria-hidden="true">→</i><b>Embedding<small>[<em data-n="t">1024</em>, 5120]</small></b><i aria-hidden="true">→</i><b>mHC · 展开四路<small>[<em data-n="t">1024</em>, 4, 5120]</small></b></div>
+<div class="ak-tap">↓　L0–19 · Attention + MoE　<span>Engram @ L1 / L14</span></div>
+<div class="ak-pair">
+<div class="ak-state"><b>留作历史 · 每层独立 SWA</b><small>每层最近 <em data-n="win">128</em> 个位置</small><b>L2 / L8 / L14 · 各一份</b><small>2:1 KV　[<em data-n="half">512</em>, 512]<br>Index K　[<em data-n="half">512</em>, 128]</small></div>
+<div class="ak-state ak-hidden"><b>继续计算 · L19 输出</b><small>H　[<em data-n="t">1024</em>, 4, 5120]<br>pre_mix　[<em data-n="t">1024</em>, 4]</small>
+<div class="ak-strips" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<small>每个位置 4 条残差流</small></div>
+</div>
+<div class="ak-tap">↓　只对 H 的四路做加权求和 · RMSNorm</div>
+<div class="ak-steps"><b>L20 · Attention 输入 X<small>[<em data-n="t">1024</em>, 5120]</small></b><i aria-hidden="true">→</i><b>Wkv · 1:1 → Norm<small>Latent　[<em data-n="t">1024</em>, 512]</small></b></div>
+<div class="ak-tap">↓　同一份旋转前的 Latent 分两路</div>
+<div class="ak-pair">
+<div class="ak-state"><b>RoPE → 全局 KV</b><small>[<em data-n="t">1024</em>, 512] · 供注意力读取</small></div>
+<div class="ak-state ak-index"><b>Wk → Norm → RoPE</b><small>Index K　[<em data-n="t">1024</em>, 128] · 供选位置</small></div>
+</div>
 </div>
 <div class="ak-bus"><div>KV blocks + State<small>全局 KV、有效 SWA、索引状态</small></div>
 <svg viewBox="0 0 210 104" role="img" aria-label="四对 HCCL 直连，0 到 4、1 到 5、2 到 6、3 到 7">
@@ -38,10 +69,25 @@
 <text y="17">P{{ i }}</text><path d="M0 23V39M0 64V75" stroke="currentColor" stroke-width="2"/><path d="M-5 74H5L0 82Z"/><text y="98">D{{ i+4 }}</text></g>{% endfor %}
 <path d="M15 39H195V64H15Z" fill="none" stroke="currentColor"/><text x="105" y="56" fill="currentColor" text-anchor="middle" font-size="13">HCCL · 4 × P2P</text>
 </svg>
-<div>Hidden + Residual<small>尾段激活与混合系数 · 最多 140 tokens</small></div></div>
+<div>Hidden + Residual<small>尾段激活与混合系数 · <em data-n="tail">140</em> tokens</small></div></div>
 <div class="ak-zone" style="--role:var(--d)">
 <header><span>D · Tail + Decode　NPU 4–7</span><span>DP4 / EP4 / CP1</span></header>
-<div class="ak-steps"><b>L20–39 · Tail<small>补完尾段 Prefill</small></b><i aria-hidden="true">→</i><b>LM Head → 首 token<small>Sampler</small></b><i aria-hidden="true">→</i><b>↻ L0–39 · Decode<small>主模型验证 DFlash 草稿</small></b></div>
+<div class="ak-steps"><b>L20–39 · Tail<small><em data-n="tail">140</em> 个位置 · 补自身 SWA</small></b><i aria-hidden="true">→</i><b>LM Head → 首 token<small>Sampler</small></b><i aria-hidden="true">→</i><b>↻ L0–39 · Decode<small>主模型验证 DFlash 草稿</small></b></div>
 </div>
+<div class="ak-view" aria-live="polite" id="ak-selection">最后一个查询最多可见 1024 行全局历史，共 128 个候选块。重选层最多选 512 行。D 接收第 884–1023 号位置的尾段激活。</div>
+<script>
+(()=>{
+ const fig=document.getElementById('ak-selection').closest('figure')
+ const keys=fig.querySelectorAll('[data-ak-t]')
+ for(const key of keys)key.addEventListener('click',()=>{
+   const t=Number(key.dataset.akT), tail=Math.min(140,t)
+   const values={t,half:Math.floor(t/2),win:Math.min(128,t),tail}
+   for(const field of fig.querySelectorAll('[data-n]'))field.textContent=values[field.dataset.n]
+   for(const other of keys)other.setAttribute('aria-pressed',String(key===other))
+   const total=Math.ceil(t/8)
+   fig.querySelector('#ak-selection').textContent='最后一个查询最多可见 '+t+' 行全局历史，共 '+total+' 个块，最多保留 '+Math.min(total,2048)+' 个候选块。重选层最多选 '+Math.min(t,512)+' 行。D 接收第 '+(t-tail)+'–'+(t-1)+' 号位置的尾段激活。'
+ })
+})()
+</script>
 <figcaption>四对通道按卡号一一对应。140 限制的是尾段激活长度，全局 KV 仍需按块交接。传输跳过 D 侧尚未写入的滑窗区域。</figcaption>
 </figure>

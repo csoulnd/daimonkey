@@ -13,20 +13,23 @@ class Reports(unittest.TestCase):
             url = '/test-reports/autokernel-4p4d'
             self.assertIn(url, (root/'test-reports.html').read_text())
             detail = (root/(url[1:]+'.html')).read_text()
-            for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-table', 'ak-csv', 'summary', 'limits', 'metrics', 'hardware'):
+            for marker in ('topology', 'deploy', 'workload', 'run', 'bench', 'jit', 'ak-gaps', 'ak67-csv', 'summary', 'limits', 'metrics', 'hardware'):
                 self.assertIn('id="'+marker+'"', detail)
-            for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress', 'history'):
+            for marker in ('architecture', 'memory', 'deployment', 'ak-commands', 'image', 'offline', 'online', 'fixed', 'va', 'migration', 'reading', 'progress'):
                 self.assertEqual(detail.count('id="'+marker+'"'), 1)
-            for marker in ('L20 · KV 边界', '47,066', '244,784', '114,048', '12 × 258', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
+            for marker in ('L20 · Attention 输入 X', 'pre_mix', 'data-ak-t="1024"', '884–1023', '[1024, 4, 5120]', 'Index K', '10.240949', '9.457 s（96%）', '47,066', '244,784', '114,048', '12 × 258', 'DP8', 'e5bdf4314', 'deepseek-v41-flash#3-模型结构细节'):
                 self.assertIn(marker, detail)
             self.assertLess(detail.index('id="bench"'), detail.index('id="migration"'))
-            self.assertLess(detail.index('id="progress"'), detail.index('id="history"'))
+            self.assertNotIn('93 号机', detail)
             self.assertNotIn('ak-lab', detail)
             self.assertEqual(detail.count('<pre>'), 8)
             self.assertTrue((root/'test-reports/autokernel-4p4d.sh').is_file())
             self.assertNotIn('import hashlib', detail)
-            self.assertIn('27.9944', detail)
-            for marker in ('1171.816', '14/256', 'Max-ITL P99', '4096/4096', 'va67-csv', 'strict_event_pct', 'strict_runner_pct', '0.30.0.post2.dev832+ge5bdf4314', '0.390625%', '93 号机', '99.609375%', '32585.867', '686.751', 'max_itl_p90_ms'):
+            self.assertNotIn('1171.816', detail)
+            self.assertEqual(detail.count('data-stat="'), 4)
+            self.assertEqual(detail.count('<td data-ms>'), 32)
+            self.assertEqual(detail.count('ttft_mean_ms,ttft50_ms,ttft99_ms,tpot_mean_ms,tpot50_ms,tpot99_ms'), 2)
+            for marker in ('192×1024 + 64×13888', 'Engine emit', 'HTTP SSE', '4096/4096', 'va67-csv', 'strict_event_pct', 'strict_runner_pct', '0.30.0.post2.dev832+ge5bdf4314', '0.390625%', '99.609375%', '32585.867', '686.751'):
                 self.assertIn(marker, detail)
             self.assertIn('--fixed-1024', (root/'test-reports/autokernel-4p4d.sh').read_text())
             self.assertNotIn('noindex', detail)
