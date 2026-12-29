@@ -276,6 +276,22 @@ AK 全组 TPOT 的 P50 / P90 为 10.033 / 15.283 ms，VA 为 41.195 / 79.211 ms�
 
 从 EP8 改为两组 EP4，若沿用混部的运行开销，90% 预算在分配 KV 前就已不足。按当前池约 27.2 万 tokens/GiB 折算，3.45 GiB 只是理论余量。P 采用 Eager、停用 DSpark 或调整 TP/EP 都会改变结果，单机 4P4D 尚未实测。
 
+#### VA 四卡对齐实测与 D 侧显存差异 {#va-dp4-memory}
+
+VA 新镜像与 1017 权重，DP4/EP4/TP1，32K 窗口，批次上限 2,048 tokens / 12 条，显存比例 96%，DSpark 5、块长 128、关闭 APC。配置保留本地 Prefill，仅近似对齐 AK D 侧。
+
+| 配置 | 启动结果 | 每卡 KV |
+|---|---|---|
+| AK D · 四分片 | Ready | 4.75 GiB |
+| VA · 词表 TP1 | Engram OOM | 未建池 |
+| VA · 词表 TP4 | Engram OOM | 未建池 |
+
+**AK D** 按峰值扣减，91.75 × 96% − 79.11 − 3.68 − 0.30 = **4.99 GiB**，按 256 MiB 向下对齐后分配 4.75 GiB。紧凑 KV 提高池内容量，不增加预算。
+
+**VA** 两轮均读完 48 个权重分片，随后在 DeepEP 构造 EngramBuffer 时显存分配失败（ACL 207001），未进入 KV 评估。AK 的词表分片与接收区合计约 0.35 GiB，较完整表估省 0.88 GiB，但 VA 仅改用[词表四分片](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/ops/vocab_parallel_embedding.py#L95-L177) 生效后仍未启动。
+
+两端 Engram 主表都在 DDR。[AK D](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/worker/base.py) 接收与缩放缓冲实测约 0.02 GiB，[VA](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/models/deepseek_v41/engram/edp_buffer.py) 仅缩放因子按布局估算约 1.43 GiB。两者口径不同，仍需核对接收区、大页及失败申请的实际大小。
+
 ## 5. 性能分析 {#progress}
 
 <span id="limits"></span>两端使用相同的冻结输入，闭环 C1，每组 4 条正式请求依次执行，全部成功。以下为整机吞吐（tok/s），按成功 token 数除以正式测量时长。AK 计到引擎发射，VA 计到 HTTP 客户端接收。
