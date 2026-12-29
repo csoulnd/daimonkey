@@ -322,12 +322,35 @@ AK 全组 TPOT 的 P50 / P90 为 10.033 / 15.283 ms，VA 为 41.195 / 79.211 ms�
 **同机八卡的九组已测负载中，AK 整机输出吞吐均高于 VA 混部。** 下列数据按 AK / VA 排列。AK 计到引擎发射，VA 计到 HTTP 客户端接收，部分组样本数不同。
 
 - **P/D 分离部署的影响。** [混长 C16](#ak-va-current) 输出 1,088.51 / 269.30 tok/s（**4.04 倍**）。长 Prefill 与稳态 Decode 分用两组卡，有助于减少长短混发时的跨请求等待。D 仍需调度新请求、补算尾段。模型和运行时也不同，无法单独量出隔离收益。
-- **YoCo 非对称分段。** P 一次跑完全序列的前 20 层，D 仅对末尾至多 140 个位置跑后 20 层，后续生成走完整 40 层。[16K 入、1 出 C1](#single-request) 平均 TTFT 为 536.78 / 1,404.79 ms，输入吞吐比为 **2.46 倍**。VA 每步 4,096 tokens，至少调度四轮，每块跑完整 40 层。分块降低显存峰值，也可能增加调度、算子启动和历史 KV 访问开销。
+- **YoCo 非对称分段。** P 一次跑完全序列的前 20 层，D 仅对末尾至多 140 个位置跑后 20 层，后续生成走完整 40 层。[16K 入、1 出 C1](#single-request) 平均 TTFT 为 536.78 / 1,404.80 ms，输入吞吐比为 **2.46 倍**。VA 原配置每步 4,096 tokens，至少调度四轮，每块跑完整 40 层。分块降低显存峰值，也可能增加调度、算子启动和历史 KV 访问开销。
 - **Decode 效率。** [128 入、1K 出 C1](#decode-c1) 输出 393.28 / 271.36 tok/s（**1.45 倍**），平均 TPOT 为 2.47 / 3.41 ms。双方均开启基础投机，每步已接近 5 个 token。
 
 **现有证据不支持将 TreeSpark 视为 AK 的主要优势。** [仅切换额外树分支](#treespark-check)时，开启后每有效步产出增加 0.97%，但含等待的每步耗时从 11.767 增至 12.274 ms（+4.31%）。关闭后整机输出反而从 393.28 升至 406.22 tok/s（+3.29%）。这 4 条请求不能单独测出分支接受率，也不能推断多并发无收益。
 
-**下一步**　先固定 16K 入、1 出 C1 的 4 条请求，保持前缀零命中，只改 VA 的 `max_num_batched_tokens`，对照 4K、8K、16K 的 TTFT 和输入吞吐。8K 已测，未见净增益，16K 待验收。排除分块影响后若差距仍大，再采集 Prefill 性能数据。
+<style>
+@media(max-width:560px){
+.bm #prefill-chunks table{display:table;width:100%;table-layout:auto}
+.bm #prefill-chunks :is(th,td){font-size:12px;min-width:0;white-space:nowrap;padding:7px 2px;font-variant-numeric:tabular-nums}
+}
+</style>
+<div id="prefill-chunks" markdown="1" style="overflow-x:auto">
+
+**分块只解释了部分差距。** 16,384 入、1 出，C1，独立预热 12 条后使用相同的 4 条正式请求，各组均成功。VA 仅改变 `max_num_batched_tokens`，前缀零命中、无抢占。输入吞吐单位为 tok/s。TTFT 单位为 ms，VA 按 AISBench 原始时间戳复算。
+
+| 预算 | 输入 | TTFT 均值 | P50 | P90 |
+|---|---:|---:|---:|---:|
+| VA 4K | 11,638.14 | 1,404.80 | 1,403.71 | 1,411.14 |
+| VA 8K | 10,956.62 | 1,491.93 | 1,337.53 | 1,787.63 |
+| VA 16K | 12,461.19 | 1,312.11 | 1,300.60 | 1,337.25 |
+| AK 参考 | 28,613.95 | 536.78 | 537.31 | 538.11 |
+
+</div>
+
+VA 从 4K 调到 16K，平均 TTFT 降低 **6.60%**，输入吞吐提高 **7.07%**。8K 的 P50 改善，但首条耗时 1,977 ms 拉高均值，已保留。即使取本次最佳的 16K，AK 输入吞吐仍为 VA 的 **2.30 倍**，VA 平均 TTFT 为 AK 的 **2.44 倍**。
+
+**下一步**　VA 三组都使用 `--no-swa-bounded-replay`。[官方 VA v0.35.0rc1](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/vllm_ascend/models/deepseek_v41/decoder_replay_layers.py) 在满足[执行图与滑窗等约束](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/config/cache.py)时，可在最后一个 KV 生产层之后只重放尾窗。这不涉及物理分卡，也不能等同于 AK 的 140 个位置。
+
+实测镜像的重放能力尚未验证。计划固定分块、图模式和零命中条件，先验首 token 与短续写一致性，再单独比较重放开关。若差距仍大，再采集 Prefill 性能数据。
 
 另对 128 入、1K 出 C1 做稳态 Decode Profiling，跳过启动编译，按有效步和输出 token 拆分主机与设备耗时，定位关键算子、通信和图执行等待。
 
@@ -343,8 +366,8 @@ D 另有并发约束。原生长度上限为 32K，每卡 4.75 GiB 预分配池�
 
 <span id="migration"></span>
 
-1. **模型感知的 P/D 切分。** VA 迁移优先看两处。模型侧由 P 加载部分权重，D 加载完整权重，首 token 补算尾段，后续跑全模型。传输侧通过 [KVConnector](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/distributed/kv_transfer/kv_connector/v1/base.py) 衔接 KV、隐藏激活、残差与状态，匹配两端 rank 和拓扑。调度、缓存元数据及 [V2 Runner](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/vllm_ascend/worker/v2/model_runner.py) 的执行图优先复用，先验首 token 和续写一致性。**双机扩 P 仅是设想**，当前 AK 固定 4P4D 配对，跨机需重设拓扑、调度与映射。
-2. **长窗内存管理。** 当前 AK 路径整段预填充，未复用跨请求前缀。可先让 P 分块以限制峰值，再让 D 动态分配块和槽位，结合前缀缓存改善混长并发。能否达到 1M 仍需验证。
+1. **模型感知的 P/D 切分。** 官方 VA rc1 已有 [PP 分层加载与跨层缓存映射](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/vllm_ascend/models/deepseek_v41/model.py)，可据此让 P 只加载前段、D 加载全模型并区分尾段首采样与完整 Decode。[Mooncake](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py) 可复用块映射与异步回收，但需新增“P 完成、未产首 token”的交接状态，像 [AK](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/disagg/hccl_bridge.py#L107-L164) 一样传递压缩 KV、滑窗状态和尾段激活及 mHC 残差。**双机扩 P 仅是设想**，固定四对通道还需改成跨机路由并重设 rank 映射。
+2. **长窗内存管理。** 受测 4P4D 专用路径全量预填充，不跨请求复用前缀，可先复用 AK [通用调度与块管理](https://github.com/autokernel-sz/autokernel-deepseek-v4.1-flash-4p4d/blob/4aaa869f6602bab0a4d872414565f67b68a03255/dt950/deepinfer/engine/llm_engine.py)。P 分块时要延续位置、索引、滑窗与 Engram 状态，保留尾段到末块再交接，前缀复用需恢复这些状态。D 可按请求动态分块并映射非连续传输，长历史读取仍有限制，不能保证达到 1M。
 3. **融合算子与计算图。** 先用 Profiling 确认关键路径上的热点，再验证迁移收益。
 4. **树式投机。** 暂不优先移植，跟踪 [VA RFC](https://github.com/vllm-project/vllm-ascend/issues/18797) 和 [对齐空位复用方案](https://github.com/vllm-project/vllm-ascend/pull/23877)。密集批次可能减少图填充空位，不同请求的置信度差异又可能提高备选分支价值。收益不随并发单调变化，仅在代表性负载上有端到端净增益时考虑。
-5. **轻量服务化。** 先缓解窗口和内存复用限制，再评估 OpenAI 兼容 HTTP 接口、请求调度、生命周期管理和稳定性。
+5. **轻量服务化。** AK 通用离线引擎已有 `add_request` 和 `step`。长窗与复用机制成熟后，可为 4P4D 增加常驻协调器与异步 HTTP/SSE 接口，补齐背压、取消、超时回收和监控。
