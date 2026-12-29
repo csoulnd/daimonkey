@@ -56,6 +56,8 @@ def build(dist):
                 (target/'cases.json').write_bytes(data)
                 for name in [row['name'] + '.png' for row in rows] + ['baseline.png', 'combined.png']:
                     (target/name).write_bytes((evidence/name).read_bytes())
+                pr = json.loads((evidence / 'pr.json').read_bytes())
+                body = body.replace('<!-- pr-results -->', env.get_template('_va_pr.html').render(pr=pr))
                 body = body.replace('<!-- va-results -->', env.get_template('_va_prefix.html').render(rows=json.loads((evidence/"comparison.json").read_bytes())))
             if r['slug'] == 'autokernel-4p4d':
                 evidence = ROOT / 'content/test-reports'

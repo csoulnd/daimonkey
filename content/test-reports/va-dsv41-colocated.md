@@ -1,6 +1,8 @@
-**闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[原配置](#closed) · [联合配置](#ops-concurrency)
+<!-- pr-results -->
 
-## 1. 实验环境 {#hardware}
+**950DT 闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[原配置](#closed) · [联合配置](#ops-concurrency)
+
+## 1. 950DT 实验环境 {#hardware}
 
 8 × Ascend 950DT，每卡 96 GiB。DeepSeek-V4.1-Flash-1017，DP8 / EP8 / TP1。联合配置使用 DeepGEMM Linear、DeepSelect 和 MegaMoE，并关闭共享专家多流重叠。两种配置都保留 DSpark 5、前缀缓存与纯 Decode 图。
 

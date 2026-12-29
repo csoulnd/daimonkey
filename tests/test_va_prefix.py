@@ -14,6 +14,13 @@ class PrefixReport(unittest.TestCase):
             self.assertIn(url, (root/'test-reports.html').read_text())
             self.assertIn(url, [i['url'] for i in searchindex._page_items({})])
             page = (root/(url[1:]+'.html')).read_text()
+            pr, page = page.split('<section id="pr-study">')[1].split('</section>', 1)
+            self.assertEqual(pr.count('class="pr-result"'), 14)
+            self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 14)
+            self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 4)
+            self.assertEqual(pr.count('final-aggregate.json'), 14)
+            self.assertNotIn('<img', pr)
+            self.assertIn('c128-chunk2048-r01/run.sh', pr)
             self.assertEqual(page.count('class="ais-view"'), 8)
             self.assertIn('href="#ops-ab"', page)
             self.assertLess(page.index('id="ops-ab"'), page.index('id="optimization"'))
@@ -55,3 +62,18 @@ class PrefixReport(unittest.TestCase):
                 self.assertTrue((folder/(x['name']+'.png')).is_file())
                 for value in x['lat'] + x['rate']:
                     self.assertIn(value, x['raw'])
+
+    def test_pr_metrics(self):
+        data = json.loads((benchmarks.ROOT/'content/test-reports/va-prefix/pr.json').read_bytes())
+        self.assertEqual(len({x['case'] for x in data}), 14)
+        self.assertEqual(sum(x['n'] for x in data), 5600)
+        self.assertEqual([x['case'] for x in data if x['tpot'][4]>50], ['c136-r01'])
+        for x in data:
+            self.assertEqual(x['c']*4,x['n'])
+            self.assertEqual(x['generated_tokens'],2048*x['n'])
+            self.assertAlmostEqual(x['out'],x['generated_tokens']/x['duration'],delta=.001)
+            self.assertAlmostEqual(x['ins'],x['input_tokens']/x['duration'],delta=.05)
+            self.assertAlmostEqual(x['total'],x['ins']+x['out'],delta=.0002)
+            for key in ('ttft','tpot','e2el','itl'):
+                self.assertEqual(len(x[key]),7 if key=='itl' else 8)
+                self.assertEqual(x[key][1:],sorted(x[key][1:]))

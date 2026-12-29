@@ -82,6 +82,7 @@ export LD_LIBRARY_PATH=/usr/local/python3.12.13/lib:/usr/local/lib
 const grids=document.querySelectorAll('.va-grid')
 document.getElementById('vstat').onchange=function(){
  for(const vg of grids){
+ if(vg.classList.contains('pr-grid'))continue
  for(const c of vg.querySelectorAll('[data-values]')){
  const n=Number(c.dataset.values.split('|')[this.value])
  c.textContent=Number.isFinite(n)?n.toFixed(3):'—'
