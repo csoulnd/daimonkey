@@ -1,36 +1,101 @@
 <style>
-.va-grid{overflow:auto;max-width:100%}
-.bm .va-grid table{display:table;width:100%;font-size:13px;white-space:nowrap;text-align:right}
-.bm .va-grid table :is(th,td){padding:9px 6px;text-align:right;line-height:1.65}
-.bm .va-grid tr.focus{background:color-mix(in srgb,var(--acc) 9%,transparent)}
-.bm .va-grid small{display:block;color:var(--dim);font-size:12px}
-.bm .va-grid :is(th,td):first-child{position:sticky;left:0;background:var(--panel);z-index:1}
-.bm .va-grid:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+#vg{overflow:auto;max-width:100%;container-type:inline-size}
+#vg table{display:table;width:100%;table-layout:auto;white-space:nowrap;font-size:13px;margin:0}
+#vg :is(th,td){padding:7px;text-align:right;min-width:0;white-space:nowrap;vertical-align:middle}
+#vg small{display:block;color:var(--dim);font-size:12px}
+#vg .case,#vg thead th:first-child{position:sticky;left:0;background:var(--panel);z-index:1;text-align:left}
+#vg .group th{background:color-mix(in srgb,var(--acc) 8%,var(--panel));color:var(--acc);text-align:left}
+#vg .group span{position:sticky;left:8px}
+#vg button.row-open{font-size:13px;min-height:36px;padding:5px 7px}
+#vg button[aria-expanded=true]{border-color:var(--acc)}
+#vg tr[hidden]{display:none}
+#vg td.panel{padding:0;text-align:left;white-space:normal}
+#vg .inside{position:sticky;left:0;width:100cqw;box-sizing:border-box;padding:12px;white-space:normal;background:var(--panel)}
+#vg .inside pre{max-width:100%;white-space:pre;overflow:auto;box-sizing:border-box}
+#vg .inside code{white-space:pre}
+#vg .inside summary{padding:8px 0}
+#vg .inside details{margin:3px 0}
+#vg .inside p{font-size:14px;margin:6px 0}
+#vg .inside table{font-size:12px}
+#vg .inside :is(th,td){padding:5px}
+#vg .scroll{overflow:auto}
+#vstat{font:inherit;color:inherit;background:var(--panel);padding:5px;border:1px solid var(--line);border-radius:4px}
+#vg button:focus-visible,#vg summary:focus-visible{outline:2px solid var(--acc)}
+@media(max-width:560px){ #vg :is(th,td){padding:6px 4px;font-size:12px}#vg .inside{padding:8px}}
 </style>
-{% macro table(rows,rr) %}
-<div class="va-grid" tabindex="0" role="region" aria-label="{{ '发压速率' if rr else '并发' }}对照，可横向滚动">
-<table><thead><tr><th>{{ 'RR' if rr else '并发' }}<small>成功数</small></th><th>平均输入<small>输出</small></th><th>输出 tok/s<small>QPS</small></th><th>输入 tok/s<small>总计 tok/s</small></th><th>TTFT ms<small>均值 / P90</small></th><th>TPOT ms<small>均值 / P90</small></th><th>HBM 命中<small>P90 判定</small></th></tr></thead>
-<tbody>{% for x in rows %}<tr{% if x.name in ('c80-rr0','c80-rr095') %} class="focus"{% endif %}>
-<td><b>{{ x.rr if rr else 'C' ~ x.c }}</b><small>{{ x.n }}/{{ x.n }}</small></td>
-<td>{{ '%.2f'|format(x.inp) }}<small>2048</small></td><td><strong>{{ x.rate[1] }}</strong><small>{{ x.rate[3] }}</small></td><td>{{ x.rate[0] }}<small>{{ x.rate[2] }}</small></td>
-<td>{{ x.lat[0] }} / {{ x.lat[1] }}</td><td>{{ x.lat[2] }} / {{ '%.4f'|format(x.tpot90) if x.rr=='1.0' else x.lat[3] }}</td>
-<td>{{ '%.2f'|format(100*x.hits/x.queries) }}%<small>{{ '达标' if x.tpot90<=50 else '超限' }}</small></td>
-</tr>{% endfor %}</tbody></table></div>
-{% endmacro %}
-<h3 id="closed">5.1　闭环并发 · RR = 0</h3>
-<p>请求完成即补发。按 TPOT P90 ≤ 50 ms 筛选，<strong>C80 是本次达标组中输出吞吐最高的一组</strong>。C88 和 C96 吞吐继续增长，P90 已超限。</p>
-{{ table(rows[:6],false) }}
-<h3 id="paced">5.2　固定 C80 · 调整请求速率</h3>
-<p>兼顾首 token 等待和输出吞吐，建议从 <strong>RR 0.95</strong> 起步。相对 C80 闭环，TTFT P90 降低 85.6%，输出吞吐保留 84.1%。这是降低到达负载后的取舍，不能归因于算子提速。</p>
-{{ table([rows[3]] + rows[6:],true) }}
-<p>RR 1.0 的原生表显示 50.0 ms。按每条请求首末接收时间差除以 2,047，再线性插值取 P90，得到 <strong>50.0208 ms</strong>，略超门槛。</p>
-<h3 id="evidence">5.3　AISBench 正式轮截图</h3>
-<p>逐字回放终端末尾的两张原生表，保留原显示精度。<a href="/test-reports/va-prefix/cases.json" download>下载九组表格原文、种子与命中计数（JSON）</a></p>
-<section class="c13">
-{% for x in rows %}{% set url='/test-reports/va-prefix/' ~ x.name ~ '.png' %}
-<details><summary>C{{ x.c }} · RR {{ x.rr }}　{{ x.n }} 条 · Seed {{ x.seed }}</summary>
-<button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" width="1707" height="964" alt="C{{ x.c }} RR {{ x.rr }} AISBench 原始结果" src="{{ url }}">点击放大</button>
-<a href="{{ url }}" download>下载 PNG</a> · HBM {{ x.hits }} / {{ x.queries }} tokens
-</details>{% endfor %}
-<dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="AISBench 终端表放大视图"></div></dialog>
-</section>
+<p><label>延迟统计 <select id="vstat">{% for t in ['平均','P50','P90','P95','P99','最大'] %}<option value="{{ loop.index0 }}" {% if loop.index==3 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>　TTFT、TPOT、E2E 单位为 ms。横向滑动查看更多列，点并发行展开数据、截图与命令。</p>
+<div id="vg" role="region" aria-label="混部性能对照，首列固定" tabindex="0">
+<table>
+<thead><tr><th>配置 · 并发<small>点击展开</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>系统运行<small>平均 / 峰值</small></th><th>客户端<small>平均并发</small></th><th>总请求<small>成功率</small></th><th>输入 / 输出<small>tokens</small></th><th>重复 / 命中<small>设定 / HBM</small></th></tr></thead>
+{% for gid,title in [('closed','原配置 · 闭环'),('ops-concurrency','联合配置 · 闭环'),('ops-ab','独立 A/B · 仅组内比较')] %}
+<tbody id="{{ gid }}"><tr class="group"><th colspan="10" scope="rowgroup"><span>{{ title }}</span></th></tr>
+{% for x in rows if x.group == gid %}
+{% set id=gid ~ '-' ~ loop.index %}{% set combined='联合' in x.config %}{% set ab=gid=='ops-ab' %}
+<tr class="result">
+<th scope="row" class="case"><button type="button" class="row-open" aria-expanded="false" aria-controls="{{ id }}">{{ x.config }} C{{ x.c }} <span>＋</span></button></th>
+<td><b>{{ '%.2f'|format(x.rate[1]|float) }}</b><small>{{ '%.2f'|format((x.rate[1]|float)/8) }}</small></td>
+{% for k in ['TPOT','TTFT','E2EL'] %}<td data-values="{{ x.lat[k]|join('|') }}">{{ '%.3f'|format(x.lat[k][2]|float) }}</td>{% endfor %}
+<td>{% if x.run %}{{ x.run }} / {{ x.peak }}{% else %}—{% endif %}</td><td>{{ '%.2f'|format(x.avg|float) }}</td><td>{{ x.n }}<small>100%</small></td>
+<td>131072 / 2048<small>实入均值 {{ x.inp }}</small></td><td>90% / {{ '%.2f'|format(100*x.hits/x.queries) }}%</td>
+</tr>
+<tr hidden id="{{ id }}"><td colspan="10" class="panel"><div class="inside">
+<strong>{{ title }} · {{ x.config }} C{{ x.c }} · {{ x.n }}/{{ x.n }}</strong>
+<details class="numbers" {% if not x.pic %}open{% endif %}><summary>完整数据 · 延迟分布及吞吐</summary>
+<div class="scroll" tabindex="0"><table><thead><tr><th>ms</th><th>均值</th><th>P50</th><th>P90</th><th>P95</th><th>P99</th><th>最大</th></tr></thead><tbody>
+{% for k in ['TTFT','TPOT','E2EL','ITL'] %}<tr><th>{{ 'E2E' if k=='E2EL' else k }}</th>{% for v in x.lat[k] %}<td>{{ v or '—' }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+<p>整机输入 {{ x.rate[0] }}、输出 {{ x.rate[1] }}、总计 {{ x.rate[2] }} tok/s。正式 {{ '%.4f'|format(x.duration|float) }} 秒，完成 {{ x.rate[3] }} req/s。HBM 命中 {{ '{:,}'.format(x.hits) }} / {{ '{:,}'.format(x.queries) }} tokens。</p>
+{% if x.run %}<p>稳态客户端在途达到上限的时间占比 {{ x.busy }}，系统平均排队 {{ x.wait }}，单 rank KV 池最高占用 {{ x.kv }}，无抢占。</p>{% else %}<p>仅留存 AISBench 客户端平均并发，缺少服务端 Running 采样。{% if not ab %}原生表没有 P95。{% endif %}</p>{% endif %}
+</details>
+{% if x.pic %}<details class="c13"><summary>原生截图 · 正式轮终端回放</summary>
+<button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" src="/test-reports/va-prefix/{{ x.pic }}.png" alt="{{ title }} {{ x.config }} C{{ x.c }} 原生结果">点击放大</button>
+<a href="/test-reports/va-prefix/{{ x.pic }}.png" download>下载 PNG</a></details>{% else %}<p>原生截图未保存，见本行完整实测数据。</p>{% endif %}
+<details class="service"><summary>服务化配置 · vllm serve</summary>
+<p>使用上方通用容器。监听地址统一写为 localhost，目录和容器名已通用化。</p>
+<button type="button" class="copy">复制服务命令</button>
+<pre><code>{% include '_va_serve.sh' %}</code></pre>
+</details>
+<details class="command"><summary>测试命令 · AISBench</summary>
+<p>在<a href="https://github.com/rayn-zzz/aisbench_auto_tools_prefix/tree/4f47a7cfa45bbf6f38ade57ec05120f1e0301de6">测试工具</a>目录执行。将 WORK_PATH 与 PYTHONPATH 指向<a href="https://github.com/AISBench/benchmark/tree/7bcb6440da11bef020943b2af9ed7c1ac8362306">独立 AISBench 副本</a>，DATASET_PATH 指向本轮独立目录，模型 dsv41，localhost:8000。</p>
+{% if not x.seed %}<p>保留已核实的发压参数。原始 seed 未随汇总留存，需自行提供 SEED，不能保证重新生成相同输入。{% if ab %}A/B 使用同一冻结输入，SHA-256 为 64b0833feef9affc3a898b4f26ae9759ba9aa4060c5fa37efeb1c256caedebf3。{% endif %}</p>{% endif %}
+<button type="button" class="copy">复制测试命令</button>
+<pre><code>{% if ab %}export TORCH_DEVICE_BACKEND_AUTOLOAD=0 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+export LD_LIBRARY_PATH=/usr/local/python3.12.13/lib:/usr/local/lib
+{% endif %}python3 aisbench_test.py --input_len 131072 --output_len 2048 \
+  --data_num {{ x.n }} --concurrency {{ x.c }} --request_rate {{ '0.95' if ab else '0' }} \
+  --test_type stream --dataset_type prefix_cache --prefix_num 1 \
+  --repeat_rate 90% --prefix_test --dp 8 --seed {{ x.seed or '"${SEED:?set SEED}"' }} --npu_num 8</code></pre>
+</details></div></td></tr>
+{% endfor %}</tbody>{% endfor %}
+</table></div>
+<p>卡均输出为整机吞吐 ÷ 8。输入为目标长度，实入含聊天包装。HBM 命中按正式请求的命中 / 查询 tokens 计算。系统运行数按稳态每秒同一时刻的八个 rank 求和，客户端平均并发覆盖全程。ITL 为 SSE 事件间隔。— 表示无该项记录。</p>
+<dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="终端输出"></div></dialog>
+<script>
+const vg=document.getElementById('vg')
+document.getElementById('vstat').onchange=function(){
+ for(const c of vg.querySelectorAll('[data-values]')){
+ const n=Number(c.dataset.values.split('|')[this.value])
+ c.textContent=Number.isFinite(n)?n.toFixed(3):'—'
+ }
+ for(const i of [2,3,4])vg.querySelector('thead tr').cells[i].querySelector('small').textContent=this.selectedOptions[0].textContent
+}
+for(const b of vg.querySelectorAll('.row-open'))b.onclick=()=>{
+ const target=document.getElementById(b.getAttribute('aria-controls'))
+ target.hidden=!target.hidden
+ b.setAttribute('aria-expanded',String(!target.hidden));b.querySelector('span').textContent=target.hidden?'＋':'−'
+ if(!target.hidden)vg.scrollLeft=0
+}
+for(const b of vg.querySelectorAll('.copy'))b.onclick=async()=>{
+ const code=b.nextElementSibling,original=b.textContent
+ try{
+ if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(code.textContent)
+ else{
+ const selection=getSelection();selection.selectAllChildren(code)
+ if(!document.execCommand('copy'))throw Error()
+ selection.removeAllRanges()
+ }
+ b.textContent='已复制'
+ }catch{getSelection().selectAllChildren(code);b.textContent='已选中，请手动复制'}
+ setTimeout(()=>b.textContent=original,2200)
+}
+</script>

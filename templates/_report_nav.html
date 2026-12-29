@@ -14,7 +14,7 @@ body:has(#ais-zoom[open]){overflow:hidden}
 </style>
 <aside class="kb-toc"><details class="report-menu"><summary>本文目录</summary>
 <nav class="toc" aria-label="报告章节"><ul>
-{% for id,title in ([('hardware','1. 实验环境'),('container','2. 容器脚本'),('serving','3. 服务化脚本'),('command','4. 测试命令'),('bench','5. 实测结果'),('closed','5.1　闭环并发'),('paced','5.2　请求速率'),('evidence','5.3　结果截图'),('ops-ab','5.4　联合算子 A/B'),('ops-concurrency','5.5　联合配置并发上限'),('optimization','6. 混部优化与验证'),('sweep','单变量顺序'),('conditions','适用条件'),('acceptance','验收标准')] if report.slug == 'va-dsv41-colocated' else [('hardware','1. 实验环境'),('architecture','2. AutoKernel 框架分析'),('ak-sequence','程序时序'),('deployment','3. 部署与参数'),('bench','4. 数据对比'),('ak-online-check','A　作者吞吐复现'),('va-new-16k1k-c13','B　新 VA 基线'),('ak-va-current','C　性能对比'),('memory','D　框架显存占用分析'),('progress','5. 性能分析'),('conclusion','6. 总结')]) %}
+{% for id,title in ([('hardware','1. 实验环境'),('bench','2. 实测对照'),('closed','原配置闭环'),('ops-concurrency','联合配置闭环'),('ops-ab','独立 A/B'),('optimization','3. 混部优化与验证'),('sweep','单变量顺序'),('conditions','适用条件'),('acceptance','验收标准')] if report.slug == 'va-dsv41-colocated' else [('hardware','1. 实验环境'),('architecture','2. AutoKernel 框架分析'),('ak-sequence','程序时序'),('deployment','3. 部署与参数'),('bench','4. 数据对比'),('ak-online-check','A　作者吞吐复现'),('va-new-16k1k-c13','B　新 VA 基线'),('ak-va-current','C　性能对比'),('memory','D　框架显存占用分析'),('progress','5. 性能分析'),('conclusion','6. 总结')]) %}
 <li><a href="#{{ id }}">{{ title }}</a></li>
 {% endfor %}
 </ul></nav></details></aside>
