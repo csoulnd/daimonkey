@@ -10,6 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
+    dict(slug='va-dsv41-colocated', date='2026-12-29',
+         title='VA DSV4.1 单机混部优化专项',
+         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='九组正式测试 · 2,464 / 2,464 成功 · TPOT P90 门槛 50 ms',
+         mode='DeepSeek-V4.1-Flash-1017 · 128K 输入 / 2K 输出 · 并发与请求速率对照'),
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='AutoKernel 框架技术报告与性能分析',
          hardware='8 × Ascend 950DT · 96 GiB / 卡', status='VA 9/9 · 1,144/1,144 成功 · 16K / 1K C13 两端各 52/52 成功',
@@ -43,6 +47,17 @@ def build(dist):
         if r:
             md = (ROOT/'content/test-reports'/(r['slug']+'.md')).read_text()
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
+            if r['slug'] == 'va-dsv41-colocated':
+                evidence = ROOT / 'content/test-reports/va-prefix'
+                target = dist / 'test-reports/va-prefix'
+                target.mkdir(parents=True, exist_ok=True)
+                data = (evidence/'cases.json').read_bytes()
+                rows = json.loads(data)
+                (target/'cases.json').write_bytes(data)
+                for row in rows:
+                    name = row['name'] + '.png'
+                    (target/name).write_bytes((evidence/name).read_bytes())
+                body = body.replace('<!-- va-results -->', env.get_template('_va_prefix.html').render(rows=rows))
             if r['slug'] == 'autokernel-4p4d':
                 evidence = ROOT / 'content/test-reports'
                 name = 'final-comparison-sanitized.json'

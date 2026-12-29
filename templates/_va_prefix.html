@@ -1,0 +1,36 @@
+<style>
+.va-grid{overflow:auto;max-width:100%}
+.bm .va-grid table{display:table;width:100%;font-size:13px;white-space:nowrap;text-align:right}
+.bm .va-grid table :is(th,td){padding:9px 6px;text-align:right;line-height:1.65}
+.bm .va-grid tr.focus{background:color-mix(in srgb,var(--acc) 9%,transparent)}
+.bm .va-grid small{display:block;color:var(--dim);font-size:12px}
+.bm .va-grid :is(th,td):first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+.bm .va-grid:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+</style>
+{% macro table(rows,rr) %}
+<div class="va-grid" tabindex="0" role="region" aria-label="{{ '发压速率' if rr else '并发' }}对照，可横向滚动">
+<table><thead><tr><th>{{ 'RR' if rr else '并发' }}<small>成功数</small></th><th>平均输入<small>输出</small></th><th>输出 tok/s<small>QPS</small></th><th>输入 tok/s<small>总计 tok/s</small></th><th>TTFT ms<small>均值 / P90</small></th><th>TPOT ms<small>均值 / P90</small></th><th>HBM 命中<small>P90 判定</small></th></tr></thead>
+<tbody>{% for x in rows %}<tr{% if x.name in ('c80-rr0','c80-rr095') %} class="focus"{% endif %}>
+<td><b>{{ x.rr if rr else 'C' ~ x.c }}</b><small>{{ x.n }}/{{ x.n }}</small></td>
+<td>{{ '%.2f'|format(x.inp) }}<small>2048</small></td><td><strong>{{ x.rate[1] }}</strong><small>{{ x.rate[3] }}</small></td><td>{{ x.rate[0] }}<small>{{ x.rate[2] }}</small></td>
+<td>{{ x.lat[0] }} / {{ x.lat[1] }}</td><td>{{ x.lat[2] }} / {{ '%.4f'|format(x.tpot90) if x.rr=='1.0' else x.lat[3] }}</td>
+<td>{{ '%.2f'|format(100*x.hits/x.queries) }}%<small>{{ '达标' if x.tpot90<=50 else '超限' }}</small></td>
+</tr>{% endfor %}</tbody></table></div>
+{% endmacro %}
+<h3 id="closed">5.1　闭环并发 · RR = 0</h3>
+<p>请求完成即补发。按 TPOT P90 ≤ 50 ms 筛选，<strong>C80 是本次达标组中输出吞吐最高的一组</strong>。C88 和 C96 吞吐继续增长，P90 已超限。</p>
+{{ table(rows[:6],false) }}
+<h3 id="paced">5.2　固定 C80 · 调整请求速率</h3>
+<p>兼顾首 token 等待和输出吞吐，建议从 <strong>RR 0.95</strong> 起步。相对 C80 闭环，TTFT P90 降低 85.6%，输出吞吐保留 84.1%。这是降低到达负载后的取舍，不能归因于算子提速。</p>
+{{ table([rows[3]] + rows[6:],true) }}
+<p>RR 1.0 的原生表显示 50.0 ms。按每条请求首末接收时间差除以 2,047，再线性插值取 P90，得到 <strong>50.0208 ms</strong>，略超门槛。</p>
+<h3 id="evidence">5.3　AISBench 正式轮截图</h3>
+<p>逐字回放终端末尾的两张原生表，保留原显示精度。<a href="/test-reports/va-prefix/cases.json" download>下载九组表格原文、种子与命中计数（JSON）</a></p>
+<section class="c13">
+{% for x in rows %}{% set url='/test-reports/va-prefix/' ~ x.name ~ '.png' %}
+<details><summary>C{{ x.c }} · RR {{ x.rr }}　{{ x.n }} 条 · Seed {{ x.seed }}</summary>
+<button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" width="1707" height="964" alt="C{{ x.c }} RR {{ x.rr }} AISBench 原始结果" src="{{ url }}">点击放大</button>
+<a href="{{ url }}" download>下载 PNG</a> · HBM {{ x.hits }} / {{ x.queries }} tokens
+</details>{% endfor %}
+<dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="AISBench 终端表放大视图"></div></dialog>
+</section>
