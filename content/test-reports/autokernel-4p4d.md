@@ -317,7 +317,9 @@ VA 新镜像与 1017 权重，DP4/EP4/TP1，32K 窗口，批次上限 2,048 toke
 
 ### 5.1　生成首 token 需要多久？ {#single-request}
 
-长输入组的平均 TTFT 为 AK **536.8 ms**、VA **1,404.8 ms**，AK 输入吞吐为 VA 的 **2.46 倍**。AK 前 20 层计算至同步约 498.9 ms，D 补算尾段至首采样约 30.0 ms。VA 全模型 Prefill 平均 1,388.3 ms。两边阶段覆盖不同，不能据此推算单个算子的加速比。仅输出一个 token 时，TPOT 和 ITL 不适用。
+16K 入、1 出时，AK 平均 TTFT 为 **536.78 ms**，VA 默认 4K 分块为 **1,404.80 ms**。AK 输入吞吐为 VA 的 **2.46 倍**。只输出一个 token，TPOT 和 ITL 不适用。
+
+**AK 的首 token 时间主要花在 P 侧。** 按原生时间戳，前 20 层从开始前向到同步完成平均 **495.58 ms（92.3%）**，D 侧尾段计算到首 token 为 30.01 ms，其余调度与交接共 11.18 ms。P 侧计时包含主机执行和设备同步，不能与 VA 全模型 Prefill 的 1,388.3 ms 直接当作同一算子比较。
 
 <style>
 @media(max-width:560px){
@@ -327,7 +329,7 @@ VA 新镜像与 1017 权重，DP4/EP4/TP1，32K 窗口，批次上限 2,048 toke
 </style>
 <div id="prefill-chunks" markdown="1" style="overflow-x:auto">
 
-**分块只解释了部分差距。** 16,384 入、1 出，C1，独立预热 12 条后使用相同的 4 条正式请求，各组均成功。VA 仅改变 `max_num_batched_tokens`，前缀零命中、无抢占。输入吞吐单位为 tok/s。TTFT 单位为 ms，VA 按 AISBench 原始时间戳复算。
+**VA 分块对照已完成。** 16,384 入、1 出，C1，独立预热 12 条后使用相同的 4 条正式请求，各组均成功。VA 仅改变 `max_num_batched_tokens`，前缀零命中、无抢占。输入吞吐单位为 tok/s。TTFT 单位为 ms，VA 按 AISBench 原始时间戳复算。
 
 | 预算 | 输入 | TTFT 均值 | P50 | P90 |
 |---|---:|---:|---:|---:|
@@ -338,7 +340,7 @@ VA 新镜像与 1017 权重，DP4/EP4/TP1，32K 窗口，批次上限 2,048 toke
 
 </div>
 
-VA 从 4K 调到 16K，平均 TTFT 降低 **6.60%**，输入吞吐提高 **7.07%**。8K 的 P50 改善，但首条耗时 1,977 ms 拉高均值，已保留。即使取本次最佳的 16K，AK 输入吞吐仍为 VA 的 **2.30 倍**，VA 平均 TTFT 为 AK 的 **2.44 倍**。
+VA 从 4K 调到 16K，平均 TTFT 降低 **6.60%**，输入吞吐提高 **7.07%**。8K 的 P50 改善，但首条耗时 1,977 ms 拉高均值，已保留。即使取本次最佳的 16K，AK 输入吞吐仍为 VA 的 **2.30 倍**，VA 平均 TTFT 为 AK 的 **2.44 倍**。分块只解释了部分差距。
 
 ### 5.2　没有其他请求插入，Decode 还有差距吗？ {#decode-c1}
 
@@ -350,7 +352,28 @@ VA 从 4K 调到 16K，平均 TTFT 降低 **6.60%**，输入吞吐提高 **7.07%
 
 **额外树分支。** TreeSpark 利用计算图剩余填充位验证备选分支。保持 AK 的 DFlash 开启，只关 TreeSpark，每步有效产出从 4.966 降到 4.918，整机输出却从 393.279 升至 **406.223 tok/s**（+3.29%）。每组仅 4 条，未观察到额外分支的净收益。
 
+**为什么多验分支没换来更高吞吐？** 只取每条请求第 129–896 个输出 token 范围内完整的发射批次，开、关两组各计 3,053 个 token。开启时每步产出提高 **0.50%**，但平均步间隔增加 **3.07%**，抵消了产出增量。
+
+<style>
+.bm #steady-window table{display:table;width:100%;table-layout:auto;font-variant-numeric:tabular-nums}
+.bm #steady-window :is(th,td){min-width:0;text-align:right;padding:8px 4px}
+.bm #steady-window :is(th,td):first-child{text-align:left}
+@media(max-width:560px){.bm #steady-window :is(th,td){font-size:12px;padding:7px 2px}}
+</style>
+<div id="steady-window" markdown="1">
+
+| 树分支 | 步数 | token/步 | 步间隔 | 提交至发射 |
+|---|---:|---:|---:|---:|
+| 开 | 597 | 5.114 | 12.030 | 11.449 |
+| 关 | 600 | 5.088 | 11.671 | 11.124 |
+
+</div>
+
+后两列为每步平均耗时（ms）。步间隔从上次发射算到本次发射，除提交至同步发射外，还包含等待与准备。原生日志只能定位到执行阶段，无法分离算子耗时，也不能据此判断多并发收益。
+
 [Ascend 树解码 RFC](https://github.com/vllm-project/vllm-ascend/issues/18797) 可作为复用起点。[Qwen 实验 PR](https://github.com/vllm-project/vllm-ascend/pull/23877) 利用矩阵对齐空位为低置信请求增加分支，每步接受量提高，但吞吐下降。评估图填充复用时还要计入额外计算、临时 KV 和状态提交成本。
+
+**待验证。** AK 与 VA 的算子级 Profiling 待新机器就绪后进行。另一套 VA P/D 分离配置仅完成源码审阅，尚未部署或实测，不计入本报告基线。
 
 ## 6. 总结 {#conclusion}
 
