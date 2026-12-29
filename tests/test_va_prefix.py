@@ -35,6 +35,12 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(page.count('服务化配置 · vllm serve'), 11)
             self.assertEqual(page.count('deep_gemm_mega_moe"'), 4)
             self.assertIn('92.22 / 96', page)
+            archive = page.split('id="archive-index"')[1].split('</section>')[0]
+            self.assertIn('href="#archive"', page)
+            self.assertIn('cases.json', archive)
+            self.assertEqual(archive.count('.png"'), 8)
+            for item in ('baseline-r04/outputs/20261229_164554', 'full-ops-r04/outputs/20261229_163215', '具体子目录待核', 'archive-copy'):
+                self.assertIn(item, archive)
             folder = root/'test-reports/va-prefix'
             rows = json.loads((folder/'cases.json').read_bytes())
             self.assertEqual(sum(x['n'] for x in rows), 2464)

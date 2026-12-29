@@ -125,3 +125,29 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 
 - **主指标**　成功率、整机输出 tok/s、TTFT 与 TPOT 的均值及 P90。按未舍入的 TPOT P90 判定是否达标，和同机同并发 基线对比。
 - **排查指标**　ITL P95 / P99 / 最大值、实测 HBM 前缀命中率、排队时间、混合步与纯 Decode 步占比、图回放率及峰值显存。保持流式打点不变，采集轮与性能轮分开记录。
+
+## 4. 原始数据索引 {#archive}
+
+<section id="archive-index">
+<p><strong>Ascend 950DT × 8 · 2026-12-29</strong>　截图和汇总可直接打开。下方目录相对原实验的工作根目录，<code>*</code> 匹配项目后缀或时间戳。设备回收后未复查文件是否仍在。</p>
+<h3><a href="#closed">原配置闭环</a> · Image ID 3ef07cc83bd4</h3>
+<p><a href="/test-reports/va-prefix/cases.json">原批次汇总 JSON</a> 含终端表格，按 <code>name</code> 选取下列六行。点击目录名查看对应截图。</p>
+<p><code>va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/</code></p>
+<p><a href="/test-reports/va-prefix/c16-rr0.png">c16-rr0</a> · <a href="/test-reports/va-prefix/c32-rr0.png">c32-rr0</a> · <a href="/test-reports/va-prefix/c64-rr0.png">c64-rr0</a> · <a href="/test-reports/va-prefix/c80-rr0.png">c80-rr0</a> · <a href="/test-reports/va-prefix/c88-rr0.png">c88-rr0</a> · <a href="/test-reports/va-prefix/c96-rr0.png">c96-rr0</a></p>
+<h3><a href="#ops-concurrency">联合配置闭环</a> · Digest 4d50bc208b7f</h3>
+<p><code>va-dsv41-op-validation-20261229-*/log/tests/</code></p>
+<p>C64、C80、C96 未保存原生截图，具体子目录待核。可按正式请求数 256、320、384 和CSV 记录时间 17:16:17、17:22:07、17:28:24 依次核对 CSV，已确认的指标见对应表行。</p>
+<h3><a href="#ops-ab">独立 A/B</a> · 同一联合测试目录</h3>
+<ul>
+<li>基线 C80　<code>baseline-r04/outputs/20261229_164554/</code>　<a href="/test-reports/va-prefix/baseline.png">基线截图</a></li>
+<li>联合 C80　<code>full-ops-r04/outputs/20261229_163215/</code>　<a href="/test-reports/va-prefix/combined.png">联合截图</a></li>
+</ul>
+<p>原配置与 A/B 的每个测试目录下，<code>terminal.raw.txt</code> 为终端记录，<code>aisbench_result.csv</code> 为汇总。正式结果位于 <code>outputs/时间戳/performances/vllm-api-stream-chat/</code> 下的 <code>gsm8k.json</code> 和 <code>gsm8k.csv</code>。以正式请求数核对，排除预热。</p>
+<details><summary>在原工作根目录用 Bash 查找文件 · 仅列路径</summary>
+<button type="button" id="archive-copy">复制查找命令</button>
+<pre><code>find va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/c{16,32,64,80,88,96}-rr0 \
+     va-dsv41-op-validation-20261229-*/log/tests \
+     -maxdepth 7 -type f \( -name terminal.raw.txt -o -name aisbench_result.csv \
+     -o -name gsm8k.json -o -name gsm8k.csv \) -print</code></pre>
+</details>
+</section>

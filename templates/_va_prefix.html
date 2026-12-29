@@ -95,7 +95,9 @@ for(const b of vg.querySelectorAll('.row-open'))b.onclick=()=>{
  b.setAttribute('aria-expanded',String(!target.hidden));b.querySelector('span').textContent=target.hidden?'＋':'−'
  if(!target.hidden)vg.scrollLeft=0
 }
-for(const b of vg.querySelectorAll('.copy'))b.onclick=async()=>{
+}
+document.addEventListener('DOMContentLoaded',()=>{
+for(const b of document.querySelectorAll('.va-grid .copy,#archive-copy'))b.onclick=async()=>{
  const code=b.nextElementSibling,original=b.textContent
  try{
  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(code.textContent)
@@ -108,5 +110,5 @@ for(const b of vg.querySelectorAll('.copy'))b.onclick=async()=>{
  }catch{getSelection().selectAllChildren(code);b.textContent='已选中，请手动复制'}
  setTimeout(()=>b.textContent=original,2200)
 }
-}
+})
 </script>
