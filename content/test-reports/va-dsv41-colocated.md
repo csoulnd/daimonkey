@@ -1,10 +1,12 @@
-**以 TPOT P90 ≤ 50 ms 为约束，闭环 C80 的整机输出吞吐在达标组中最高，达到 2,026.78 tok/s。** 若更关注首 token 延迟，保持 C80、把请求速率设为 0.95 req/s，TTFT P90 从 18.30 s 降到 2.64 s，保留 84.1% 的输出吞吐。[跳到九组实测](#bench)
+**[最新实验 · 联合算子 A/B](#ops-ab)**　C80、RR 0.95 下，整机输出吞吐提高 12.24%，TPOT P90 由超限转为达标。
+
+**前九组以 TPOT P90 ≤ 50 ms 为约束，闭环 C80 的整机输出吞吐在达标组中最高，达到 2,026.78 tok/s。** 若更关注首 token 延迟，保持 C80、把请求速率设为 0.95 req/s，TTFT P90 从 18.30 s 降到 2.64 s，保留 84.1% 的输出吞吐。[跳到九组实测](#bench)
 
 ## 1. 实验环境 {#hardware}
 
-单机 8 × Ascend 950DT，每卡 96 GiB。DeepSeek-V4.1-Flash-1017 真实权重，vLLM-Ascend 混部，DP8 / TP1 / EP8。九组实验共用同一服务。
+单机 8 × Ascend 950DT，每卡 96 GiB。DeepSeek-V4.1-Flash-1017 真实权重，vLLM-Ascend 混部，DP8 / TP1 / EP8。并发与速率扫描的九组共用同一服务；联合算子实验分别启动两套配置。
 
-<details><summary>镜像标签与本地 Image ID</summary>
+<details><summary>前九组 · 镜像标签与本地 Image ID</summary>
 
 ```text
 swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222
@@ -44,7 +46,7 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 
 ## 3. 服务化脚本 {#serving}
 
-开启前缀缓存与 DSpark 5。最大长度 1,048,576，每步预算 4,096 tokens，每引擎最多 64 条序列。下文 C 表示客户端并发上限。
+下例将监听地址统一写为 localhost，客户端共享主机网络。开启前缀缓存与 DSpark 5。最大长度 1,048,576，每步预算 4,096 tokens，每引擎最多 64 条序列。下文 C 表示客户端并发上限。
 
 <details><summary>加载运行环境并启动 vLLM · Bash</summary>
 
@@ -60,7 +62,7 @@ export HCCL_CONNECT_TIMEOUT=1200 HCCL_EXEC_TIMEOUT=3600 VLLM_EXECUTE_MODEL_TIMEO
 export OMP_PROC_BIND=false OMP_NUM_THREADS=10 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export ASCEND_LOCAL_COMM_RES='{"version":"1.3"}' CANNBOTDSL_CACHE_DIR=/var/cache/cannbotdsl
 export VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
-vllm serve /home/weights/DeepSeek-V4.1-Flash-1017 --host 0.0.0.0 --port 8000 \
+vllm serve /home/weights/DeepSeek-V4.1-Flash-1017 --host localhost --port 8000 \
   --served-model-name dsv41 --data-parallel-size 8 --tensor-parallel-size 1 --enable-expert-parallel \
   --max-model-len 1048576 --max-num-batched-tokens 4096 --enable-prefix-caching --max-num-seqs 64 \
   --gpu-memory-utilization 0.90 --block-size 128 --quantization deepseek_v4_fp8 \
@@ -76,7 +78,7 @@ SERVE
 
 ## 4. 测试命令 {#command}
 
-[前缀测试工具 · 4f47a7c](https://github.com/rayn-zzz/aisbench_auto_tools_prefix/tree/4f47a7cfa45bbf6f38ade57ec05120f1e0301de6) 配合 [AISBench · 7bcb644](https://github.com/AISBench/benchmark/tree/7bcb6440da11bef020943b2af9ed7c1ac8362306) 独立源码副本。工具 `config.py` 中将 WORK_PATH 指向该副本，启动前将环境变量 `PYTHONPATH` 指向同一目录、`PREFIX_DATASET_PATH` 指向本轮空数据目录（DATASET_PATH 读取此变量），MODEL_PATH 指向同一权重，MODEL_NAME 设为 dsv41，HOST_IP / HOST_PORT 为 127.0.0.1 / 8000。每轮使用独立数据和输出目录。
+[前缀测试工具 · 4f47a7c](https://github.com/rayn-zzz/aisbench_auto_tools_prefix/tree/4f47a7cfa45bbf6f38ade57ec05120f1e0301de6) 配合 [AISBench · 7bcb644](https://github.com/AISBench/benchmark/tree/7bcb6440da11bef020943b2af9ed7c1ac8362306) 独立源码副本。工具 `config.py` 中将 WORK_PATH 指向该副本，启动前将环境变量 `PYTHONPATH` 指向同一目录、`PREFIX_DATASET_PATH` 指向本轮空数据目录（DATASET_PATH 读取此变量），MODEL_PATH 指向同一权重，MODEL_NAME 设为 dsv41，HOST_IP / HOST_PORT 为 localhost / 8000。每轮使用独立数据和输出目录。
 
 ```bash
 C=80 RR=0.95 SEED=2026122908
@@ -94,9 +96,97 @@ python3 aisbench_test.py --input_len 131072 --output_len 2048 \
 
 <!-- va-results -->
 
+### 5.4　联合算子 A/B · C80，RR 0.95 {#ops-ab}
+
+**联合配置让 TPOT P90 从 52.005 ms 降到 29.988 ms，跨过 50 ms 达标线。整机输出吞吐提高 12.24%。** 两组都使用 8 × 950DT、1017 权重和同一冻结文件。每组先预热 8 条，再测 320 条，全部成功。这里仅比较本轮 A/B，前九组用于并发与发压速率选型。
+
+每条平均输入 131,102.4406 tokens，输出 2,048 tokens。两组 HBM 前缀命中均为 **89.36%**（37,488,384 / 41,952,781），总输出均为 655,360 tokens。
+
+<style>
+.bm #ops-table table{display:table;width:100%;table-layout:auto;font-variant-numeric:tabular-nums}
+.bm #ops-table :is(td,th){text-align:right;min-width:0;white-space:nowrap;padding:6px}
+.bm #ops-table :is(td,th):first-child{text-align:left;white-space:normal}
+@media(max-width:560px){.bm #ops-table :is(td,th){font-size:12px;padding:6px 2px}}
+</style>
+<div id="ops-table" markdown="1">
+
+| 整机指标 | 基线 | 联合配置 |
+|---|---:|---:|
+| 输入 tok/s | 104,595.80 | 117,395.44 |
+| **输出 tok/s** | **1,633.93** | **1,833.88** |
+| 总计 tok/s | 106,229.73 | 119,229.31 |
+| 实发 / 完成 req/s | 0.8337 / 0.7978 | 0.9473 / 0.8954 |
+| 平均并发 | 68.44 | 43.48 |
+| 正式时长 s | 401.09 | 357.36 |
+| TTFT P90 ms | 2,650.97 | 2,012.11 |
+| **TPOT P90 ms** | **52.005** | **29.988** |
+| E2EL P90 s | 109.21 | 63.41 |
+
+</div>
+
+**同一目标 RR，实际发压不同。** 基线在 C80 上限下出现背压，发完 320 条用了 382.65 s，联合组用了 336.75 s。联合组的 TTFT、TPOT、E2EL P90 分别降低 24.10%、42.34%、41.94%。收益包含请求接纳节奏的变化，仅代表本负载下的整套配置。
+
+<details markdown="1"><summary>两组改了什么？查看启动参数差异和版本</summary>
+
+基线沿用[第 3 节脚本](#serving)。联合组增加前三项，并用末行**替换**原 `--additional-config`，关闭共享专家多流重叠，保持 combine_quant_mode 为 4。两组均未指定 FlashMLA Mega Attention；独立单卡数值校验不计入混部结果。
+
+```bash
+--linear-backend deep_gemm \
+--sparse-indexer-topk-backend deep_select \
+--kernel-config '{"moe_backend":"deep_gemm_mega_moe"}' \
+--additional-config '{"multistream_overlap_shared_expert":false,"combine_quant_mode":4}'
+```
+
+两组均为每卡 96 GiB、28 Cube / 56 Vector，驱动 26.3.0.b081。DP8 / EP8 / TP1、每步 4,096 tokens、64 条序列、显存比例 0.90、块长 128、DSpark 5、前缀缓存、FULL_DECODE_ONLY 与关闭 SWA bounded replay 均不变。
+
+- 定制镜像同[实验环境](#hardware)，本轮镜像标识 `sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb`。
+- vLLM `4cc0dd4cb95e7cbe783e2532778520cfda95b914`，vLLM-Ascend `09b4446c763ea3bb1cef4a50d54682aad4db3967`。
+- 冻结输入 SHA-256 `64b0833feef9affc3a898b4f26ae9759ba9aa4060c5fa37efeb1c256caedebf3`。沿用[第 4 节工具版本](#command)，客户端独立 CPU 容器，host 网络、4 GiB 共享内存，不映射 NPU。
+
+```bash
+export TORCH_DEVICE_BACKEND_AUTOLOAD=0 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+export LD_LIBRARY_PATH=/usr/local/python3.12.13/lib:/usr/local/lib
+```
+
+</details>
+
+<details markdown="1"><summary>请求时间戳复算 · 均值、分位数与最大值</summary>
+
+单位 ms。下表按 AISBench 详情时间戳复算，原生截图保留工具显示精度。ITL 按 SSE 事件间隔统计，DSpark 一次事件可能返回多个 token。TPOT 按首 token 之后的生成时长除以 2,047 计算。
+
+<div class="va-grid" role="region" aria-label="A/B 延迟分布，可左右滚动" tabindex="0" markdown="1">
+
+| 指标 | 均值 | P50 | P90 | P95 | P99 | 最大 |
+|---|---:|---:|---:|---:|---:|---:|
+| TTFT 基线 | 2124.373 | 2095.960 | 2650.967 | 3013.154 | 3650.162 | 12956.255 |
+| TTFT 联合 | 1656.663 | 1549.348 | 2012.109 | 2541.403 | 3002.567 | 16010.733 |
+| TPOT 基线 | 40.869 | 43.651 | 52.005045 | 54.331 | 60.204 | 64.030 |
+| TPOT 联合 | 22.911 | 22.630 | 29.988047 | 31.505 | 35.571 | 40.351 |
+| ITL 基线 | 166.156 | 35.471 | 380.537 | 395.104 | 427.125 | 12574.991 |
+| ITL 联合 | 91.981 | 38.227 | 299.721 | 312.625 | 347.325 | 5518.829 |
+| E2EL 基线 | 85784.047 | 91316.120 | 109208.887 | 113304.256 | 125386.582 | 132662.765 |
+| E2EL 联合 | 48556.085 | 47588.844 | 63405.314 | 66619.933 | 75246.736 | 84032.880 |
+
+</div>
+
+TTFT 最大值从 12.96 s 升到 16.01 s。P90 改善并不意味着每条请求都更快。
+
+</details>
+
+<section class="c13">
+<details><summary>A　基线 · AISBench 正式双表 · 320/320</summary>
+<button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" alt="基线配置正式轮 AISBench 结果" src="/test-reports/va-prefix/baseline.png">点击放大</button>
+<a href="/test-reports/va-prefix/baseline.png" download>下载 PNG</a> · 原生终端表逐字回放
+</details>
+<details><summary>B　联合配置 · AISBench 正式双表 · 320/320</summary>
+<button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" alt="联合配置正式轮 AISBench 结果" src="/test-reports/va-prefix/combined.png">点击放大</button>
+<a href="/test-reports/va-prefix/combined.png" download>下载 PNG</a> · 原生终端表逐字回放
+</details>
+</section>
+
 ## 6. 混部优化方向与验证计划 {#optimization}
 
-**先在相同发压条件下守住 TPOT P90 ≤ 50 ms，再比较整机输出吞吐。** [C80 闭环](#closed)与 [C80 · RR 0.95](#paced) 的 HBM 前缀命中率同为 88.23%，外部命中均为零，首 token 的 P90 却相差近 16 秒。降低发压速率能缓解等待，不能据此判断内核变快。以下方案尚未在新机实测。
+**先在相同发压条件下守住 TPOT P90 ≤ 50 ms，再比较整机输出吞吐。** [C80 闭环](#closed)与 [C80 · RR 0.95](#paced) 的 HBM 前缀命中率同为 88.23%，外部命中均为零，首 token 的 P90 却相差近 16 秒。降低发压速率能缓解等待，不能据此判断内核变快。[联合算子对照](#ops-ab)已完成，单后端归因与调度节奏调整仍待验证。
 
 ### 先改哪个变量？ {#sweep}
 
@@ -158,7 +248,7 @@ python3 aisbench_test.py --input_len 131072 --output_len 2048 \
 
 ### 怎样验收？ {#acceptance}
 
-新机先分别复现 C80 闭环与 RR 0.95。固定镜像、1017 权重、128K 入 / 2K 出、90% 重复、每轮 320 条。各对照组共用冻结的 token IDs 和到达规则，独立重置缓存，执行相同的 8 条预热。每个配置至少重复 3 次。
+后续单变量实验分别复现 C80 闭环与 RR 0.95。固定镜像、1017 权重、128K 入 / 2K 出、90% 重复、每轮 320 条。各对照组共用冻结的 token IDs 和到达规则，独立重置缓存，执行相同的 8 条预热。每个配置至少重复 3 次。
 
 - **主指标**　成功率、整机输出 tok/s、TTFT 与 TPOT 的均值及 P90。按未舍入的 TPOT P90 判定是否达标，和同机同 RR 基线对比。
 - **排查指标**　ITL P95 / P99 / 最大值、实测 HBM 前缀命中率、排队时间、混合步与纯 Decode 步占比、图回放率及峰值显存。保持流式打点不变，采集轮与性能轮分开记录。

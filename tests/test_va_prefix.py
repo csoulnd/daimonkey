@@ -14,7 +14,14 @@ class PrefixReport(unittest.TestCase):
             self.assertIn(url, (root/'test-reports.html').read_text())
             self.assertIn(url, [i['url'] for i in searchindex._page_items({})])
             page = (root/(url[1:]+'.html')).read_text()
-            self.assertEqual(page.count('class="ais-view"'), 9)
+            self.assertEqual(page.count('class="ais-view"'), 11)
+            self.assertIn('href="#ops-ab"', page)
+            self.assertLess(page.index('id="ops-ab"'), page.index('id="optimization"'))
+            for value in ('52.005045', '29.988047', '1,633.93', '1,833.88', '37,488,384'):
+                self.assertIn(value, page)
+            for name in ('baseline.png', 'combined.png'):
+                self.assertTrue((root/'test-reports/va-prefix'/name).is_file())
+                self.assertIn(name, page)
             self.assertIn('50.0208', page)
             folder = root/'test-reports/va-prefix'
             rows = json.loads((folder/'cases.json').read_bytes())

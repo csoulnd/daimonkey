@@ -54,8 +54,7 @@ def build(dist):
                 data = (evidence/'cases.json').read_bytes()
                 rows = json.loads(data)
                 (target/'cases.json').write_bytes(data)
-                for row in rows:
-                    name = row['name'] + '.png'
+                for name in [row['name'] + '.png' for row in rows] + ['baseline.png', 'combined.png']:
                     (target/name).write_bytes((evidence/name).read_bytes())
                 body = body.replace('<!-- va-results -->', env.get_template('_va_prefix.html').render(rows=rows))
             if r['slug'] == 'autokernel-4p4d':
