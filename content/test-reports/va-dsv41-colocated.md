@@ -93,3 +93,72 @@ python3 aisbench_test.py --input_len 131072 --output_len 2048 \
 **2,464 / 2,464 成功。** RR 是目标发压速率，QPS 是每秒完成请求数。HBM 命中率取正式轮八卡前缀命中 tokens / 查询 tokens，90% 仅为输入重复比例。整机吞吐按完整输入、输出及两者合计分别统计，含命中的输入 tokens。
 
 <!-- va-results -->
+
+## 6. 混部优化方向与验证计划 {#optimization}
+
+**先在相同发压条件下守住 TPOT P90 ≤ 50 ms，再比较整机输出吞吐。** [C80 闭环](#closed)与 [C80 · RR 0.95](#paced) 的 HBM 前缀命中率同为 88.23%，外部命中均为零，首 token 的 P90 却相差近 16 秒。降低发压速率能缓解等待，不能据此判断内核变快。以下方案尚未在新机实测。
+
+### 先改哪个变量？ {#sweep}
+
+[当前脚本](#serving)启用 V2、前缀缓存、DSpark 5 和 `FULL_DECODE_ONLY`，关闭 SWA bounded replay。先用生效配置、启动日志和短时 Profiling 确认 Attention、Linear、Indexer、MoE 的实际执行路径。下表按验证顺序排列，每轮回到同一基线，只改一项。
+
+<style>
+.bm #va-sweep table{display:table;width:100%;table-layout:fixed}
+.bm #va-sweep :is(th,td){min-width:0;white-space:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left;padding:9px 8px}
+.bm #va-sweep :is(th,td):first-child{width:18%}
+.bm #va-sweep :is(th,td):nth-child(2){width:39%}
+@media(max-width:560px){.bm #va-sweep :is(th,td){font-size:13px;padding:7px 4px;line-height:1.55}}
+.bm .va-steps{display:grid;grid-template-columns:5em repeat(4,1fr);gap:5px;align-items:center;margin:1em 0 .5em;font-size:14px;font-variant-numeric:tabular-nums}
+.bm .va-steps span{padding:7px 0;text-align:center;border:1px solid var(--line);border-radius:4px}
+.bm .va-steps .pure{color:var(--acc);background:color-mix(in srgb,var(--acc) 9%,transparent);font-weight:650}
+</style>
+<div id="va-sweep" markdown="1">
+
+| 优先级 | 单变量对照 | 如何判断 |
+|---|---|---|
+| P0 后端 | 若尚未启用且 A5 混部兼容，单测 [FlashMLA](https://github.com/vllm-project/vllm-ascend/pull/24599) | 核对实际命中、首 token 与续写一致性，再看 TTFT 和显存 |
+| P0 分块 | 每步 token 预算 4096 → 2048 / 8192，优先调度 Decode，剩余预算做 [分块 Prefill](https://www.usenix.org/conference/osdi24/presentation/agrawal) | 小块能否缩短 ITL 长尾？同时看排队与 TTFT，不能套用 16K 入、1 出的单请求结果 |
+| P0 节奏 | [Prefill 调度间隔](https://docs.vllm.ai/en/v0.35.0/configuration/engine_args/#-prefill-schedule-interval) 1 → 2 / 4，固定每步预算 | 纯 Decode 步和图回放占比是否上升？新请求多等了多久？ |
+| P1 投机 | DSpark 草稿长度 5 → 3 / 1 / 关闭。关闭时移除投机配置 | 同看真实接受率、每步输出、步耗时及 TPOT，按净吞吐取舍 |
+
+</div>
+
+<div class="va-steps" role="img" aria-label="连续四个调度步示意。逐步接纳时每步混合预填充和解码，间隔二时第二和第四步只做解码。">
+<b>逐步接纳</b><span>P + D</span><span>P + D</span><span>P + D</span><span>P + D</span>
+<b>间隔 2</b><span>P + D</span><span class="pure">D</span><span>P + D</span><span class="pure">D</span>
+</div>
+
+每格代表一次调度，宽度不代表耗时。集中接纳 Prefill（P）能给纯 Decode（D）留出图回放机会，也可能推迟首 token。先确认镜像支持 `--prefill-schedule-interval`，再查 DP8 各 rank 的实际节奏，[饱和 rank 可能偏离预期](https://github.com/vllm-project/vllm/issues/67688)。
+
+### 哪些方向要等证据？ {#conditions}
+
+<details markdown="1"><summary>后端与计算图 · 先确认 A5 混批命中</summary>
+
+[参考实现 e5bdf4314](https://github.com/vllm-project/vllm-ascend/blob/e5bdf4314/vllm_ascend/models/deepseek_v41/model.py#L956-L966) 仅在明确选中 `FLASHMLA_MEGA_ATTN_DSV41` 时构造该路径。常规 A5 已有紧凑 KV；切换后 SWA / 长程 KV 每行从 544 / 320 B 变为 528 / 288 B，须重建缓存。先核对 TP、PP、PCP、DCP 均为 1、块长 128、无序列并行及算子包 ABI。
+
+[社区 128K 入、1 出实验](https://github.com/vllm-project/vllm-ascend/pull/25405) 的 TTFT P95 从 7.294 s 降至 5.601 s，不能外推到这里的 2K 输出。[DeepSelect](https://github.com/vllm-project/vllm-ascend/pull/24482) 需检查混批形状与 API。若图填充浪费明显，按活跃请求分布调整捕获尺寸。[自适应投机](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/tutorials/models/DeepSeek-V4.1-Flash.html#dspark-adaptive-verification-with-acl-graph) 的示例平台是 A3，A5 需另验。
+
+</details>
+
+<details markdown="1"><summary>缓存与尾窗重算 · 先区分命中、容量和实际计算</summary>
+
+本轮八个 rank 均预热同一前缀，输入吞吐含复用量。多热点混发时再按 [Preble](https://arxiv.org/abs/2407.00023) 兼顾命中与负载，单独试验[缓存感知接纳窗口](https://docs.vllm.ai/en/v0.35.0/configuration/engine_args/)（`--cache-aware-admission-window` 取 0 / 4 / 8），监测冷请求等待与抢占。长短请求竞争时可另测 `--long-prefill-token-threshold`（0 / 1024 / 2048），限制单条长请求每步占用。本轮输入等长，暂不优先。
+
+出现容量压力后再核查 [AscendStore](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/user_guide/feature_guide/kv_cache_pool_ascend_store.html) 整块传输及图模式限制。
+
+[SWA bounded replay](https://github.com/vllm-project/vllm-ascend/pull/26129) 可跳过非末块的后半层计算，最后重算尾窗。先确认镜像、Runner、图模式和全 rank 配置兼容，验证冷、热前缀输出一致后再测。社区纯 Prefill 收益不计入本次实测。
+
+</details>
+
+<details markdown="1"><summary>资源隔离 · 需要研发的方案</summary>
+
+[POD-Attention](https://arxiv.org/abs/2410.18038) 让 P 和 D 在 GPU 同一 SM 内并行，移到 A5 需重做混合算子与切分。[动态算力配额](https://arxiv.org/abs/2504.19867) 可研究 [AIC/AIV 核数限制](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/API/runtimeapi/aclcppdevg_03_1947.html)，但不能保证 HBM 隔离。[DBO](https://docs.vllm.ai/en/latest/design/dbo/) 重叠微批计算与通信，[该版本 MegaMoE](https://github.com/vllm-project/vllm-ascend/blob/e5bdf431446c0dd2627f749f53d0a2d1715b43a4/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py#L98-L99) 拒绝微批重叠，不能直接开启。
+
+</details>
+
+### 怎样验收？ {#acceptance}
+
+新机先分别复现 C80 闭环与 RR 0.95。固定镜像、1017 权重、128K 入 / 2K 出、90% 重复、每轮 320 条。各对照组共用冻结的 token IDs 和到达规则，独立重置缓存，执行相同的 8 条预热。每个配置至少重复 3 次。
+
+- **主指标**　成功率、整机输出 tok/s、TTFT 与 TPOT 的均值及 P90。按未舍入的 TPOT P90 判定是否达标，和同机同 RR 基线对比。
+- **排查指标**　ITL P95 / P99 / 最大值、实测 HBM 前缀命中率、排队时间、混合步与纯 Decode 步占比、图回放率及峰值显存。保持流式打点不变，采集轮与性能轮分开记录。
