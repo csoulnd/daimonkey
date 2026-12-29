@@ -24,6 +24,10 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(name, page)
             self.assertNotIn('#paced', page)
             self.assertNotIn('rr095.png', page)
+            self.assertEqual(page.count('class="va-grid"'), 2)
+            sections = page.split('class="va-grid"')[1:]
+            self.assertEqual([t.count('class="row-open"') for t in sections], [6, 5])
+            self.assertEqual(*[t.split('<thead>', 1)[1].split('</thead>', 1)[0] for t in sections])
             self.assertEqual(page.count('class="row-open"'), 11)
             self.assertEqual(page.count('--request_rate 0.95'), 2)
             self.assertEqual(page.count('--request_rate 0 '), 9)

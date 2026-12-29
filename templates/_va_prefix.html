@@ -1,34 +1,41 @@
 <style>
-#vg{overflow:auto;max-width:100%;container-type:inline-size}
-#vg table{display:table;width:100%;table-layout:auto;white-space:nowrap;font-size:13px;margin:0}
-#vg :is(th,td){padding:7px;text-align:right;min-width:0;white-space:nowrap;vertical-align:middle}
-#vg small{display:block;color:var(--dim);font-size:12px}
-#vg .case,#vg thead th:first-child{position:sticky;left:0;background:var(--panel);z-index:1;text-align:left}
-#vg .group th{background:color-mix(in srgb,var(--acc) 8%,var(--panel));color:var(--acc);text-align:left}
-#vg .group span{position:sticky;left:8px}
-#vg button.row-open{font-size:13px;min-height:36px;padding:5px 7px}
-#vg button[aria-expanded=true]{border-color:var(--acc)}
-#vg tr[hidden]{display:none}
-#vg td.panel{padding:0;text-align:left;white-space:normal}
-#vg .inside{position:sticky;left:0;width:100cqw;box-sizing:border-box;padding:12px;white-space:normal;background:var(--panel)}
-#vg .inside pre{max-width:100%;white-space:pre;overflow:auto;box-sizing:border-box}
-#vg .inside code{white-space:pre}
-#vg .inside summary{padding:8px 0}
-#vg .inside details{margin:3px 0}
-#vg .inside p{font-size:14px;margin:6px 0}
-#vg .inside table{font-size:12px}
-#vg .inside :is(th,td){padding:5px}
-#vg .scroll{overflow:auto}
+.va-grid{overflow:auto;max-width:100%;container-type:inline-size}
+.va-grid table{display:table;width:100%;table-layout:auto;white-space:nowrap;font-size:13px;margin:0}
+.va-grid :is(th,td){padding:7px;text-align:right;min-width:0;white-space:nowrap;vertical-align:middle}
+.va-grid small{display:block;color:var(--dim);font-size:12px}
+.va-grid .case,.va-grid thead th:first-child{position:sticky;left:0;background:var(--panel);z-index:1;text-align:left}
+.va-grid .group th{background:color-mix(in srgb,var(--acc) 8%,var(--panel));color:var(--acc);text-align:left}
+.va-grid .group span{position:sticky;left:8px}
+.va-grid button.row-open{font-size:13px;min-height:36px;padding:5px 7px}
+.va-grid button[aria-expanded=true]{border-color:var(--acc)}
+.va-grid tr[hidden]{display:none}
+.va-grid td.panel{padding:0;text-align:left;white-space:normal}
+.va-grid .inside{position:sticky;left:0;width:100cqw;box-sizing:border-box;padding:12px;white-space:normal;background:var(--panel)}
+.va-grid .inside pre{max-width:100%;white-space:pre;overflow:auto;box-sizing:border-box}
+.va-grid .inside code{white-space:pre}
+.va-grid .inside summary{padding:8px 0}
+.va-grid .inside details{margin:3px 0}
+.va-grid .inside p{font-size:14px;margin:6px 0}
+.va-grid .inside table{font-size:12px}
+.va-grid .inside :is(th,td){padding:5px}
+.va-grid .scroll{overflow:auto}
 #vstat{font:inherit;color:inherit;background:var(--panel);padding:5px;border:1px solid var(--line);border-radius:4px}
-#vg button:focus-visible,#vg summary:focus-visible{outline:2px solid var(--acc)}
-@media(max-width:560px){ #vg :is(th,td){padding:6px 4px;font-size:12px}#vg .inside{padding:8px}}
+.va-grid button:focus-visible,.va-grid summary:focus-visible{outline:2px solid var(--acc)}
+@media(max-width:560px){ .va-grid :is(th,td){padding:6px 4px;font-size:12px}.va-grid .inside{padding:8px}}
 </style>
 <p><label>延迟统计 <select id="vstat">{% for t in ['平均','P50','P90','P95','P99','最大'] %}<option value="{{ loop.index0 }}" {% if loop.index==3 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>　TTFT、TPOT、E2E 单位为 ms。横向滑动查看更多列，点并发行展开数据、截图与命令。</p>
-<div id="vg" role="region" aria-label="混部性能对照，首列固定" tabindex="0">
+<p>两批镜像标签均为 <code>arm64-temp-20261222</code> 结尾。首批记录本地 Image ID，后批记录仓库摘要，两种标识不能直接比较版本差异。</p>
+{% for label,identifier,groups in [
+ ('原配置闭环','Image ID · 3ef07cc83bd4',[('closed','原配置 · 闭环')]),
+ ('联合配置闭环与独立 A/B','Digest · 4d50bc208b7f',[('ops-concurrency','联合配置 · 闭环'),('ops-ab','独立 A/B · 仅组内比较')])
+] %}
+<h3 id="{{ groups[0][0] }}">{{ label }}</h3>
+<p>镜像 <code>arm64-temp-20261222</code> · {{ identifier }}</p>
+<div id="{{ 'vg' if loop.first else 'vg-ops' }}" class="va-grid" role="region" aria-label="{{ label }}，首列固定" tabindex="0">
 <table>
 <thead><tr><th>配置 · 并发<small>点击展开</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>系统运行<small>平均 / 峰值</small></th><th>客户端<small>平均并发</small></th><th>总请求<small>成功率</small></th><th>输入 / 输出<small>tokens</small></th><th>重复 / 命中<small>设定 / HBM</small></th></tr></thead>
-{% for gid,title in [('closed','原配置 · 闭环'),('ops-concurrency','联合配置 · 闭环'),('ops-ab','独立 A/B · 仅组内比较')] %}
-<tbody id="{{ gid }}"><tr class="group"><th colspan="10" scope="rowgroup"><span>{{ title }}</span></th></tr>
+{% for gid,title in groups %}
+<tbody{% if gid=='ops-ab' %} id="ops-ab"{% endif %}><tr class="group"><th colspan="10" scope="rowgroup"><span>{{ title }}</span></th></tr>
 {% for x in rows if x.group == gid %}
 {% set id=gid ~ '-' ~ loop.index %}{% set combined='联合' in x.config %}{% set ab=gid=='ops-ab' %}
 <tr class="result">
@@ -68,17 +75,20 @@ export LD_LIBRARY_PATH=/usr/local/python3.12.13/lib:/usr/local/lib
 </details></div></td></tr>
 {% endfor %}</tbody>{% endfor %}
 </table></div>
+{% endfor %}
 <p>卡均输出为整机吞吐 ÷ 8。输入为目标长度，实入含聊天包装。HBM 命中按正式请求的命中 / 查询 tokens 计算。系统运行数按稳态每秒同一时刻的八个 rank 求和，客户端平均并发覆盖全程。ITL 为 SSE 事件间隔。— 表示无该项记录。</p>
 <dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="终端输出"></div></dialog>
 <script>
-const vg=document.getElementById('vg')
+const grids=document.querySelectorAll('.va-grid')
 document.getElementById('vstat').onchange=function(){
+ for(const vg of grids){
  for(const c of vg.querySelectorAll('[data-values]')){
  const n=Number(c.dataset.values.split('|')[this.value])
  c.textContent=Number.isFinite(n)?n.toFixed(3):'—'
  }
  for(const i of [2,3,4])vg.querySelector('thead tr').cells[i].querySelector('small').textContent=this.selectedOptions[0].textContent
-}
+}}
+for(const vg of grids){
 for(const b of vg.querySelectorAll('.row-open'))b.onclick=()=>{
  const target=document.getElementById(b.getAttribute('aria-controls'))
  target.hidden=!target.hidden
@@ -97,5 +107,6 @@ for(const b of vg.querySelectorAll('.copy'))b.onclick=async()=>{
  b.textContent='已复制'
  }catch{getSelection().selectAllChildren(code);b.textContent='已选中，请手动复制'}
  setTimeout(()=>b.textContent=original,2200)
+}
 }
 </script>

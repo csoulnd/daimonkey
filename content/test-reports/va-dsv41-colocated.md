@@ -1,4 +1,4 @@
-**闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[查看主表](#bench)
+**闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[原配置](#closed) · [联合配置](#ops-concurrency)
 
 ## 1. 实验环境 {#hardware}
 
@@ -8,7 +8,8 @@
 
 ```text
 swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222
-sha256:3ef07cc83bd417e4dfb9efdfb320fe18daebb154fc9d0a7e91e072ed2bfbc000
+Image ID: sha256:3ef07cc83bd417e4dfb9efdfb320fe18daebb154fc9d0a7e91e072ed2bfbc000
+Digest: sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
 ```
 
 联合配置与独立 A/B 使用驱动 26.3.0.b081、vLLM 4cc0dd4c、vLLM-Ascend 09b4446c。
