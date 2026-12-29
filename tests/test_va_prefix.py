@@ -39,7 +39,9 @@ class PrefixReport(unittest.TestCase):
             self.assertIn('href="#archive"', page)
             self.assertIn('cases.json', archive)
             self.assertEqual(archive.count('.png"'), 8)
-            for item in ('baseline-r04/outputs/20261229_164554', 'full-ops-r04/outputs/20261229_163215', '具体子目录待核', 'archive-copy'):
+            for item in ('baseline-r04/outputs/20261229_164554', 'full-ops-r04/outputs/20261229_163215', 'log/services/cc-sweep-20261229/server.log',
+                         'system-metrics.jsonl', 'occupancy-summary.json', 'results.log',
+                         *(f'log/tests/cc-sweep-20261229/c{c}-rr0/' for c in (64, 80, 96)), 'archive-copy'):
                 self.assertIn(item, archive)
             folder = root/'test-reports/va-prefix'
             rows = json.loads((folder/'cases.json').read_bytes())

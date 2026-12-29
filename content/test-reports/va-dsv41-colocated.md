@@ -135,9 +135,15 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 <p><code>va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/</code></p>
 <p><a href="/test-reports/va-prefix/c16-rr0.png">c16-rr0</a> · <a href="/test-reports/va-prefix/c32-rr0.png">c32-rr0</a> · <a href="/test-reports/va-prefix/c64-rr0.png">c64-rr0</a> · <a href="/test-reports/va-prefix/c80-rr0.png">c80-rr0</a> · <a href="/test-reports/va-prefix/c88-rr0.png">c88-rr0</a> · <a href="/test-reports/va-prefix/c96-rr0.png">c96-rr0</a></p>
 <h3><a href="#ops-concurrency">联合配置闭环</a> · Digest 4d50bc208b7f</h3>
-<p><code>va-dsv41-op-validation-20261229-*/log/tests/</code></p>
-<p>C64、C80、C96 未保存原生截图，具体子目录待核。可按正式请求数 256、320、384 和CSV 记录时间 17:16:17、17:22:07、17:28:24 依次核对 CSV，已确认的指标见对应表行。</p>
-<h3><a href="#ops-ab">独立 A/B</a> · 同一联合测试目录</h3>
+<p>工作区 <code>va-dsv41-op-validation-20261229-*/</code>。以下路径在设备回收前已核验，三组均未保存原生截图。</p>
+<ul>
+<li>C64 · 256 条　<code>log/tests/cc-sweep-20261229/c64-rr0/</code></li>
+<li>C80 · 320 条　<code>log/tests/cc-sweep-20261229/c80-rr0/</code></li>
+<li>C96 · 384 条　<code>log/tests/cc-sweep-20261229/c96-rr0/</code></li>
+</ul>
+<p>各目录均含 <code>terminal.raw.txt</code>、<code>aisbench_result.csv</code>、<code>summary.json</code>、<code>system-metrics.jsonl</code> 和 <code>occupancy-summary.json</code>。</p>
+<p>服务日志 <code>log/services/cc-sweep-20261229/server.log</code>，同轮运行记录按 <code>results.log</code> 查找。</p>
+<h3><a href="#ops-ab">独立 A/B</a> · 同一工作区的 <code>log/tests/</code> 下</h3>
 <ul>
 <li>基线 C80　<code>baseline-r04/outputs/20261229_164554/</code>　<a href="/test-reports/va-prefix/baseline.png">基线截图</a></li>
 <li>联合 C80　<code>full-ops-r04/outputs/20261229_163215/</code>　<a href="/test-reports/va-prefix/combined.png">联合截图</a></li>
@@ -146,8 +152,10 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 <details><summary>在原工作根目录用 Bash 查找文件 · 仅列路径</summary>
 <button type="button" id="archive-copy">复制查找命令</button>
 <pre><code>find va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/c{16,32,64,80,88,96}-rr0 \
-     va-dsv41-op-validation-20261229-*/log/tests \
+     va-dsv41-op-validation-20261229-*/log/{tests,services}/cc-sweep-20261229 \
+     va-dsv41-op-validation-20261229-*/log/tests/{baseline,full-ops}-r04 \
      -maxdepth 7 -type f \( -name terminal.raw.txt -o -name aisbench_result.csv \
-     -o -name gsm8k.json -o -name gsm8k.csv \) -print</code></pre>
+     -o -name summary.json -o -name system-metrics.jsonl -o -name occupancy-summary.json \
+     -o -name server.log -o -name results.log -o -name gsm8k.json -o -name gsm8k.csv \) -print</code></pre>
 </details>
 </section>
