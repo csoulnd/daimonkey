@@ -59,8 +59,8 @@ for(const b of vg.querySelectorAll('.row-open'))b.onclick=()=>{
 }
 }
 document.addEventListener('DOMContentLoaded',()=>{
-for(const b of document.querySelectorAll('.va-grid .copy,#archive-copy'))b.onclick=async()=>{
- const code=b.nextElementSibling,original=b.textContent
+for(const b of document.querySelectorAll('.va-grid .copy,#archive-copy,.env-copy'))b.onclick=async()=>{
+ const code=(b.closest('p')||b).nextElementSibling,original=b.textContent
  try{
  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(code.textContent)
  else{

@@ -2,50 +2,35 @@
 
 ### 2.1 实验环境及说明 {#hardware}
 
-8 × Ascend 950DT，每卡 96 GiB。镜像 650E P2 · ARM64 temp-20261222。DeepSeek-V4.1-Flash-1017，DP8 / EP8 / TP1。联合配置使用 DeepGEMM Linear、DeepSelect 和 MegaMoE，并关闭共享专家多流重叠。两种配置都保留 DSpark 5、前缀缓存与纯 Decode 图。
-
-<details><summary>镜像与版本</summary>
-
-```text
-swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222
-Image ID: sha256:3ef07cc83bd417e4dfb9efdfb320fe18daebb154fc9d0a7e91e072ed2bfbc000
-Digest: sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
-```
-
-联合配置与独立 A/B 使用驱动 26.3.0.b081、vLLM 4cc0dd4c、vLLM-Ascend 09b4446c。
-
-</details>
+8 × Ascend 950DT · 96 GiB / 卡 · DeepSeek-V4.1-Flash-1017 · DP8 / EP8 / TP1
 
 <span id="container"></span>
+原配置与联合配置共用以下镜像标签和容器模板，服务差异见表内命令。仅在隔离主机使用特权模式，限制 8000 端口访问。设置 `MODEL_DIR`、`WORKDIR` 和 `UB_CONFIG` 为权重目录、工作目录和本机互联配置文件的绝对路径，核对只读挂载后用 Bash 执行。
 
-<details markdown="1"><summary>通用容器启动脚本 · Bash</summary>
-
-在隔离的八卡主机执行。容器使用特权模式与主机网络，需限制 8000 端口访问。挂载清单按实测主机列出，先核对本机驱动、互联配置和模型目录。
-
-
+<button class="env-copy" type="button">复制 pull 命令</button>
 
 ```bash
-set -eu
-IMG=swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
-docker pull "$IMG"
-P="$PWD/va-1017"
-mkdir -p "$P/cannbotdsl-cache"
-D=()
-for d in /dev/davinci{0..7} /dev/davinci_manager /dev/hisi_hdc /dev/ummu /dev/uburma /dev/ubcore /dev/ubmempfd /dev/ubagg; do
-  test -e "$d"
-  D+=(--device "$d")
-done
-for f in /usr/local/Ascend/{driver,firmware} /usr/local/dcmi /usr/local/sbin/npu-smi /etc/{ascend_install.info,hccn.conf,hccl_rootinfo.json,hixlep} /home/cann/atlas_850_2_uboe.json /lib/route.conf /home/weights/DeepSeek-V4.1-Flash-1017; do
-  test -e "$f"
-  D+=(-v "$f:$f:ro")
-done
-docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
-  --ulimit memlock=-1:-1 --cap-add IPC_LOCK --privileged \
-  --security-opt label=disable --security-opt seccomp=unconfined "${D[@]}" \
-  -v "$P":/work -v "$P/cannbotdsl-cache":/var/cache/cannbotdsl "$IMG" sleep infinity
+docker pull swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
 ```
 
-</details>
+<button class="env-copy" type="button">复制 run 命令</button>
+
+```bash
+docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
+  --ulimit memlock=-1:-1 --cap-add IPC_LOCK --privileged \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  --device=/dev/davinci{0..7} --device=/dev/{davinci_manager,hisi_hdc,ummu,uburma,ubcore,ubmempfd,ubagg} \
+  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+  -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
+  -v /usr/local/dcmi:/usr/local/dcmi:ro -v /usr/local/sbin/npu-smi:/usr/local/sbin/npu-smi:ro \
+  -v /etc/ascend_install.info:/etc/ascend_install.info:ro -v /etc/hccn.conf:/etc/hccn.conf:ro \
+  -v /etc/hccl_rootinfo.json:/etc/hccl_rootinfo.json:ro -v /etc/hixlep:/etc/hixlep:ro \
+  -v /lib/route.conf:/lib/route.conf:ro \
+  -v "${UB_CONFIG:?请设置互联配置文件}:/home/cann/atlas_850_2_uboe.json:ro" \
+  -v "${MODEL_DIR:?请设置权重目录}:/home/weights/DeepSeek-V4.1-Flash-1017:ro" \
+  -v "${WORKDIR:?请设置工作目录}:/work" -v "$WORKDIR/cannbotdsl-cache:/var/cache/cannbotdsl" \
+  swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb sleep infinity
+```
 
 ### 2.2 实验结果 {#bench}
 

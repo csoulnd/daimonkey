@@ -18,6 +18,11 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(html.count('class="va-grid'),2)
             self.assertEqual(html.count('id="ais-zoom"'),1)
             self.assertNotRegex(html, r'/home/[a-z]\d{6}|\b(?:\d{1,3}\.){3}\d{1,3}\b|\d+号机')
+            self.assertEqual(html.count('class="env-copy"'),4)
+            for verb in ('pull','run'):
+                self.assertEqual(html.count('docker '+verb+' '),2)
+            for opt in ('--shm-size=256g','--shm-size=512g','/model:ro','/DeepSeek-V4.1-Flash-1017:ro'):
+                self.assertIn(opt,html)
             for i, sku in enumerate(('950pr','950dt'),1):
                 path = url + '-' + sku
                 self.assertNotIn(path, urls)

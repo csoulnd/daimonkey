@@ -4,12 +4,24 @@
 
 ### 1.1 实验环境及说明 {#pr-hardware}
 
-8 × Ascend 950PR，每卡 84 GiB。镜像 650E P2 · ARM64 temp-20261222。DeepSeek-V4.1-Flash-1214，DP8 / EP8 / TP1。使用 DeepGEMM Linear、DeepSelect 和 MegaMoE。
+8 × Ascend 950PR · 84 GiB / 卡 · DeepSeek-V4.1-Flash-1214 · DP8 / EP8 / TP1
 
-<details><summary>镜像与测试条件</summary>
-<p><code>swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222</code><br>RepoDigest <code>sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb</code></p>
-<p>服务容器使用 host 网络、256g 共享内存和 8 张 NPU，权重只读挂载至 <code>/model</code>。测试端使用独立 CPU 容器 <code>ghcr.io/aisbench/aisbench_benchmark:v3.1-20261013-master-openeuler24.03-py311-aarch64</code>，AISBench 3.1.20261013 搭配实验区本地 prefix 脚本。</p>
-<p>每轮独立统计 4 × C 条正式请求，另有 8 条预热。聊天模板使实际输入约为 131,100–131,116 tokens。忽略 EOS，每条生成 2,048 tokens。90% 是设定的前缀重复比例，HBM 列为实际 token 命中率。</p></details>
+Bash 模板。设置 `MODEL_DIR` 为权重目录。八卡以标准设备名示例，额外设备、驱动及互联挂载未记录，须按本机配置填入 Bash 数组 `ASCEND_ARGS`。进入容器后执行表内服务命令。
+
+<button class="env-copy" type="button">复制 pull 命令</button>
+
+```bash
+docker pull swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
+```
+
+<button class="env-copy" type="button">复制 run 命令</button>
+
+```bash
+docker run -it --net=host --shm-size=256g \
+  --device=/dev/davinci{0..7} "${ASCEND_ARGS[@]:?请设置本机设备与驱动挂载参数}" \
+  -v "${MODEL_DIR:?请设置权重目录}:/model:ro" \
+  swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb bash
+```
 
 ### 1.2 实验结果 {#pr-bench}
 
