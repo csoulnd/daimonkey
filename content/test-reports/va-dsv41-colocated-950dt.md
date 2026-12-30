@@ -1,4 +1,6 @@
-## 1. 实验环境及说明 {#hardware}
+## 2. 950DT {#950dt}
+
+### 2.1 实验环境及说明 {#hardware}
 
 8 × Ascend 950DT，每卡 96 GiB。镜像 650E P2 · ARM64 temp-20261222。DeepSeek-V4.1-Flash-1017，DP8 / EP8 / TP1。联合配置使用 DeepGEMM Linear、DeepSelect 和 MegaMoE，并关闭共享专家多流重叠。两种配置都保留 DSpark 5、前缀缓存与纯 Decode 图。
 
@@ -45,7 +47,7 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 
 </details>
 
-## 2. 实验结果 {#bench}
+### 2.2 实验结果 {#bench}
 
 **950DT 闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[原配置](#closed) · [联合配置](#ops-concurrency)
 
@@ -59,9 +61,9 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 
 **独立 A/B。** 联合配置让整机输出提高 12.24%，TPOT P90 从 52.005 ms 降到 29.988 ms。相同输入与发压设置下，基线出现背压，实际发送速率为 0.834 / 0.947 req/s。结果反映整套配置的收益，无法归因于单一算子。
 
-## 3. 混部优化方向与验证计划 {#optimization}
+#### 混部优化方向与验证计划 {#optimization}
 
-### 先改哪个变量？ {#sweep}
+##### 先改哪个变量？ {#sweep}
 
 [表内服务化配置](#bench)启用 V2、前缀缓存、DSpark 5 和 `FULL_DECODE_ONLY`，关闭 SWA bounded replay。先用生效配置、启动日志和短时 Profiling 确认 Attention、Linear、Indexer、MoE 的实际执行路径。下表按验证顺序排列，每轮回到同一基线，只改一项。
 
@@ -93,7 +95,7 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 
 每格代表一次调度，宽度不代表耗时。集中接纳 Prefill（P）能给纯 Decode（D）留出图回放机会，也可能推迟首 token。先确认镜像支持 `--prefill-schedule-interval`，再查 DP8 各 rank 的实际节奏，[饱和 rank 可能偏离预期](https://github.com/vllm-project/vllm/issues/67688)。
 
-### 哪些方向要等证据？ {#conditions}
+##### 哪些方向要等证据？ {#conditions}
 
 <details markdown="1"><summary>后端与计算图 · 先确认 A5 混批命中</summary>
 
@@ -119,22 +121,22 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 
 </details>
 
-### 怎样验收？ {#acceptance}
+##### 怎样验收？ {#acceptance}
 
 后续单变量实验先复现 C80 闭环。固定镜像、1017 权重、128K 入 / 2K 出、90% 重复、每轮 320 条。各对照组共用冻结的 token IDs 和并发上限，独立重置缓存，执行相同的 8 条预热。每个配置至少重复 3 次。
 
 - **主指标**　成功率、整机输出 tok/s、TTFT 与 TPOT 的均值及 P90。按未舍入的 TPOT P90 判定是否达标，和同机同并发 基线对比。
 - **排查指标**　ITL P95 / P99 / 最大值、实测 HBM 前缀命中率、排队时间、混合步与纯 Decode 步占比、图回放率及峰值显存。保持流式打点不变，采集轮与性能轮分开记录。
 
-## 4. 原始数据索引 {#archive}
+#### 原始数据索引 {#archive}
 
 <section id="archive-index">
 <p><strong>Ascend 950DT × 8 · 2026-12-29</strong>　截图和汇总可直接打开。下方目录相对原实验的工作根目录，<code>*</code> 匹配项目后缀或时间戳。设备回收后未复查文件是否仍在。</p>
-<h3><a href="#closed">原配置闭环</a> · Image ID 3ef07cc83bd4</h3>
+<h5><a href="#closed">原配置闭环</a> · Image ID 3ef07cc83bd4</h5>
 <p><a href="/test-reports/va-prefix/cases.json">原批次汇总 JSON</a> 含终端表格，按 <code>name</code> 选取下列六行。点击目录名查看对应截图。</p>
 <p><code>va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/</code></p>
 <p><a href="/test-reports/va-prefix/c16-rr0.png">c16-rr0</a> · <a href="/test-reports/va-prefix/c32-rr0.png">c32-rr0</a> · <a href="/test-reports/va-prefix/c64-rr0.png">c64-rr0</a> · <a href="/test-reports/va-prefix/c80-rr0.png">c80-rr0</a> · <a href="/test-reports/va-prefix/c88-rr0.png">c88-rr0</a> · <a href="/test-reports/va-prefix/c96-rr0.png">c96-rr0</a></p>
-<h3><a href="#ops-concurrency">联合配置闭环</a> · Digest 4d50bc208b7f</h3>
+<h5><a href="#ops-concurrency">联合配置闭环</a> · Digest 4d50bc208b7f</h5>
 <p>工作区 <code>va-dsv41-op-validation-20261229-*/</code>。以下路径在设备回收前已核验，三组均未保存原生截图。</p>
 <ul>
 <li>C64 · 256 条　<code>log/tests/cc-sweep-20261229/c64-rr0/</code></li>
@@ -143,7 +145,7 @@ docker run -d --runtime runc --name va-1017 --net=host --shm-size=512g \
 </ul>
 <p>各目录均含 <code>terminal.raw.txt</code>、<code>aisbench_result.csv</code>、<code>summary.json</code>、<code>system-metrics.jsonl</code> 和 <code>occupancy-summary.json</code>。</p>
 <p>服务日志 <code>log/services/cc-sweep-20261229/server.log</code>，同轮运行记录按 <code>results.log</code> 查找。</p>
-<h3><a href="#ops-ab">独立 A/B</a> · 同一工作区的 <code>log/tests/</code> 下</h3>
+<h5><a href="#ops-ab">独立 A/B</a> · 同一工作区的 <code>log/tests/</code> 下</h5>
 <ul>
 <li>基线 C80　<code>baseline-r04/outputs/20261229_164554/</code>　<a href="/test-reports/va-prefix/baseline.png">基线截图</a></li>
 <li>联合 C80　<code>full-ops-r04/outputs/20261229_163215/</code>　<a href="/test-reports/va-prefix/combined.png">联合截图</a></li>

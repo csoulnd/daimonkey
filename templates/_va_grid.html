@@ -1,4 +1,4 @@
-<style>
+{% if is_pr %}<style>
 .va-grid{overflow:auto;max-width:100%;container-type:inline-size}
 .va-grid table{display:table;width:100%;table-layout:auto;white-space:nowrap;font-size:13px;margin:0}
 .va-grid :is(th,td){padding:7px;text-align:right;min-width:0;white-space:nowrap;vertical-align:middle}
@@ -19,17 +19,18 @@
 .va-grid .inside table{font-size:12px}
 .va-grid .inside :is(th,td){padding:5px}
 .va-grid .scroll{overflow:auto}
-#vstat{font:inherit;color:inherit;background:var(--panel);padding:5px;border:1px solid var(--line);border-radius:4px}
+.vstat{font:inherit;color:inherit;background:var(--panel);padding:5px;border:1px solid var(--line);border-radius:4px}
 .va-grid button:focus-visible,.va-grid summary:focus-visible{outline:2px solid var(--acc)}
 @media(max-width:560px){ .va-grid :is(th,td){padding:6px 4px;font-size:12px}.va-grid .inside{padding:8px}}
-</style>
-<p><label>延迟统计 <select id="vstat">{% for t in ['平均','P50','P90','P95','P99','最大'] %}<option value="{{ loop.index0 }}" {% if loop.index==3 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>　TTFT、TPOT、E2E 单位为 ms。横向滑动查看更多列，点并发行展开数据、截图与命令。</p>
+</style>{% endif %}
+<p><label>延迟统计 <select class="vstat" id="{{ 'pr-vstat' if is_pr else 'vstat' }}">{% for t in ['平均','P50','P90','P95','P99','最大'] %}<option value="{{ loop.index0 }}" {% if loop.index==3 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>　TTFT、TPOT、E2E 单位为 ms。横向滑动查看更多列，点并发行展开数据、截图与命令。</p>
 {% macro restored(x) %}
 <details class="c13"><summary>结果图 · 根据原始数据还原（非原生截图）</summary>
 <button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" src="{{ x.figure }}" alt="C{{ x.c }} 实测指标还原图（非原生截图）">点击放大</button>
 <a href="{{ x.figure }}" download>下载还原图 SVG</a></details>
 {% endmacro %}
 {% include '_va_pr.html' if is_pr else '_va_prefix.html' %}
+{% if not is_pr %}
 <dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="终端输出"></div></dialog>
 <script>
 const grids=document.querySelectorAll('.va-grid')
@@ -41,14 +42,14 @@ function revealCase(){
 }
 addEventListener('hashchange',revealCase)
 addEventListener('DOMContentLoaded',revealCase)
-document.getElementById('vstat').onchange=function(){
- for(const vg of grids){
+for(const select of document.querySelectorAll('.vstat'))select.onchange=function(){
+ const vg=document.querySelector(this.id==='pr-vstat'?'.pr-grid':'#vg')
  for(const c of vg.querySelectorAll('[data-values]')){
  const n=Number(c.dataset.values.split('|')[this.value])
  c.textContent=Number.isFinite(n)?n.toFixed(3):'—'
  }
  for(const i of [2,3,4])vg.querySelector('thead tr').cells[i].querySelector('small').textContent=this.selectedOptions[0].textContent
-}}
+}
 for(const vg of grids){
 for(const b of vg.querySelectorAll('.row-open'))b.onclick=()=>{
  const target=document.getElementById(b.getAttribute('aria-controls'))
@@ -73,3 +74,4 @@ for(const b of document.querySelectorAll('.va-grid .copy,#archive-copy'))b.oncli
 }
 })
 </script>
+{% endif %}

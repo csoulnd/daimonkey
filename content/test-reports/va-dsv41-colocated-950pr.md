@@ -1,6 +1,8 @@
-<span id="pr-study"></span><span id="950pr"></span>
+## 1. 950PR {#950pr}
 
-## 1. 实验环境及说明 {#hardware}
+<span id="pr-study"></span>
+
+### 1.1 实验环境及说明 {#pr-hardware}
 
 8 × Ascend 950PR，每卡 84 GiB。镜像 650E P2 · ARM64 temp-20261222。DeepSeek-V4.1-Flash-1214，DP8 / EP8 / TP1。使用 DeepGEMM Linear、DeepSelect 和 MegaMoE。
 
@@ -9,7 +11,7 @@
 <p>服务容器使用 host 网络、256g 共享内存和 8 张 NPU，权重只读挂载至 <code>/model</code>。测试端使用独立 CPU 容器 <code>ghcr.io/aisbench/aisbench_benchmark:v3.1-20261013-master-openeuler24.03-py311-aarch64</code>，AISBench 3.1.20261013 搭配实验区本地 prefix 脚本。</p>
 <p>每轮独立统计 4 × C 条正式请求，另有 8 条预热。聊天模板使实际输入约为 131,100–131,116 tokens。忽略 EOS，每条生成 2,048 tokens。90% 是设定的前缀重复比例，HBM 列为实际 token 命中率。</p></details>
 
-## 2. 实验结果 {#bench}
+### 1.2 实验结果 {#pr-bench}
 
 <p><strong>建议从 2,048 预算、C128 起步。</strong>两轮整机输出 3,544.64–3,996.41 tok/s，卡均 443.08–499.55 tok/s，TPOT P90 为 40.599 和 37.249 ms。C160 是已测达标的最高并发，输出 3,801.15 tok/s，处于 C128 两轮之间。C128 的时延余量更大，吞吐最优点仍未确定。</p>
 
@@ -21,7 +23,7 @@
 
 <p>每卡 KV 池从 15.22–15.23 增至 16.10–16.11 GiB。较小预算可能降低单步 Prefill 的显存峰值，尚无算子级测量确认。</p>
 
-## 3. 原始数据索引 {#archive}
+#### 原始数据索引 {#pr-archive}
 
 各行展开「数据索引」可复制对应的相对路径。工作区下的 `va-dsv41-pr650e-native-20261229/<case>/` 保存正式汇总 `final-aggregate.json`、`run.sh` 与 `terminal.raw.txt`。按 `summary_ref` 和 `csv_ref` 定位原生结果。原始输出保留在实验区。
 

@@ -13,23 +13,22 @@ class PrefixReport(unittest.TestCase):
             url = '/test-reports/va-dsv41-colocated'
             from xml.etree import ElementTree
             urls = [i['url'] for i in searchindex._page_items({})]
-            self.assertNotIn(url, urls)
-            legacy = (root/(url[1:]+'.html')).read_text()
-            self.assertIn('location.replace', legacy)
-            for sku, n in [('950dt', 11), ('950pr', 14)]:
+            self.assertEqual(urls.count(url),1)
+            html = (root/(url[1:]+'.html')).read_text()
+            self.assertEqual(html.count('class="va-grid'),2)
+            self.assertEqual(html.count('id="ais-zoom"'),1)
+            self.assertNotRegex(html, r'/home/[a-z]\d{6}|\b(?:\d{1,3}\.){3}\d{1,3}\b|\d+号机')
+            for i, sku in enumerate(('950pr','950dt'),1):
                 path = url + '-' + sku
-                self.assertIn(path, (root/'test-reports.html').read_text())
-                self.assertIn(path, legacy)
-                self.assertIn(path, urls)
-                html = (root/(path[1:]+'.html')).read_text()
-                self.assertIn('1. 实验环境及说明', html)
-                self.assertEqual(html.count('class="row-open"'), n)
-                self.assertEqual(html.count('class="ais-view"'), n)
-                self.assertEqual(html.count('class="va-grid'), 1)
-                self.assertNotIn('950PR' if sku=='950dt' else '950DT', html)
-                self.assertNotRegex(html, r'/home/[a-z]\d{6}|\b(?:\d{1,3}\.){3}\d{1,3}\b|\d+号机')
-            page = (root/(url[1:]+'-950dt.html')).read_text()
-            pr = (root/(url[1:]+'-950pr.html')).read_text()
+                self.assertNotIn(path, urls)
+                self.assertNotIn(path, (root/'test-reports.html').read_text())
+                legacy = (root/(path[1:]+'.html')).read_text()
+                self.assertIn('location.replace', legacy)
+                self.assertIn(url+'#'+sku, legacy)
+                self.assertIn(f'{i}.1 实验环境及说明', html)
+                self.assertIn(f'{i}.2 实验结果', html)
+            pr, page = html.split('<h2 id="950dt">')
+            self.assertEqual(pr.count('class="row-open"'),14)
             figs = list((root/'test-reports/va-prefix').glob('*.svg'))
             self.assertEqual(len(figs),17)
             for f in figs:
@@ -59,7 +58,7 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(page.count('deep_gemm_mega_moe"'), 4)
             self.assertIn('92.22 / 96', page)
             archive = page.split('id="archive-index"')[1].split('</section>')[0]
-            self.assertIn('href="#archive"', page)
+            self.assertIn('href="#archive"', html)
             self.assertIn('cases.json', archive)
             self.assertEqual(archive.count('.png"'), 8)
             for item in ('baseline-r04/outputs/20261229_164554', 'full-ops-r04/outputs/20261229_163215', 'log/services/cc-sweep-20261229/server.log',

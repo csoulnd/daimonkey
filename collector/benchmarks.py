@@ -10,14 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
-    dict(slug='va-dsv41-colocated-950pr', va='950pr', weights='1214', date='2026-12-30',
-         title='VA DSV4.1 单机混部优化专项 · 950PR',
-         hardware='8 × Ascend 950PR · 84 GiB / 卡', status='14 组闭环 · 5,600 / 5,600 成功 · 13 组 TPOT P90 达标',
-         mode='DeepSeek-V4.1-Flash-1214 · 128K 输入 / 2K 输出 · 每步预算与并发'),
-    dict(slug='va-dsv41-colocated-950dt', va='950dt', weights='1017', date='2026-12-29',
-         title='VA DSV4.1 单机混部优化专项 · 950DT',
-         hardware='8 × Ascend 950DT · 96 GiB / 卡', status='9 组闭环 · 2 组独立 A/B · 3,104 / 3,104 成功 · TPOT P90 门槛 50 ms',
-         mode='DeepSeek-V4.1-Flash-1017 · 128K 输入 / 2K 输出 · 并发与联合算子对照'),
+    dict(slug='va-dsv41-colocated', va=True, weights='1214 / 1017', date='2026-12-30',
+         title='VA DSV4.1 单机混部优化专项',
+         hardware='8 × Ascend 950PR · 84 GiB / 卡 ｜ 8 × Ascend 950DT · 96 GiB / 卡',
+         status='950PR 14 组 · 950DT 11 组 · TPOT P90 门槛 50 ms',
+         mode='128K 输入 / 2K 输出 · 每步预算、并发与联合算子对照'),
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='AutoKernel 框架技术报告与性能分析',
          hardware='8 × Ascend 950DT · 96 GiB / 卡', status='VA 9/9 · 1,144/1,144 成功 · 16K / 1K C13 两端各 52/52 成功',
@@ -73,27 +70,31 @@ def build(dist):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content, encoding='utf-8')
 
-    write(INDEX + '/va-dsv41-colocated', env.get_template('_va_legacy.html').render(
-        reports=REPORTS, index=INDEX))
+    for sku in ('950pr', '950dt'):
+        url = INDEX + '/va-dsv41-colocated'
+        write(url + '-' + sku, env.get_template('_va_legacy.html').render(url=url, sku=sku))
     for r in [None, *REPORTS]:
         body = ''
         if r:
-            md = (ROOT/'content/test-reports'/(r['slug']+'.md')).read_text()
+            parts = ['-950pr', '-950dt'] if r.get('va') else ['']
+            md = '\n\n'.join((ROOT/'content/test-reports'/(r['slug']+part+'.md')).read_text()
+                              for part in parts)
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
             if r.get('va'):
                 evidence = ROOT / 'content/test-reports/va-prefix'
                 target = dist / 'test-reports/va-prefix'
                 target.mkdir(parents=True, exist_ok=True)
-                pr = r['va'] == '950pr'
-                if not pr:
-                    data = (evidence/'cases.json').read_bytes()
-                    (target/'cases.json').write_bytes(data)
-                    for name in [row['name'] + '.png' for row in json.loads(data)] + ['baseline.png', 'combined.png']:
-                        (target/name).write_bytes((evidence/name).read_bytes())
-                rows = json.loads((evidence / ('pr.json' if pr else 'comparison.json')).read_bytes())
-                _result_figures(env, target, rows, r['va'])
-                body = body.replace('<!-- va-results -->', env.get_template('_va_grid.html').render(
-                    rows=rows, is_pr=pr))
+                for sku in ('950pr', '950dt'):
+                    pr = sku == '950pr'
+                    if not pr:
+                        data = (evidence/'cases.json').read_bytes()
+                        (target/'cases.json').write_bytes(data)
+                        for name in [row['name'] + '.png' for row in json.loads(data)] + ['baseline.png', 'combined.png']:
+                            (target/name).write_bytes((evidence/name).read_bytes())
+                    rows = json.loads((evidence / ('pr.json' if pr else 'comparison.json')).read_bytes())
+                    _result_figures(env, target, rows, sku)
+                    body = body.replace('<!-- va-results -->', env.get_template('_va_grid.html').render(
+                        rows=rows, is_pr=pr), 1)
             if r['slug'] == 'autokernel-4p4d':
                 evidence = ROOT / 'content/test-reports'
                 name = 'final-comparison-sanitized.json'
