@@ -77,7 +77,7 @@ def build(dist):
     for r in [None, *REPORTS]:
         body = ''
         if r:
-            parts = ['-950pr', '-950dt'] if r.get('va') else ['']
+            parts = ['-950pr', '-950dt', '-profiling'] if r.get('va') else ['']
             md = '\n\n'.join((ROOT/'content/test-reports'/(r['slug']+part+'.md')).read_text()
                               for part in parts)
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
