@@ -35,12 +35,12 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(f'{i}.2 实验结果', html)
             pr, page = html.split('<h2 id="950dt">')
             page, profile = page.split('<h2 id="profiling">')
-            for name in ('prefill','mixed','decode','plan'):
+            for name in ('prefill','mixed','decode','interval','plan'):
                 self.assertIn('href="#profile-'+name+'"',html)
                 self.assertIn('id="profile-'+name+'"',profile)
             self.assertEqual(profile.count('<figure>'),3)
-            self.assertEqual(profile.count('<table>'),5)
-            for metric in ('198.60','88.1%','190.817','98.7%','110.29','48.55','46.47%','98.46%'):
+            self.assertEqual(profile.count('<table>'),7)
+            for metric in ('198.60','88.1%','190.817','98.7%','110.29','48.55','46.47%','98.46%','3,573.86','2,066.57','42.18%','46.71%','50.20%','61.24','89.57%'):
                 self.assertIn(metric,profile)
             self.assertEqual(pr.count('class="row-open"'),12)
             for chapter, conclusion in [(pr,'推荐 2,048'), (page,'950DT 闭环最高')]:
