@@ -6,13 +6,19 @@
 
 8 × Ascend 950PR · 84 GiB / 卡 · DeepSeek-V4.1-Flash-1214 · DP8 / EP8 / TP1
 
+<details class="env-step" markdown="1"><summary>拉取镜像 · docker pull</summary>
+
 <button class="env-copy" type="button">复制 pull 命令</button>
 
 ```bash
 docker pull swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
 ```
 
-**用户提供的参考容器启动方式** · 保存为 `run.sh`，用 `bash run.sh 镜像引用 容器名` 执行。脚本使用特权模式、主机网络及可写主机目录，仅适用于可信隔离主机。
+</details>
+
+<details class="env-step" markdown="1"><summary>用户提供的参考容器启动方式 · docker run</summary>
+
+保存为 `run.sh`，用 `bash run.sh 镜像引用 容器名` 执行。脚本使用特权模式、主机网络及可写主机目录，仅适用于可信隔离主机。
 
 950PR 实测使用 256g 共享内存，权重只读挂载到 /model。按表内命令启动前，须在下方启动参数中另加 <code>-v "$MODEL_DIR:/model:ro"</code>。
 
@@ -36,13 +42,25 @@ docker run -u root -it -d --name "${NAME}" --net=host --privileged=true --shm-si
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver -w /home "${IMAGE_ID}" bash
 ```
 
+</details>
+
+<details class="env-step" markdown="1"><summary>当前最优服务化配置 · 2,048 tokens/步 · C128</summary>
+
+按已测时延余量推荐 C128，未确定全局最优。C160 是已测达标的最高并发。在已挂载 /model 的容器内执行。
+
+<button class="env-copy" type="button">复制启动命令</button>
+
+<!-- recommended-pr -->
+
+</details>
+
 ### 1.2 实验结果 {#pr-bench}
+
+<!-- va-results -->
 
 <p><strong>建议从 2,048 预算、C128 起步。</strong>两轮整机输出 3,544.64–3,996.41 tok/s，卡均 443.08–499.55 tok/s，TPOT P90 为 40.599 和 37.249 ms。C160 是已测达标的最高并发，输出 3,801.15 tok/s，处于 C128 两轮之间。C128 的时延余量更大，吞吐最优点仍未确定。</p>
 
-<p><strong>5,600 / 5,600 请求成功，零抢占。</strong>14 组中 13 组满足 TPOT P90 ≤ 50 ms。仅 4,096 预算 C136 超限（50.728 ms）。点击并发查看分位、配置、命令与数据索引。</p>
-
-<!-- va-results -->
+<p><strong>5,600 / 5,600 请求成功，零抢占。</strong>14 组中 13 组满足 TPOT P90 ≤ 50 ms。仅 4,096 预算 C136 超限（50.728 ms）。</p>
 
 <p><strong>降低每步预算能解释多少收益？</strong>在 C128 重放 r02 时，预算从 4,096 降至 2,048，输出从 3,186.86 增至 3,996.41 tok/s（+25.4%），TPOT P90 从 46.478 降至 37.249 ms。实际命中率也上升了 0.70 个百分点。独立复测较 r02 高 11.2%，不能把全部差距归给分块。</p>
 

@@ -1,4 +1,5 @@
 """Public benchmark reports built exclusively from reviewed static sources."""
+from html import escape
 import json
 import hashlib
 import re
@@ -93,6 +94,11 @@ def build(dist):
                             (target/name).write_bytes((evidence/name).read_bytes())
                     rows = json.loads((evidence / ('pr.json' if pr else 'comparison.json')).read_bytes())
                     _result_figures(env, target, rows, sku)
+                    key = 'pr' if pr else 'dt'
+                    command = env.get_template('_pr_serve.sh' if pr else '_va_serve.sh').render(
+                        budget=2048, combined=True)
+                    body = body.replace(f'<!-- recommended-{key} -->',
+                                        '<pre><code>' + escape(command, quote=False) + '</code></pre>')
                     body = body.replace('<!-- va-results -->', env.get_template('_va_grid.html').render(
                         rows=rows, is_pr=pr), 1)
             if r['slug'] == 'autokernel-4p4d':

@@ -1,4 +1,3 @@
-<p>两批镜像标签均为 <code>arm64-temp-20261222</code> 结尾。首批记录本地 Image ID，后批记录仓库摘要，两种标识不能直接比较版本差异。</p>
 <div id="vg" class="va-grid" role="region" aria-label="950DT 实验结果" tabindex="0">
 <table>
 <thead><tr><th>配置 · 并发<small>点击展开</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>整机输入 / 总计<small>tok/s</small></th><th>系统运行<small>平均 / 峰值</small></th><th>客户端<small>平均并发</small></th><th>总请求<small>成功率</small></th><th>输入 / 输出<small>tokens</small></th><th>重复 / 命中<small>设定 / HBM</small></th></tr></thead>
@@ -42,3 +41,4 @@ export LD_LIBRARY_PATH=/usr/local/python3.12.13/lib:/usr/local/lib
 {% endfor %}</tbody>{% endfor %}
 </table></div>
 <p>卡均输出为整机吞吐 ÷ 8。输入为目标长度，实入含聊天包装。HBM 命中按正式请求的命中 / 查询 tokens 计算。系统运行数按稳态每秒同一时刻的八个 rank 求和，客户端平均并发覆盖全程。ITL 为 SSE 事件间隔。— 表示无该项记录。</p>
+<p>两批镜像标签均为 <code>arm64-temp-20261222</code> 结尾。首批记录本地 Image ID，后批记录仓库摘要，两种标识不能直接比较版本差异。</p>

@@ -1,3 +1,4 @@
+from html import unescape
 import json
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(html.count('class="va-grid'),2)
             self.assertEqual(html.count('id="ais-zoom"'),1)
             self.assertNotRegex(html, r'/home/[a-z]\d{6}|\b(?:\d{1,3}\.){3}\d{1,3}\b|\d+号机')
-            self.assertEqual(html.count('class="env-copy"'),4)
+            self.assertEqual(html.count('class="env-copy"'),6)
             for verb in ('pull','run'):
                 self.assertEqual(html.count('docker '+verb+' '),2)
             for opt in ('实测使用 256g','--shm-size 512G','/model:ro','IMAGE_ID=$1','NAME=$2'):
@@ -34,7 +35,13 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(f'{i}.2 实验结果', html)
             pr, page = html.split('<h2 id="950dt">')
             self.assertEqual(pr.count('class="row-open"'),14)
-            for chapter in (pr,page):
+            for chapter, conclusion in [(pr,'建议从 2,048'), (page,'950DT 闭环最高')]:
+                self.assertLess(chapter.index('class="va-grid'),chapter.index(conclusion))
+                self.assertEqual(chapter.count('class="env-step"'),3)
+                self.assertNotIn('<!-- recommended-',chapter)
+                cmd = chapter.split('复制启动命令')[1].split('<pre><code>')[1].split('</code>')[0]
+                self.assertIn('vllm serve',cmd)
+                self.assertEqual(unescape(chapter).count(unescape(cmd)),2)
                 self.assertEqual(chapter.count('class="service"'),2)
                 self.assertEqual(chapter.count('整机输入 / 总计'),1)
                 self.assertNotIn('<th>每步预算',chapter)
@@ -44,8 +51,8 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn('非原生截图', ''.join(ElementTree.parse(f).getroot().itertext()))
                 self.assertIn(f.name, pr if f.name.startswith('950pr') else page)
             self.assertEqual(pr.count('class="pr-result"'), 14)
-            self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 2)
-            self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 1)
+            self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 3)
+            self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 2)
             self.assertEqual(pr.count('/final-aggregate.json'), 14)
             self.assertEqual(pr.count('根据原始数据还原'), 14)
             self.assertIn('c128-chunk2048-r01/run.sh', pr)
@@ -64,7 +71,7 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(page.count('--request_rate 0 '), 9)
             self.assertEqual(page.count('根据原始数据还原'), 3)
             self.assertEqual(page.count('>复制服务命令</button>'), 2)
-            self.assertEqual(page.count('deep_gemm_mega_moe"'), 1)
+            self.assertEqual(page.count('deep_gemm_mega_moe"'), 2)
             self.assertIn('92.22 / 96', page)
             archive = page.split('id="archive-index"')[1].split('</section>')[0]
             self.assertIn('href="#archive"', html)

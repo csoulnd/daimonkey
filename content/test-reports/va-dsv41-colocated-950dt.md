@@ -5,13 +5,19 @@
 8 × Ascend 950DT · 96 GiB / 卡 · DeepSeek-V4.1-Flash-1017 · DP8 / EP8 / TP1
 
 <span id="container"></span>
+<details class="env-step" markdown="1"><summary>拉取镜像 · docker pull</summary>
+
 <button class="env-copy" type="button">复制 pull 命令</button>
 
 ```bash
 docker pull swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222@sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb
 ```
 
-**用户提供的参考容器启动方式** · 保存为 `run.sh`，用 `bash run.sh 镜像引用 容器名` 执行。脚本使用特权模式、主机网络及可写主机目录，仅适用于可信隔离主机。
+</details>
+
+<details class="env-step" markdown="1"><summary>用户提供的参考容器启动方式 · docker run</summary>
+
+保存为 `run.sh`，用 `bash run.sh 镜像引用 容器名` 执行。脚本使用特权模式、主机网络及可写主机目录，仅适用于可信隔离主机。
 
 950DT 实测也使用 512g，设备与挂载清单有差异。表内命令使用容器名 va-1017，需确保权重和缓存路径可用。
 
@@ -35,15 +41,27 @@ docker run -u root -it -d --name "${NAME}" --net=host --privileged=true --shm-si
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver -w /home "${IMAGE_ID}" bash
 ```
 
+</details>
+
+<details class="env-step" markdown="1"><summary>已测服务化配置 · 联合算子 · C96</summary>
+
+C96 为当前闭环已测达标点中输出吞吐最高的一组。在宿主机执行，容器名为 va-1017。
+
+<button class="env-copy" type="button">复制启动命令</button>
+
+<!-- recommended-dt -->
+
+</details>
+
 ### 2.2 实验结果 {#bench}
-
-**950DT 闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[原配置](#closed) · [联合配置](#ops-concurrency)
-
-**先看闭环，再看独立 A/B。** 闭环达到并发上限后，完成一条再补一条。每组预热 8 条，正式测 4C 条。不同轮次的前缀不完全相同，独立 A/B 则使用相同冻结输入和单独的发压条件，只在组内比较。
 
 <span id="serving"></span><span id="command"></span><span id="evidence"></span><span id="ops-measurements"></span>
 
 <!-- va-results -->
+
+**950DT 闭环最高已测达标点为联合配置 C96**，整机输出 2,480.37 tok/s，TPOT P90 为 45.873 ms。更高并发尚未验证。[原配置](#closed) · [联合配置](#ops-concurrency)
+
+**先看闭环，再看独立 A/B。** 闭环达到并发上限后，完成一条再补一条。每组预热 8 条，正式测 4C 条。不同轮次的前缀不完全相同，独立 A/B 则使用相同冻结输入和单独的发压条件，只在组内比较。
 
 **闭环实测。** 联合配置从 C80 提至 C96，输出吞吐增加 10.08%。C96 稳态运行均值 92.22、排队均值 3.46，三组均未观察到抢占。最高已测达标并发不代表引擎极限。
 
