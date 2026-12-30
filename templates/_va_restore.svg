@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 536" width="1320" height="536" font-family="monospace" font-size="19" fill="#dde9f3">
+<title>{{ label }} · 根据原始数据还原（非原生截图）</title>
+<rect width="1320" height="536" fill="#101924"/>
+<text x="32" y="44" fill="#78d9cd" font-size="23">{{ label }}</text>
+<text x="1288" y="44" text-anchor="end" font-family="sans-serif" fill="#ffd18a">根据原始数据还原（非原生截图）</text>
+<text x="32" y="85">Common metrics  /  {{ x.n }} requests  ·  131072 in (target)  ·  2048 out  ·  HBM hit {{ hit }}%</text>
+{% for name,value in [('Duration (s)',duration),('Requests/s',qps),('Input tok/s',rates[0]),('Output tok/s',rates[1]),('Total tok/s',rates[2])] %}
+<text x="{{ 32+loop.index0*255 }}" y="137" fill="#9eb7cd">{{ name }}</text>
+<text x="{{ 32+loop.index0*255 }}" y="171" font-size="22">{{ value }}</text>
+{% endfor %}
+<rect x="26" y="201" width="1268" height="46" fill="#20364b"/>
+<text x="40" y="231">Latency (ms)</text>
+{% for col in cols %}<text x="{{ 1276-(cols|length-loop.index)*131 }}" y="231" text-anchor="end">{{ col }}</text>{% endfor %}
+{% for name,values in latency.items() %}
+<g transform="translate(0,{{ loop.index0*52 }})">
+<text x="40" y="282" fill="#78d9cd">{{ name }}</text>
+{% for value in values %}<text x="{{ 1276-(cols|length-loop.index)*131 }}" y="282" text-anchor="end">{{ value if value is not none else '—' }}</text>{% endfor %}
+<path d="M26 298H1294" stroke="#314454"/>
+</g>{% endfor %}
+<text x="32" y="496" fill="#a9c1d6">ITL = SSE event interval    /    — = unavailable    /    aggregate values only</text>
+</svg>

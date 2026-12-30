@@ -1,24 +1,15 @@
-<section id="pr-study">
-<h2 id="950pr">950PR 单机混部优化</h2>
-<p><strong>建议从 2,048 预算、C128 起步。</strong>两轮整机输出 3,544.64–3,996.41 tok/s，卡均 443.08–499.55 tok/s，TPOT P90 为 40.599 和 37.249 ms。C160 是已测达标的最高并发，输出 3,801.15 tok/s，处于 C128 两轮之间。C128 的时延余量更大，吞吐最优点仍未确定。</p>
-<p>8 × Ascend 950PR · 84 GiB/卡 · DeepSeek-V4.1-Flash-1214 · DP8 / EP8 / TP1。以下只比较 950PR。<a href="#hardware">950DT 历史结果</a>使用不同硬件和权重。</p>
-<details><summary>镜像与测试条件</summary>
-<p><code>swr.cn-north-12.myhuaweicloud.com/atlas_inference/vllm-ascend:dsv4.1-650e-p2-w4a4-aot-a5-openeuler-50891361642-1-arm64-temp-20261222</code><br>RepoDigest <code>sha256:4d50bc208b7f099ad4018a6a1ff444a3602c6f4301180b911b3b853e623e8deb</code></p>
-<p>服务容器使用 host 网络、256g 共享内存和 8 张 NPU，权重只读挂载至 <code>/model</code>。测试端使用独立 CPU 容器 <code>ghcr.io/aisbench/aisbench_benchmark:v3.1-20261013-master-openeuler24.03-py311-aarch64</code>，AISBench 3.1.20261013 搭配实验区本地 prefix 脚本。</p>
-<p>每轮独立统计 4 × C 条正式请求，另有 8 条预热。聊天模板使实际输入约为 131,100–131,116 tokens。忽略 EOS，每条生成 2,048 tokens。90% 是设定的前缀重复比例，HBM 列为实际 token 命中率。</p></details>
-<p><strong>5,600 / 5,600 请求成功，零抢占。</strong>14 组中 13 组满足 TPOT P90 ≤ 50 ms。仅 4,096 预算 C136 超限（50.728 ms）。点击并发查看分位、配置、命令与数据索引。</p>
 <div class="va-grid pr-grid" role="region" tabindex="0" aria-label="950PR 闭环结果，横向滚动查看更多列">
-<table><thead><tr><th>并发 · 轮次<small>展开详情</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90 · ms</small></th><th>TTFT<small>P90 · ms</small></th><th>E2E<small>P90 · ms</small></th><th>系统运行<small>平均 / 峰值</small></th><th>总请求<small>成功数</small></th><th>输入 / 输出<small>tokens</small></th><th>设定 / HBM<small>重复 / 命中</small></th><th>截图</th></tr></thead>
+<table><thead><tr><th>并发 · 轮次<small>展开详情</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>系统运行<small>平均 / 峰值</small></th><th>总请求<small>成功数</small></th><th>输入 / 输出<small>tokens</small></th><th>设定 / HBM<small>重复 / 命中</small></th><th>每步预算</th></tr></thead>
 {% for budget in [4096,2048] %}
 <tbody><tr class="group"><th colspan="10" scope="rowgroup"><span>每步预算 {{ budget }} tokens</span></th></tr>
-{% for x in pr if x.budget==budget %}
+{% for x in rows if x.budget==budget %}
 {% set replay=x.case=='c128-chunk2048-r01' %}
 {% set folder='va-dsv41-pr650e-native-20261229/' ~ x.case %}
 {% set prefix=folder ~ '/outputs/' ~ x.timestamp ~ '/performances/vllm-api-stream-chat/gsm8k' %}
 <tr class="pr-result"><th scope="row" class="case"><button class="row-open" aria-expanded="false" aria-controls="pr-{{ x.case }}">C{{ x.c }} · {{ '重放' if replay else x.case[-3:] }} <span>＋</span></button></th>
 <td><b>{{ '%.2f'|format(x.out) }}</b><small>{{ '%.2f'|format(x.out/8) }}</small></td>
-<td>{{ '%.3f'|format(x.tpot[4]) }}{% if x.tpot[4]>50 %}<small><b>超限</b></small>{% endif %}</td>
-<td>{{ x.ttft[4] }}</td><td>{{ x.e2el[4] }}</td><td>{{ x.running|join(' / ') }}</td><td>{{ x.n }} / {{ x.n }}</td><td>131072 / 2048</td><td>90% / {{ x.hit }}%</td><td>见数据索引</td></tr>
+{% for v in [x.tpot,x.ttft,x.e2el] %}<td><span data-values="{{ [v[0],v[2],v[4],v[5],v[6],v[7]]|join('|') }}">{{ '%.3f'|format(v[4]) }}</span>{% if loop.first and x.tpot[4]>50 %}<small><b>超限</b></small>{% endif %}</td>
+{% endfor %}<td>{{ x.running|join(' / ') }}</td><td>{{ x.n }} / {{ x.n }}</td><td>131072 / 2048</td><td>90% / {{ x.hit }}%</td><td>{{ budget }}</td></tr>
 <tr hidden id="pr-{{ x.case }}"><td class="panel" colspan="10"><div class="inside">
 <strong>{{ x.case }} · {{ budget }} tokens/步</strong>
 <details open><summary>时延分布与吞吐</summary>
@@ -36,7 +27,8 @@
   --input_len 131072 --output_len 2048 --data_num {{ x.n }} --concurrency {{ x.c }} \
   --request_rate 0 --test_type stream --dataset_type prefix_cache --prefix_num 1 \
   --repeat_rate 90% --prefix_test --dp 8 --seed {{ x.seed }} --npu_num 8</code></pre>{% endif %}</details>
-<details><summary>截图与数据索引</summary><p>原始输出留在实验区，按数据索引查看。以下均为工作区相对路径。</p>
+{{ restored(x) }}
+<details><summary>数据索引</summary><p>原始输出留在实验区，按数据索引查看。以下均为工作区相对路径。</p>
 <button type="button" class="copy">复制相对路径</button><pre><code>{{ folder }}/final-aggregate.json
 {{ folder }}/terminal.raw.txt
 {{ folder }}/run.sh
@@ -45,6 +37,3 @@ csv_ref: {{ prefix }}.csv
 服务目录: va-dsv41-pr650e-{{ 'fullops-20261229' if budget==4096 else 'chunk2048-20261230' }}/</code></pre></details>
 </div></td></tr>
 {% endfor %}</tbody>{% endfor %}</table></div>
-<p><strong>降低每步预算能解释多少收益？</strong>在 C128 重放 r02 时，预算从 4,096 降至 2,048，输出从 3,186.86 增至 3,996.41 tok/s（+25.4%），TPOT P90 从 46.478 降至 37.249 ms。实际命中率也上升了 0.70 个百分点。独立复测较 r02 高 11.2%，不能把全部差距归给分块。</p>
-<p>每卡 KV 池从 15.22–15.23 增至 16.10–16.11 GiB。较小预算可能降低单步 Prefill 的显存峰值，尚无算子级测量确认。</p>
-</section>

@@ -10,8 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = '/test-reports'
 LEGACY = '/learn/inference/autokernel-4p4d-practice'
 REPORTS = [
-    dict(slug='va-dsv41-colocated', date='2026-12-29',
-         title='VA DSV4.1 单机混部优化专项',
+    dict(slug='va-dsv41-colocated-950pr', va='950pr', weights='1214', date='2026-12-30',
+         title='VA DSV4.1 单机混部优化专项 · 950PR',
+         hardware='8 × Ascend 950PR · 84 GiB / 卡', status='14 组闭环 · 5,600 / 5,600 成功 · 13 组 TPOT P90 达标',
+         mode='DeepSeek-V4.1-Flash-1214 · 128K 输入 / 2K 输出 · 每步预算与并发'),
+    dict(slug='va-dsv41-colocated-950dt', va='950dt', weights='1017', date='2026-12-29',
+         title='VA DSV4.1 单机混部优化专项 · 950DT',
          hardware='8 × Ascend 950DT · 96 GiB / 卡', status='9 组闭环 · 2 组独立 A/B · 3,104 / 3,104 成功 · TPOT P90 门槛 50 ms',
          mode='DeepSeek-V4.1-Flash-1017 · 128K 输入 / 2K 输出 · 并发与联合算子对照'),
     dict(slug='autokernel-4p4d', date='2026-12-28',
@@ -25,6 +29,33 @@ def pages():
     return [("技术报告", INDEX, "公开性能测试、运行环境与实测数据")] + [
         (r["title"], INDEX + "/" + r["slug"], r["hardware"] + " · " + r["mode"])
         for r in REPORTS]
+
+
+def _result_figures(env, target, rows, sku):
+    """Render only measured aggregate fields when no terminal capture exists."""
+    template = env.get_template('_va_restore.svg')
+    for x in rows:
+        if x.get('pic'):
+            continue
+        if sku == '950pr':
+            cols = ['Avg', 'Min', 'P50', 'P75', 'P90', 'P95', 'P99', 'Max']
+            latency = {k.upper(): list(x[k]) for k in ('ttft', 'tpot', 'e2el', 'itl')}
+            latency['ITL'].insert(5, None)
+            name = x['case']
+            label = f"950PR / {name} / budget {x['budget']}"
+            rates, qps, hit = [x['ins'], x['out'], x['total']], x['qps'], x['hit']
+        else:
+            cols = ['Avg', 'P50', 'P90', 'P95', 'P99', 'Max']
+            latency = x['lat']
+            name = f"{x['group']}-c{x['c']}"
+            label = f"950DT / full ops / C{x['c']}"
+            rates, qps = x['rate'][:3], x['rate'][3]
+            hit = f"{100*x['hits']/x['queries']:.2f}"
+        filename = f'{sku}-{name}.svg'
+        (target / filename).write_text(template.render(
+            x=x, label=label, duration=x['duration'], rates=rates, qps=qps,
+            hit=hit, cols=cols, latency=latency), encoding='utf-8')
+        x['figure'] = INDEX + '/va-prefix/' + filename
 
 
 def build(dist):
@@ -42,23 +73,27 @@ def build(dist):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content, encoding='utf-8')
 
+    write(INDEX + '/va-dsv41-colocated', env.get_template('_va_legacy.html').render(
+        reports=REPORTS, index=INDEX))
     for r in [None, *REPORTS]:
         body = ''
         if r:
             md = (ROOT/'content/test-reports'/(r['slug']+'.md')).read_text()
             body = markdown.markdown(md, extensions=['fenced_code', 'tables', 'attr_list', 'md_in_html'])
-            if r['slug'] == 'va-dsv41-colocated':
+            if r.get('va'):
                 evidence = ROOT / 'content/test-reports/va-prefix'
                 target = dist / 'test-reports/va-prefix'
                 target.mkdir(parents=True, exist_ok=True)
-                data = (evidence/'cases.json').read_bytes()
-                rows = json.loads(data)
-                (target/'cases.json').write_bytes(data)
-                for name in [row['name'] + '.png' for row in rows] + ['baseline.png', 'combined.png']:
-                    (target/name).write_bytes((evidence/name).read_bytes())
-                pr = json.loads((evidence / 'pr.json').read_bytes())
-                body = body.replace('<!-- pr-results -->', env.get_template('_va_pr.html').render(pr=pr))
-                body = body.replace('<!-- va-results -->', env.get_template('_va_prefix.html').render(rows=json.loads((evidence/"comparison.json").read_bytes())))
+                pr = r['va'] == '950pr'
+                if not pr:
+                    data = (evidence/'cases.json').read_bytes()
+                    (target/'cases.json').write_bytes(data)
+                    for name in [row['name'] + '.png' for row in json.loads(data)] + ['baseline.png', 'combined.png']:
+                        (target/name).write_bytes((evidence/name).read_bytes())
+                rows = json.loads((evidence / ('pr.json' if pr else 'comparison.json')).read_bytes())
+                _result_figures(env, target, rows, r['va'])
+                body = body.replace('<!-- va-results -->', env.get_template('_va_grid.html').render(
+                    rows=rows, is_pr=pr))
             if r['slug'] == 'autokernel-4p4d':
                 evidence = ROOT / 'content/test-reports'
                 name = 'final-comparison-sanitized.json'

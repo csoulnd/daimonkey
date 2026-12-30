@@ -20,9 +20,9 @@
 {% block content %}
 {% if report %}
 <div class="kb-breadcrumb"><a href="{{ index }}">技术报告</a> / <span>{{ report.title }}</span></div>
-<div class="kb-note-meta"><span>DeepSeek-V4.1-Flash-1017</span><time>{{ report.date }}</time></div>
+<div class="kb-note-meta"><span>DeepSeek-V4.1-Flash-{{ report.weights|default("1017") }}</span><time>{{ report.date }}</time></div>
 <div class="kb-reading">
-<article class="markdown-body bm"><div id="summary"><h1 id="{% if report.slug == 'va-dsv41-colocated' %}va-prefix{% else %}autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊{% endif %}">{{ report.title }}</h1></div>{{ body|safe }}</article>
+<article class="markdown-body bm"><div id="summary"><h1 id="{% if report.va %}va-prefix{% else %}autokernel-实战deepseek-v41-flash-单机-4p4d吞吐接近为何达标率悬殊{% endif %}">{{ report.title }}</h1></div>{{ body|safe }}</article>
 <div class="toc-resizer" id="toc-resizer" role="separator" aria-orientation="vertical" title="拖拽调整目录宽度"></div>
 {% include "_report_nav.html" %}
 </div>

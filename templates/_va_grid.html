@@ -1,0 +1,75 @@
+<style>
+.va-grid{overflow:auto;max-width:100%;container-type:inline-size}
+.va-grid table{display:table;width:100%;table-layout:auto;white-space:nowrap;font-size:13px;margin:0}
+.va-grid :is(th,td){padding:7px;text-align:right;min-width:0;white-space:nowrap;vertical-align:middle}
+.va-grid small{display:block;color:var(--dim);font-size:12px}
+.va-grid .case,.va-grid thead th:first-child{position:sticky;left:0;background:var(--panel);z-index:1;text-align:left}
+.va-grid .group th{background:color-mix(in srgb,var(--acc) 8%,var(--panel));color:var(--acc);text-align:left}
+.va-grid .group span{position:sticky;left:8px}
+.va-grid button.row-open{font-size:13px;min-height:36px;padding:5px 7px}
+.va-grid button[aria-expanded=true]{border-color:var(--acc)}
+.va-grid tr[hidden]{display:none}
+.va-grid td.panel{padding:0;text-align:left;white-space:normal}
+.va-grid .inside{position:sticky;left:0;width:100cqw;box-sizing:border-box;padding:12px;white-space:normal;background:var(--panel)}
+.va-grid .inside pre{max-width:100%;white-space:pre;overflow:auto;box-sizing:border-box}
+.va-grid .inside code{white-space:pre}
+.va-grid .inside summary{padding:8px 0}
+.va-grid .inside details{margin:3px 0}
+.va-grid .inside p{font-size:14px;margin:6px 0}
+.va-grid .inside table{font-size:12px}
+.va-grid .inside :is(th,td){padding:5px}
+.va-grid .scroll{overflow:auto}
+#vstat{font:inherit;color:inherit;background:var(--panel);padding:5px;border:1px solid var(--line);border-radius:4px}
+.va-grid button:focus-visible,.va-grid summary:focus-visible{outline:2px solid var(--acc)}
+@media(max-width:560px){ .va-grid :is(th,td){padding:6px 4px;font-size:12px}.va-grid .inside{padding:8px}}
+</style>
+<p><label>延迟统计 <select id="vstat">{% for t in ['平均','P50','P90','P95','P99','最大'] %}<option value="{{ loop.index0 }}" {% if loop.index==3 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>　TTFT、TPOT、E2E 单位为 ms。横向滑动查看更多列，点并发行展开数据、截图与命令。</p>
+{% macro restored(x) %}
+<details class="c13"><summary>结果图 · 根据原始数据还原（非原生截图）</summary>
+<button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" src="{{ x.figure }}" alt="C{{ x.c }} 实测指标还原图（非原生截图）">点击放大</button>
+<a href="{{ x.figure }}" download>下载还原图 SVG</a></details>
+{% endmacro %}
+{% include '_va_pr.html' if is_pr else '_va_prefix.html' %}
+<dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="终端输出"></div></dialog>
+<script>
+const grids=document.querySelectorAll('.va-grid')
+function revealCase(){
+ const target=document.getElementById(location.hash.slice(1))
+ if(!target?.matches('.va-grid tr[hidden]'))return
+ target.previousElementSibling.querySelector('.row-open').click()
+ target.previousElementSibling.scrollIntoView()
+}
+addEventListener('hashchange',revealCase)
+addEventListener('DOMContentLoaded',revealCase)
+document.getElementById('vstat').onchange=function(){
+ for(const vg of grids){
+ for(const c of vg.querySelectorAll('[data-values]')){
+ const n=Number(c.dataset.values.split('|')[this.value])
+ c.textContent=Number.isFinite(n)?n.toFixed(3):'—'
+ }
+ for(const i of [2,3,4])vg.querySelector('thead tr').cells[i].querySelector('small').textContent=this.selectedOptions[0].textContent
+}}
+for(const vg of grids){
+for(const b of vg.querySelectorAll('.row-open'))b.onclick=()=>{
+ const target=document.getElementById(b.getAttribute('aria-controls'))
+ target.hidden=!target.hidden
+ b.setAttribute('aria-expanded',String(!target.hidden));b.querySelector('span').textContent=target.hidden?'＋':'−'
+ if(!target.hidden)vg.scrollLeft=0
+}
+}
+document.addEventListener('DOMContentLoaded',()=>{
+for(const b of document.querySelectorAll('.va-grid .copy,#archive-copy'))b.onclick=async()=>{
+ const code=b.nextElementSibling,original=b.textContent
+ try{
+ if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(code.textContent)
+ else{
+ const selection=getSelection();selection.selectAllChildren(code)
+ if(!document.execCommand('copy'))throw Error()
+ selection.removeAllRanges()
+ }
+ b.textContent='已复制'
+ }catch{getSelection().selectAllChildren(code);b.textContent='已选中，请手动复制'}
+ setTimeout(()=>b.textContent=original,2200)
+}
+})
+</script>
