@@ -21,7 +21,7 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(html.count('class="env-copy"'),4)
             for verb in ('pull','run'):
                 self.assertEqual(html.count('docker '+verb+' '),2)
-            for opt in ('--shm-size=256g','--shm-size=512g','/model:ro','/DeepSeek-V4.1-Flash-1017:ro'):
+            for opt in ('实测使用 256g','--shm-size 512G','/model:ro','IMAGE_ID=$1','NAME=$2'):
                 self.assertIn(opt,html)
             for i, sku in enumerate(('950pr','950dt'),1):
                 path = url + '-' + sku
@@ -34,14 +34,18 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(f'{i}.2 实验结果', html)
             pr, page = html.split('<h2 id="950dt">')
             self.assertEqual(pr.count('class="row-open"'),14)
+            for chapter in (pr,page):
+                self.assertEqual(chapter.count('class="service"'),2)
+                self.assertEqual(chapter.count('整机输入 / 总计'),1)
+                self.assertNotIn('<th>每步预算',chapter)
             figs = list((root/'test-reports/va-prefix').glob('*.svg'))
             self.assertEqual(len(figs),17)
             for f in figs:
                 self.assertIn('非原生截图', ''.join(ElementTree.parse(f).getroot().itertext()))
                 self.assertIn(f.name, pr if f.name.startswith('950pr') else page)
             self.assertEqual(pr.count('class="pr-result"'), 14)
-            self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 14)
-            self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 4)
+            self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 2)
+            self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 1)
             self.assertEqual(pr.count('/final-aggregate.json'), 14)
             self.assertEqual(pr.count('根据原始数据还原'), 14)
             self.assertIn('c128-chunk2048-r01/run.sh', pr)
@@ -59,8 +63,8 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(page.count('--request_rate 0.95'), 2)
             self.assertEqual(page.count('--request_rate 0 '), 9)
             self.assertEqual(page.count('根据原始数据还原'), 3)
-            self.assertEqual(page.count('服务化配置 · vllm serve'), 11)
-            self.assertEqual(page.count('deep_gemm_mega_moe"'), 4)
+            self.assertEqual(page.count('>复制服务命令</button>'), 2)
+            self.assertEqual(page.count('deep_gemm_mega_moe"'), 1)
             self.assertIn('92.22 / 96', page)
             archive = page.split('id="archive-index"')[1].split('</section>')[0]
             self.assertIn('href="#archive"', html)

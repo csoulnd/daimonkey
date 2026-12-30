@@ -1,7 +1,7 @@
 <div class="va-grid pr-grid" role="region" tabindex="0" aria-label="950PR 闭环结果，横向滚动查看更多列">
-<table><thead><tr><th>并发 · 轮次<small>展开详情</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>系统运行<small>平均 / 峰值</small></th><th>总请求<small>成功数</small></th><th>输入 / 输出<small>tokens</small></th><th>设定 / HBM<small>重复 / 命中</small></th><th>每步预算</th></tr></thead>
+<table><thead><tr><th>并发 · 轮次<small>展开详情</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>系统运行<small>平均 / 峰值</small></th><th>总请求<small>成功数</small></th><th>输入 / 输出<small>tokens</small></th><th>设定 / HBM<small>重复 / 命中</small></th><th>整机输入 / 总计<small>tok/s</small></th></tr></thead>
 {% for budget in [4096,2048] %}
-<tbody><tr class="group"><th colspan="10" scope="rowgroup"><span>每步预算 {{ budget }} tokens</span></th></tr>
+<tbody>{{ service('每步预算 ' ~ budget ~ ' tokens',10,'在 1214 权重容器内执行。DP8 / EP8，DSpark 5，DeepGEMM Linear、DeepSelect 与 MegaMoE。每步批处理上限为 ' ~ budget ~ ' tokens。',budget=budget) }}
 {% for x in rows if x.budget==budget %}
 {% set replay=x.case=='c128-chunk2048-r01' %}
 {% set folder='va-dsv41-pr650e-native-20261229/' ~ x.case %}
@@ -9,7 +9,7 @@
 <tr class="pr-result"><th scope="row" class="case"><button class="row-open" aria-expanded="false" aria-controls="pr-{{ x.case }}">C{{ x.c }} · {{ '重放' if replay else x.case[-3:] }} <span>＋</span></button></th>
 <td><b>{{ '%.2f'|format(x.out) }}</b><small>{{ '%.2f'|format(x.out/8) }}</small></td>
 {% for v in [x.tpot,x.ttft,x.e2el] %}<td><span data-values="{{ [v[0],v[2],v[4],v[5],v[6],v[7]]|join('|') }}">{{ '%.3f'|format(v[4]) }}</span>{% if loop.first and x.tpot[4]>50 %}<small><b>超限</b></small>{% endif %}</td>
-{% endfor %}<td>{{ x.running|join(' / ') }}</td><td>{{ x.n }} / {{ x.n }}</td><td>131072 / 2048</td><td>90% / {{ x.hit }}%</td><td>{{ budget }}</td></tr>
+{% endfor %}<td>{{ x.running|join(' / ') }}</td><td>{{ x.n }} / {{ x.n }}</td><td>131072 / 2048</td><td>90% / {{ x.hit }}%</td><td>{{ '%.2f'|format(x.ins) }}<small>{{ '%.2f'|format(x.total) }}</small></td></tr>
 <tr hidden id="pr-{{ x.case }}"><td class="panel" colspan="10"><div class="inside">
 <strong>{{ x.case }} · {{ budget }} tokens/步</strong>
 <details open><summary>时延分布与吞吐</summary>
@@ -18,7 +18,6 @@
 <p>ITL 为 AISBench 流事件间隔，P95 未提供。E2EL 为单请求端到端时延。整轮用时 {{ x.duration }} s，完成 {{ x.qps }} req/s。</p>
 <p>实入 {{ x.input_range|join('–') }}，平均 {{ '%.4f'|format(x.input_tokens/x.n) }}。累计输入 / 输出 {{ x.input_tokens }} / {{ x.generated_tokens }} tokens。整机输入 / 输出 / 总吞吐 {{ x.ins }} / {{ x.out }} / {{ x.total }} tok/s。</p>
 <p>平均 / 峰值 · 客户端 {{ x.client|join(' / ') }}，服务端等待 {{ x.waiting|join(' / ') }}。KV 池占用峰值 {{ x.kv }}%。草稿步数 / 草稿 token / 接受 token 为 {{ x.spec|join(' / ') }}。</p></details>
-<details><summary>服务化配置 · vllm serve</summary><button type="button" class="copy">复制服务命令</button><pre><code>{% include '_pr_serve.sh' %}</code></pre></details>
 <details><summary>测试命令 · AISBench</summary>
 {% if replay %}<p>此轮直接复用 4,096 预算 c128-r02 的正式输入与预热数据（seed 2128）。在已保留数据集的原工作区，按本轮 run.sh 核对重放入口。仅重新设置种子不能保证等价。</p>
 <button type="button" class="copy">复制脚本位置</button><pre><code>{{ folder }}/run.sh</code></pre>

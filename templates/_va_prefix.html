@@ -1,22 +1,23 @@
 <p>两批镜像标签均为 <code>arm64-temp-20261222</code> 结尾。首批记录本地 Image ID，后批记录仓库摘要，两种标识不能直接比较版本差异。</p>
-{% set groups=[('closed','原配置 · 闭环'), ('ops-concurrency','联合配置 · 闭环'), ('ops-ab','独立 A/B · 仅组内比较')] %}
 <div id="vg" class="va-grid" role="region" aria-label="950DT 实验结果" tabindex="0">
 <table>
-<thead><tr><th>配置 · 并发<small>点击展开</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>镜像标识<small>配置</small></th><th>系统运行<small>平均 / 峰值</small></th><th>客户端<small>平均并发</small></th><th>总请求<small>成功率</small></th><th>输入 / 输出<small>tokens</small></th><th>重复 / 命中<small>设定 / HBM</small></th></tr></thead>
-{% for gid,title in groups %}
-<tbody id="{{ gid }}"><tr class="group"><th colspan="11" scope="rowgroup"><span>{{ title }}</span></th></tr>
-{% for x in rows if x.group == gid %}
-{% set id=gid ~ '-' ~ loop.index %}{% set combined='联合' in x.config %}{% set ab=gid=='ops-ab' %}
-<tr class="result">
-<th scope="row" class="case"><button type="button" class="row-open" aria-expanded="false" aria-controls="{{ id }}">{{ x.config }} C{{ x.c }} <span>＋</span></button></th>
+<thead><tr><th>配置 · 并发<small>点击展开</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>整机输入 / 总计<small>tok/s</small></th><th>系统运行<small>平均 / 峰值</small></th><th>客户端<small>平均并发</small></th><th>总请求<small>成功率</small></th><th>输入 / 输出<small>tokens</small></th><th>重复 / 命中<small>设定 / HBM</small></th></tr></thead>
+{% for group,title,combined in [('closed','原配置',false),('ops-concurrency','联合配置',true)] %}
+<tbody id="{{ group }}">
+{{ service(title,11,('DeepGEMM Linear + DeepSelect + MegaMoE，关闭共享专家多流重叠。' if combined else '使用默认后端，开启共享专家多流重叠。') ~ '每步预算 4096 tokens。末行是独立 A/B 对照，仅比较 A 与 B。',combined) }}
+{% for x in rows if ('联合' in x.config)==combined %}
+{% set gid=x.group %}{% set ab=gid=='ops-ab' %}
+{% set id=gid ~ '-' ~ ((2 if combined else 1) if ab else loop.index) %}
+<tr class="result"{% if ab and not combined %} id="ops-ab"{% endif %}>
+<th scope="row" class="case"><button type="button" class="row-open" aria-expanded="false" aria-controls="{{ id }}">{% if ab %}{{ x.config }} · {% endif %}C{{ x.c }} <span>＋</span></button></th>
 <td><b>{{ '%.2f'|format(x.rate[1]|float) }}</b><small>{{ '%.2f'|format((x.rate[1]|float)/8) }}</small></td>
 {% for k in ['TPOT','TTFT','E2EL'] %}<td data-values="{{ x.lat[k]|join('|') }}">{{ '%.3f'|format(x.lat[k][2]|float) }}</td>{% endfor %}
-<td>{{ 'ID 3ef07cc8' if gid=='closed' else 'Digest 4d50bc20' }}<small>{{ x.config }}</small></td>
+<td>{{ '%.2f'|format(x.rate[0]|float) }}<small>{{ '%.2f'|format(x.rate[2]|float) }}</small></td>
 <td>{% if x.run %}{{ x.run }} / {{ x.peak }}{% else %}—{% endif %}</td><td>{{ '%.2f'|format(x.avg|float) }}</td><td>{{ x.n }}<small>100%</small></td>
 <td>131072 / 2048<small>实入均值 {{ x.inp }}</small></td><td>90% / {{ '%.2f'|format(100*x.hits/x.queries) }}%</td>
 </tr>
 <tr hidden id="{{ id }}"><td colspan="11" class="panel"><div class="inside">
-<strong>{{ title }} · {{ x.config }} C{{ x.c }} · {{ x.n }}/{{ x.n }}</strong>
+<strong>{{ '独立 A/B 对照' if ab else '闭环' }} · {{ x.config }} C{{ x.c }} · {{ x.n }}/{{ x.n }}</strong>
 <details class="numbers" {% if not x.pic %}open{% endif %}><summary>完整数据 · 延迟分布及吞吐</summary>
 <div class="scroll" tabindex="0"><table><thead><tr><th>ms</th><th>均值</th><th>P50</th><th>P90</th><th>P95</th><th>P99</th><th>最大</th></tr></thead><tbody>
 {% for k in ['TTFT','TPOT','E2EL','ITL'] %}<tr><th>{{ 'E2E' if k=='E2EL' else k }}</th>{% for v in x.lat[k] %}<td>{{ v or '—' }}</td>{% endfor %}</tr>{% endfor %}
@@ -27,11 +28,6 @@
 {% if x.pic %}<details class="c13"><summary>原生截图 · 正式轮终端回放</summary>
 <button class="ais-view" type="button" aria-haspopup="dialog"><img loading="lazy" src="/test-reports/va-prefix/{{ x.pic }}.png" alt="{{ title }} {{ x.config }} C{{ x.c }} 原生结果">点击放大</button>
 <a href="/test-reports/va-prefix/{{ x.pic }}.png" download>下载 PNG</a></details>{% else %}{{ restored(x) }}{% endif %}
-<details class="service"><summary>服务化配置 · vllm serve</summary>
-<p>使用上方通用容器。监听地址统一写为 localhost，目录和容器名已通用化。</p>
-<button type="button" class="copy">复制服务命令</button>
-<pre><code>{% include '_va_serve.sh' %}</code></pre>
-</details>
 <details class="command"><summary>测试命令 · AISBench</summary>
 <p>在<a href="https://github.com/rayn-zzz/aisbench_auto_tools_prefix/tree/4f47a7cfa45bbf6f38ade57ec05120f1e0301de6">测试工具</a>目录执行。将 WORK_PATH 与 PYTHONPATH 指向<a href="https://github.com/AISBench/benchmark/tree/7bcb6440da11bef020943b2af9ed7c1ac8362306">独立 AISBench 副本</a>，DATASET_PATH 指向本轮独立目录，模型 dsv41，localhost:8000。</p>
 {% if not x.seed %}<p>保留已核实的发压参数。原始 seed 未随汇总留存，需自行提供 SEED，不能保证重新生成相同输入。{% if ab %}A/B 使用同一冻结输入，SHA-256 为 64b0833feef9affc3a898b4f26ae9759ba9aa4060c5fa37efeb1c256caedebf3。{% endif %}</p>{% endif %}
