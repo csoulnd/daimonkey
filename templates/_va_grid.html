@@ -34,6 +34,24 @@
 .va-grid>table>thead th,.va-grid>table>thead th:first-child{background:var(--panel);box-shadow:inset 0 -1px var(--line)}
 .va-grid>table>tbody>tr:not(.group)>td:last-child:not(.panel),.va-grid>table>thead th:last-child{position:sticky;right:0;background:var(--panel);z-index:1}
 .va-grid button.row-open{white-space:nowrap}
+.va-grid{--work:#7294bc;--delay:#d19b50;--rate:#32a48e;--alert:#dc6252}
+.va-grid>table>:is(thead,tbody)>tr:is(.pr-result,.result,:has(>th[scope=col]))>*:nth-child(-n+12){
+  --band:var(--work);
+  background-color:color-mix(in srgb,var(--band) var(--wash,6%),var(--panel))
+}
+.va-grid>table>thead{--wash:20%}
+.va-grid>table>tbody>tr:is(.result,.pr-result):hover{--wash:11%}
+.va-grid>table>:is(thead,tbody)>tr:is(.pr-result,.result,:has(>th[scope=col]))>*:nth-child(n+5):nth-child(-n+8){--band:var(--delay)}
+.va-grid>table>:is(thead,tbody)>tr:is(.pr-result,.result,:has(>th[scope=col]))>*:nth-child(n+9):nth-child(-n+12){--band:var(--rate)}
+.va-grid>table>thead th:nth-child(-n+12){border-top:3px solid var(--band)}
+.va-grid>table>:is(thead,tbody)>tr>:is(:nth-child(5),:nth-child(9)){border-left:2px solid color-mix(in srgb,var(--band) 40%,var(--panel))}
+.va-grid .flag{display:block;width:fit-content;margin:3px 0 0 auto;padding:1px 5px;border-radius:4px;font-size:12px;line-height:1.5;color:inherit;background:color-mix(in srgb,var(--flag) 24%,var(--panel));font-weight:650}
+.va-grid .pick{--flag:var(--work);margin-left:0}
+.va-grid .best{--flag:var(--rate)}
+.va-grid .over{--flag:var(--alert)}
+.va-grid :is(th,td):has(>.flag){font-weight:700;--wash:14%}
+.va-grid td:has(>.over){--band:var(--alert)!important}
+.va-grid>table>thead small{color:inherit}
 .va-grid .service,.va-grid .row-open,.va-grid .panel details,.va-grid tr{scroll-margin-top:145px}
 .va-grid button:focus-visible,.va-grid summary:focus-visible{outline:2px solid var(--acc)}
 @media(max-width:560px){ .va-grid :is(th,td){padding:6px 4px;font-size:12px}.va-grid .inside{padding:8px}}
@@ -41,16 +59,22 @@
 {% macro header() %}
 <thead><tr>{% for name,sub in [('并发 / 请求数','C / 条'),('输入 / 输出','tokens'),('设定 / HBM','重复 / 命中'),('实测并发','运行均值 / 峰值'),('TPOT AVG','ms'),('TPOT P90','ms'),('TTFT AVG','ms'),('TTFT P90','ms'),('输入吞吐','tok/s'),('输出吞吐','tok/s'),('总吞吐','tok/s'),('单卡输出','tok/s'),('详情','')] %}<th scope="col">{{ name }}<small>{{ sub }}</small></th>{% endfor %}</tr></thead>
 {% endmacro %}
+{% set best=namespace(rate=0) %}
+{% for item in rows %}
+{% set out=item.out if is_pr else item.rate[1]|float %}
+{% set p90=item.tpot[4] if is_pr else item.lat.TPOT[2]|float %}
+{% if (is_pr or item.group!='ops-ab') and p90<=50 and out>best.rate %}{% set best.rate=out %}{% endif %}
+{% endfor %}
 {% macro cells(x,id,ab=false) %}
 {% set tp=x.tpot if is_pr else x.lat.TPOT %}
 {% set tt=x.ttft if is_pr else x.lat.TTFT %}
 {% set k=4 if is_pr else 2 %}
 {% set rates=[x.ins,x.out,x.total] if is_pr else x.rate %}
-<th scope="row" class="case">C{{ x.c }} / {{ x.n }}{% if ab %}<small>独立 {{ x.config }}</small>{% endif %}</th>
+<th scope="row" class="case">C{{ x.c }} / {{ x.n }}{% if (is_pr and x.c==128 and x.budget==2048) or (not is_pr and x.group=='ops-concurrency' and x.c==96) %}<small class="flag pick">推荐</small>{% endif %}{% if ab %}<small>独立 {{ x.config }}</small>{% endif %}</th>
 <td>131072 / 2048</td><td>90% / {{ x.hit if is_pr else '%.2f'|format(100*x.hits/x.queries) }}%</td>
 <td>{% if is_pr %}{{ x.running|join(' / ') }}{% elif x.run %}{{ x.run }} / {{ x.peak }}{% else %}—{% endif %}</td>
-{% for v in [tp[0],tp[k],tt[0],tt[k]] %}<td>{{ '%.3f'|format(v|float) }}{% if loop.index==2 and v|float>50 %}<small>超限</small>{% endif %}</td>{% endfor %}
-{% for v in [rates[0],rates[1],rates[2],rates[1]|float/8] %}<td>{{ '%.2f'|format(v|float) if v is not none else '—' }}</td>{% endfor %}
+{% for v in [tp[0],tp[k],tt[0],tt[k]] %}<td>{{ '%.3f'|format(v|float) }}{% if loop.index==2 and v|float>50 %}<small class="flag over">超 50 ms</small>{% endif %}</td>{% endfor %}
+{% for v in [rates[0],rates[1],rates[2],rates[1]|float/8] %}<td>{{ '%.2f'|format(v|float) if v is not none else '—' }}{% if loop.index==2 and not ab and v|float==best.rate and tp[k]|float<=50 %}<small class="flag best" title="本章闭环中 TPOT P90 ≤ 50 ms 的最高整机输出吞吐">达标最高</small>{% endif %}</td>{% endfor %}
 <td><button class="row-open" type="button" aria-expanded="false" aria-controls="{{ id }}" aria-label="C{{ x.c }} {{ x.config|default(x.budget) }} 详情">详情 <span>＋</span></button></td>
 {% endmacro %}
 {% macro service(title,n,description,combined=false,budget=4096) %}

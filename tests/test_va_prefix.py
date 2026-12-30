@@ -50,6 +50,11 @@ class PrefixReport(unittest.TestCase):
                 self.assertNotIn(value,pr)
             for value in ['3544.64','3186.86','40.599','46.478']:
                 self.assertIn(value,pr)
+            for chapter, maximum, misses in [(pr,'3801.15',1),(page,'2480.37',3)]:
+                self.assertEqual(chapter.count('class="flag pick"'),1)
+                self.assertEqual(chapter.count('class="flag best"'),1)
+                self.assertIn(maximum+'<small class="flag best"',chapter)
+                self.assertEqual(chapter.count('class="flag over"'),misses)
             figs = list((root/'test-reports/va-prefix').glob('*.svg'))
             self.assertEqual(len(figs),17)
             for f in figs:
