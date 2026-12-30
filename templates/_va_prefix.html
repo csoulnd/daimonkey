@@ -1,27 +1,21 @@
 <div id="vg" class="va-grid" role="region" aria-label="950DT 实验结果" tabindex="0">
 <table>
-<thead><tr><th>配置 · 并发<small>点击展开</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>整机输入 / 总计<small>tok/s</small></th><th>系统运行<small>平均 / 峰值</small></th><th>客户端<small>平均并发</small></th><th>总请求<small>成功率</small></th><th>输入 / 输出<small>tokens</small></th><th>重复 / 命中<small>设定 / HBM</small></th></tr></thead>
+{{ header() }}
 {% for group,title,combined in [('closed','原配置',false),('ops-concurrency','联合配置',true)] %}
 <tbody id="{{ group }}">
-{{ service(title,11,('DeepGEMM Linear + DeepSelect + MegaMoE，关闭共享专家多流重叠。' if combined else '使用默认后端，开启共享专家多流重叠。') ~ '每步预算 4096 tokens。末行是独立 A/B 对照，仅比较 A 与 B。',combined) }}
+{{ service(title,13,('DeepGEMM Linear + DeepSelect + MegaMoE，关闭共享专家多流重叠。' if combined else '使用默认后端，开启共享专家多流重叠。') ~ '每步预算 4096 tokens。末行是独立 A/B 对照，仅比较 A 与 B。',combined) }}
 {% for x in rows if ('联合' in x.config)==combined %}
 {% set gid=x.group %}{% set ab=gid=='ops-ab' %}
 {% set id=gid ~ '-' ~ ((2 if combined else 1) if ab else loop.index) %}
 <tr class="result"{% if ab and not combined %} id="ops-ab"{% endif %}>
-<th scope="row" class="case"><button type="button" class="row-open" aria-expanded="false" aria-controls="{{ id }}">{% if ab %}{{ x.config }} · {% endif %}C{{ x.c }} <span>＋</span></button></th>
-<td><b>{{ '%.2f'|format(x.rate[1]|float) }}</b><small>{{ '%.2f'|format((x.rate[1]|float)/8) }}</small></td>
-{% for k in ['TPOT','TTFT','E2EL'] %}<td data-values="{{ x.lat[k]|join('|') }}">{{ '%.3f'|format(x.lat[k][2]|float) }}</td>{% endfor %}
-<td>{{ '%.2f'|format(x.rate[0]|float) }}<small>{{ '%.2f'|format(x.rate[2]|float) }}</small></td>
-<td>{% if x.run %}{{ x.run }} / {{ x.peak }}{% else %}—{% endif %}</td><td>{{ '%.2f'|format(x.avg|float) }}</td><td>{{ x.n }}<small>100%</small></td>
-<td>131072 / 2048<small>实入均值 {{ x.inp }}</small></td><td>90% / {{ '%.2f'|format(100*x.hits/x.queries) }}%</td>
-</tr>
-<tr hidden id="{{ id }}"><td colspan="11" class="panel"><div class="inside">
+{{ cells(x,id,ab) }}</tr>
+<tr hidden id="{{ id }}"><td colspan="13" class="panel"><div class="inside">
 <strong>{{ '独立 A/B 对照' if ab else '闭环' }} · {{ x.config }} C{{ x.c }} · {{ x.n }}/{{ x.n }}</strong>
 <details class="numbers" {% if not x.pic %}open{% endif %}><summary>完整数据 · 延迟分布及吞吐</summary>
 <div class="scroll" tabindex="0"><table><thead><tr><th>ms</th><th>均值</th><th>P50</th><th>P90</th><th>P95</th><th>P99</th><th>最大</th></tr></thead><tbody>
 {% for k in ['TTFT','TPOT','E2EL','ITL'] %}<tr><th>{{ 'E2E' if k=='E2EL' else k }}</th>{% for v in x.lat[k] %}<td>{{ v or '—' }}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
-<p>整机输入 {{ x.rate[0] }}、输出 {{ x.rate[1] }}、总计 {{ x.rate[2] }} tok/s。正式 {{ '%.4f'|format(x.duration|float) }} 秒，完成 {{ x.rate[3] }} req/s。HBM 命中 {{ '{:,}'.format(x.hits) }} / {{ '{:,}'.format(x.queries) }} tokens。</p>
+<p>整机输入 {{ x.rate[0] }}、输出 {{ x.rate[1] }}、总计 {{ x.rate[2] }} tok/s。客户端平均并发 {{ x.avg }}。正式 {{ '%.4f'|format(x.duration|float) }} 秒，完成 {{ x.rate[3] }} req/s。HBM 命中 {{ '{:,}'.format(x.hits) }} / {{ '{:,}'.format(x.queries) }} tokens。</p>
 {% if x.run %}<p>稳态客户端在途达到上限的时间占比 {{ x.busy }}，系统平均排队 {{ x.wait }}，单 rank KV 池最高占用 {{ x.kv }}，无抢占。</p>{% else %}<p>仅留存 AISBench 客户端平均并发，缺少服务端 Running 采样。{% if not ab %}原生表没有 P95。{% endif %}</p>{% endif %}
 </details>
 {% if x.pic %}<details class="c13"><summary>原生截图 · 正式轮终端回放</summary>

@@ -30,11 +30,29 @@
 .va-grid .inside table{font-size:12px}
 .va-grid .inside :is(th,td){padding:5px}
 .va-grid .scroll{overflow:auto}
-.vstat{font:inherit;color:inherit;background:var(--panel);padding:5px;border:1px solid var(--line);border-radius:4px}
+.va-grid>table>thead{position:relative;z-index:4;will-change:transform}
+.va-grid>table>thead th,.va-grid>table>thead th:first-child{background:var(--panel);box-shadow:inset 0 -1px var(--line)}
+.va-grid>table>tbody>tr:not(.group)>td:last-child:not(.panel),.va-grid>table>thead th:last-child{position:sticky;right:0;background:var(--panel);z-index:1}
+.va-grid button.row-open{white-space:nowrap}
+.va-grid .service,.va-grid .row-open,.va-grid .panel details,.va-grid tr{scroll-margin-top:145px}
 .va-grid button:focus-visible,.va-grid summary:focus-visible{outline:2px solid var(--acc)}
 @media(max-width:560px){ .va-grid :is(th,td){padding:6px 4px;font-size:12px}.va-grid .inside{padding:8px}}
 </style>{% endif %}
-<p><label>延迟统计 <select class="vstat" id="{{ 'pr-vstat' if is_pr else 'vstat' }}">{% for t in ['平均','P50','P90','P95','P99','最大'] %}<option value="{{ loop.index0 }}" {% if loop.index==3 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>　TTFT、TPOT、E2E 单位为 ms。横滑或拖动组行右侧手柄查看更多列。点组名复制服务命令，点并发查看测试命令与结果图。</p>
+{% macro header() %}
+<thead><tr>{% for name,sub in [('并发 / 请求数','C / 条'),('输入 / 输出','tokens'),('设定 / HBM','重复 / 命中'),('实测并发','运行均值 / 峰值'),('TPOT AVG','ms'),('TPOT P90','ms'),('TTFT AVG','ms'),('TTFT P90','ms'),('输入吞吐','tok/s'),('输出吞吐','tok/s'),('总吞吐','tok/s'),('单卡输出','tok/s'),('详情','')] %}<th scope="col">{{ name }}<small>{{ sub }}</small></th>{% endfor %}</tr></thead>
+{% endmacro %}
+{% macro cells(x,id,ab=false) %}
+{% set tp=x.tpot if is_pr else x.lat.TPOT %}
+{% set tt=x.ttft if is_pr else x.lat.TTFT %}
+{% set k=4 if is_pr else 2 %}
+{% set rates=[x.ins,x.out,x.total] if is_pr else x.rate %}
+<th scope="row" class="case">C{{ x.c }} / {{ x.n }}{% if ab %}<small>独立 {{ x.config }}</small>{% endif %}</th>
+<td>131072 / 2048</td><td>90% / {{ x.hit if is_pr else '%.2f'|format(100*x.hits/x.queries) }}%</td>
+<td>{% if is_pr %}{{ x.running|join(' / ') }}{% elif x.run %}{{ x.run }} / {{ x.peak }}{% else %}—{% endif %}</td>
+{% for v in [tp[0],tp[k],tt[0],tt[k]] %}<td>{{ '%.3f'|format(v|float) }}{% if loop.index==2 and v|float>50 %}<small>超限</small>{% endif %}</td>{% endfor %}
+{% for v in [rates[0],rates[1],rates[2],rates[1]|float/8] %}<td>{{ '%.2f'|format(v|float) if v is not none else '—' }}</td>{% endfor %}
+<td><button class="row-open" type="button" aria-expanded="false" aria-controls="{{ id }}" aria-label="C{{ x.c }} {{ x.config|default(x.budget) }} 详情">详情 <span>＋</span></button></td>
+{% endmacro %}
 {% macro service(title,n,description,combined=false,budget=4096) %}
 <tr class="group"><th colspan="{{ n }}" scope="rowgroup">
 <details class="service"><summary><span class="drag" aria-hidden="true">↔ 横拖</span>{{ title }} · 服务配置</summary>
@@ -53,20 +71,27 @@
 const grids=document.querySelectorAll('.va-grid')
 function revealCase(){
  const target=document.getElementById(location.hash.slice(1))
+ if(target?.closest('.early')){
+  target.closest('.early').open=true;target.scrollIntoView();return
+ }
  if(!target?.matches('.va-grid tr[hidden]'))return
  target.previousElementSibling.querySelector('.row-open').click()
  target.previousElementSibling.scrollIntoView()
 }
 addEventListener('hashchange',revealCase)
 addEventListener('DOMContentLoaded',revealCase)
-for(const select of document.querySelectorAll('.vstat'))select.onchange=function(){
- const vg=document.querySelector(this.id==='pr-vstat'?'.pr-grid':'#vg')
- for(const c of vg.querySelectorAll('[data-values]')){
- const n=Number(c.dataset.values.split('|')[this.value])
- c.textContent=Number.isFinite(n)?n.toFixed(3):'—'
+function pinHeaders(){
+ for(const grid of grids){
+  const box=grid.getBoundingClientRect(),head=grid.querySelector('thead')
+  const offset=Math.max(0,Math.min(68-box.top,box.height-head.offsetHeight))
+  head.style.transform='translateY('+offset+'px)'
  }
- for(const i of [2,3,4])vg.querySelector('thead tr').cells[i].querySelector('small').textContent=this.selectedOptions[0].textContent
 }
+document.addEventListener('scroll',pinHeaders,{passive:true,capture:true})
+addEventListener('resize',pinHeaders)
+const gridObserver=new ResizeObserver(pinHeaders)
+grids.forEach(grid=>gridObserver.observe(grid))
+pinHeaders()
 for(const vg of grids){
 let drag
 vg.addEventListener('pointerdown',e=>{

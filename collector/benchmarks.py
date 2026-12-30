@@ -14,7 +14,7 @@ REPORTS = [
     dict(slug='va-dsv41-colocated', va=True, weights='1214 / 1017', date='2026-12-30',
          title='VA DSV4.1 单机混部优化专项',
          hardware='8 × Ascend 950PR · 84 GiB / 卡 ｜ 8 × Ascend 950DT · 96 GiB / 卡',
-         status='950PR 14 组 · 950DT 11 组 · TPOT P90 门槛 50 ms',
+         status='950PR 12 组 · 950DT 11 组 · TPOT P90 门槛 50 ms',
          mode='128K 输入 / 2K 输出 · 每步预算、并发与联合算子对照'),
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='AutoKernel 框架技术报告与性能分析',
@@ -94,13 +94,18 @@ def build(dist):
                             (target/name).write_bytes((evidence/name).read_bytes())
                     rows = json.loads((evidence / ('pr.json' if pr else 'comparison.json')).read_bytes())
                     _result_figures(env, target, rows, sku)
+                    archived = []
+                    if pr:
+                        latest = {(x['budget'], x['c']): x for x in sorted(rows, key=lambda r: r['timestamp'])}
+                        archived = [x for x in rows if latest[x['budget'], x['c']] is not x]
+                        rows = sorted(latest.values(), key=lambda r: (-r['budget'], r['c']))
                     key = 'pr' if pr else 'dt'
                     command = env.get_template('_pr_serve.sh' if pr else '_va_serve.sh').render(
                         budget=2048, combined=True)
                     body = body.replace(f'<!-- recommended-{key} -->',
                                         '<pre><code>' + escape(command, quote=False) + '</code></pre>')
                     body = body.replace('<!-- va-results -->', env.get_template('_va_grid.html').render(
-                        rows=rows, is_pr=pr), 1)
+                        rows=rows, archived=archived, is_pr=pr), 1)
             if r['slug'] == 'autokernel-4p4d':
                 evidence = ROOT / 'content/test-reports'
                 name = 'final-comparison-sanitized.json'

@@ -34,8 +34,8 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(f'{i}.1 实验环境及说明', html)
                 self.assertIn(f'{i}.2 实验结果', html)
             pr, page = html.split('<h2 id="950dt">')
-            self.assertEqual(pr.count('class="row-open"'),14)
-            for chapter, conclusion in [(pr,'建议从 2,048'), (page,'950DT 闭环最高')]:
+            self.assertEqual(pr.count('class="row-open"'),12)
+            for chapter, conclusion in [(pr,'推荐 2,048'), (page,'950DT 闭环最高')]:
                 self.assertLess(chapter.index('class="va-grid'),chapter.index(conclusion))
                 self.assertEqual(chapter.count('class="env-step"'),3)
                 self.assertNotIn('<!-- recommended-',chapter)
@@ -43,18 +43,23 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn('vllm serve',cmd)
                 self.assertEqual(unescape(chapter).count(unescape(cmd)),2)
                 self.assertEqual(chapter.count('class="service"'),2)
-                self.assertEqual(chapter.count('整机输入 / 总计'),1)
+                self.assertEqual(chapter.count('>输入吞吐<'),1)
                 self.assertNotIn('<th>每步预算',chapter)
+            self.assertNotIn('vstat',html)
+            for value in ['3996.41','3161.57']:
+                self.assertNotIn(value,pr)
+            for value in ['3544.64','3186.86','40.599','46.478']:
+                self.assertIn(value,pr)
             figs = list((root/'test-reports/va-prefix').glob('*.svg'))
             self.assertEqual(len(figs),17)
             for f in figs:
                 self.assertIn('非原生截图', ''.join(ElementTree.parse(f).getroot().itertext()))
                 self.assertIn(f.name, pr if f.name.startswith('950pr') else page)
-            self.assertEqual(pr.count('class="pr-result"'), 14)
+            self.assertEqual(pr.count('class="pr-result"'), 12)
             self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 3)
             self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 2)
             self.assertEqual(pr.count('/final-aggregate.json'), 14)
-            self.assertEqual(pr.count('根据原始数据还原'), 14)
+            self.assertEqual(pr.count('根据原始数据还原'), 12)
             self.assertIn('c128-chunk2048-r01/run.sh', pr)
             self.assertEqual(page.count('原生截图 · 正式轮终端回放'), 8)
             self.assertIn('href="#ops-ab"', page)

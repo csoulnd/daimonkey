@@ -1,17 +1,14 @@
 <div class="va-grid pr-grid" role="region" tabindex="0" aria-label="950PR 闭环结果，横向滚动查看更多列">
-<table><thead><tr><th>并发 · 轮次<small>展开详情</small></th><th>整机 / 卡均<small>输出 tok/s</small></th><th>TPOT<small>P90</small></th><th>TTFT<small>P90</small></th><th>E2E<small>P90</small></th><th>系统运行<small>平均 / 峰值</small></th><th>总请求<small>成功数</small></th><th>输入 / 输出<small>tokens</small></th><th>设定 / HBM<small>重复 / 命中</small></th><th>整机输入 / 总计<small>tok/s</small></th></tr></thead>
+<table>{{ header() }}
 {% for budget in [4096,2048] %}
-<tbody>{{ service('每步预算 ' ~ budget ~ ' tokens',10,'在 1214 权重容器内执行。DP8 / EP8，DSpark 5，DeepGEMM Linear、DeepSelect 与 MegaMoE。每步批处理上限为 ' ~ budget ~ ' tokens。',budget=budget) }}
+<tbody>{{ service('每步预算 ' ~ budget ~ ' tokens',13,'在 1214 权重容器内执行。DP8 / EP8，DSpark 5，DeepGEMM Linear、DeepSelect 与 MegaMoE。每步批处理上限为 ' ~ budget ~ ' tokens。',budget=budget) }}
 {% for x in rows if x.budget==budget %}
-{% set replay=x.case=='c128-chunk2048-r01' %}
+
 {% set folder='va-dsv41-pr650e-native-20261229/' ~ x.case %}
 {% set prefix=folder ~ '/outputs/' ~ x.timestamp ~ '/performances/vllm-api-stream-chat/gsm8k' %}
-<tr class="pr-result"><th scope="row" class="case"><button class="row-open" aria-expanded="false" aria-controls="pr-{{ x.case }}">C{{ x.c }} · {{ '重放' if replay else x.case[-3:] }} <span>＋</span></button></th>
-<td><b>{{ '%.2f'|format(x.out) }}</b><small>{{ '%.2f'|format(x.out/8) }}</small></td>
-{% for v in [x.tpot,x.ttft,x.e2el] %}<td><span data-values="{{ [v[0],v[2],v[4],v[5],v[6],v[7]]|join('|') }}">{{ '%.3f'|format(v[4]) }}</span>{% if loop.first and x.tpot[4]>50 %}<small><b>超限</b></small>{% endif %}</td>
-{% endfor %}<td>{{ x.running|join(' / ') }}</td><td>{{ x.n }} / {{ x.n }}</td><td>131072 / 2048</td><td>90% / {{ x.hit }}%</td><td>{{ '%.2f'|format(x.ins) }}<small>{{ '%.2f'|format(x.total) }}</small></td></tr>
-<tr hidden id="pr-{{ x.case }}"><td class="panel" colspan="10"><div class="inside">
-<strong>{{ x.case }} · {{ budget }} tokens/步</strong>
+<tr class="pr-result">{{ cells(x,'pr-' ~ x.case) }}</tr>
+<tr hidden id="pr-{{ x.case }}"><td class="panel" colspan="13"><div class="inside">
+<strong>C{{ x.c }} · {{ budget }} tokens/步</strong>
 <details open><summary>时延分布与吞吐</summary>
 <div class="scroll" tabindex="0"><table><thead><tr><th>ms</th><th>均值</th><th>最小</th><th>P50</th><th>P75</th><th>P90</th><th>P95</th><th>P99</th><th>最大</th></tr></thead>
 <tbody>{% for k in ['ttft','tpot','e2el','itl'] %}<tr><th>{{ k|upper }}</th>{% for v in x[k] %}{% if k=='itl' and loop.index==6 %}<td>—</td>{% endif %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
@@ -19,13 +16,11 @@
 <p>实入 {{ x.input_range|join('–') }}，平均 {{ '%.4f'|format(x.input_tokens/x.n) }}。累计输入 / 输出 {{ x.input_tokens }} / {{ x.generated_tokens }} tokens。整机输入 / 输出 / 总吞吐 {{ x.ins }} / {{ x.out }} / {{ x.total }} tok/s。</p>
 <p>平均 / 峰值 · 客户端 {{ x.client|join(' / ') }}，服务端等待 {{ x.waiting|join(' / ') }}。KV 池占用峰值 {{ x.kv }}%。草稿步数 / 草稿 token / 接受 token 为 {{ x.spec|join(' / ') }}。</p></details>
 <details><summary>测试命令 · AISBench</summary>
-{% if replay %}<p>此轮直接复用 4,096 预算 c128-r02 的正式输入与预热数据（seed 2128）。在已保留数据集的原工作区，按本轮 run.sh 核对重放入口。仅重新设置种子不能保证等价。</p>
-<button type="button" class="copy">复制脚本位置</button><pre><code>{{ folder }}/run.sh</code></pre>
-{% else %}<p>在本地 prefix 工具目录执行。完整运行环境见本轮 run.sh。</p><button type="button" class="copy">复制测试命令</button>
+<p>在本地 prefix 工具目录执行。完整运行环境见本轮 run.sh。</p><button type="button" class="copy">复制测试命令</button>
 <pre><code>python3 -c 'import random,runpy; random.seed({{ x.seed }}); runpy.run_path("aisbench_test.py",run_name="__main__")' \
   --input_len 131072 --output_len 2048 --data_num {{ x.n }} --concurrency {{ x.c }} \
   --request_rate 0 --test_type stream --dataset_type prefix_cache --prefix_num 1 \
-  --repeat_rate 90% --prefix_test --dp 8 --seed {{ x.seed }} --npu_num 8</code></pre>{% endif %}</details>
+  --repeat_rate 90% --prefix_test --dp 8 --seed {{ x.seed }} --npu_num 8</code></pre></details>
 {{ restored(x) }}
 <details><summary>数据索引</summary><p>原始输出留在实验区，按数据索引查看。以下均为工作区相对路径。</p>
 <button type="button" class="copy">复制相对路径</button><pre><code>{{ folder }}/final-aggregate.json
@@ -36,3 +31,12 @@ csv_ref: {{ prefix }}.csv
 服务目录: va-dsv41-pr650e-{{ 'fullops-20261229' if budget==4096 else 'chunk2048-20261230' }}/</code></pre></details>
 </div></td></tr>
 {% endfor %}</tbody>{% endfor %}</table></div>
+<details class="early"><summary>早期复测索引 · 不计入最终结果</summary>
+<p>2,048 预算首次测试沿用 4,096 预算第二轮的输入与预热数据。表中保留其后独立复测的结果。</p>
+{% for x in archived %}{% set base='va-dsv41-pr650e-native-20261229/' ~ x.case %}
+<p id="pr-{{ x.case }}">C128 · {{ x.budget }} tokens/步 · <a href="{{ x.figure }}">归档还原图</a></p>
+<pre><code>{{ base }}/final-aggregate.json
+{{ base }}/run.sh
+{{ base }}/terminal.raw.txt
+{{ base }}/outputs/{{ x.timestamp }}/performances/vllm-api-stream-chat/gsm8k.{json,csv}</code></pre>
+{% endfor %}</details>
