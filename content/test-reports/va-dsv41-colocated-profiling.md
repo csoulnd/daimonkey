@@ -152,11 +152,128 @@ MAC 时间 3.43 → 22.15 ms，但跨卡 MAC 最大值 / 均值从 1.717 降至 
 
 **三卡增加 Prefill 工作，其余五卡的 Decode 也变慢。** 诊断时每卡保持 16 个 D 请求（128K 入、2,048 出）。三张目标卡各预热 117,964 tokens，长 P 请求实际命中 117,888，各需新算 13,184，对照各新算 128。其余五卡没有新增 P 的 KV，草稿接受率仍接近 99%。降幅只描述插入后两秒的局部干扰。此轮未采设备 trace 或算子形状，无法拆出 MegaMoE 通信等待占比。
 
-**EP 域切分（暂无 PP 性能数据）。** 两套独立 DP4/TP1/EP4 每卡仅权重估计就需至少 80.10 GiB，超过 950PR 运行时可见的 79.81 GiB。DP4×TP2 若仍用 EP8，也无法隔离。
+### 3.5 缩小 EP 域：PP2×DP4 实机对照 {#profile-pp2}
 
-可试 PP2×DP4×TP1。每段 20 层、理论 EP4，每卡主干专家权重约 33.62 GiB，与 EP8 相当。每个请求依次经过两段，不能独立分流。P2 镜像已有 DSpark 辅助状态传输和 A5 缓存镜像逻辑，图模式兼容性、流水线气泡、显存峰值和吞吐仍待实测。
+<style>
+#va-profile .pp-grid{max-height:55vh}
+#va-profile .pp-grid :is(th,td:first-child){position:sticky;background:var(--panel);z-index:1}
+#va-profile .pp-grid th{top:0;background:color-mix(in srgb,var(--cfg) 16%,var(--panel));z-index:2}
+#va-profile .pp-grid :is(th,td):first-child{left:0;box-shadow:1px 0 var(--line)}
+#va-profile .pp-grid th:first-child{z-index:3}
+#va-profile .pp-command code{overflow-wrap:anywhere}
+#va-profile .pp-command pre{overflow:auto;white-space:pre}
+#va-profile .pp-shot{display:block;width:100%;min-width:680px;max-width:none}
+</style>
 
-### 3.5 优化与验证顺序 {#profile-plan}
+<div class="pf-wrap pp-grid" tabindex="0" role="region" aria-label="PP2 正式性能对照" markdown="1">
+
+| 配置 | 成功 | 整机 / 单卡输出 (tok/s) | TPOT P50 / P90 (ms) | TTFT P50 / P90 (ms) | 用时 (s) | 并发均值 / 峰值 | 命中率 | 草稿接受率 |
+|---|---|---|---|---|---|---|---|---|
+| DP8 / EP8 | 512/512 | 3,573.86 / 446.73 | 31.87 / 39.48 | 1,806.83 / 21,924.65 | 293.402 | 122.596 / 128 | 89.57% | 62.80% |
+| PP2 / DP4 / EP4 | 512/512 | **3,583.77 / 447.97** | 31.88 / 39.80 | 1,343.39 / 16,090.73 | 292.590 | 120.5386 / 128 | 89.92% | 63.12% |
+
+</div>
+
+**整机吞吐基本持平（+0.28%）。** 8×950PR（84 GiB/卡），P2 镜像、1214 权重，128K 入、2K 出、90% 前缀重复，C128 闭环，seed 2128。两轮均无抢占。相对 [DP8 历史基线](#profile-interval)，PP2 的 TPOT P90 增加 0.32 ms，TTFT P90 降低 26.61%。引擎预热覆盖从 7/8 变为 4/4，未命中输入从 7,001,564 降至 6,765,788 tokens（−3.37%），不能单独归因于 EP 切分。
+
+**两段串成一条流水线。** 每个请求依次经过 PP0（rank 0、2、4、6）和 PP1（rank 1、3、5、7），每段 EP4、TP1。按配置与镜像代码，两个阶段分别执行 L0–19、L20–39，未采逐层 trace。模型加载占用分别为 40.43、42.77 GiB/卡，PP0 可用 KV 为 21.24–21.26 GiB/卡。
+
+<details><summary>PP2 · AISBench 结果图（根据聚合数据重建，非原生截图）</summary>
+<div class="pf-wrap" tabindex="0"><img class="pp-shot" alt="PP2 聚合重建，整机输出 3583.7737 tok/s，TPOT P90 39.80 ms" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4NDAiIGhlaWdodD0iNDI4IiBmb250LWZhbWlseT0ibW9ub3NwYWNlIiBmb250LXNpemU9IjE2IiB4bWw6c3BhY2U9InByZXNlcnZlIj48cmVjdCB3aWR0aD0iODQwIiBoZWlnaHQ9IjQyOCIgZmlsbD0iIzEwMTkyMiIvPjx0ZXh0IHg9IjIyIiB5PSIzMCIgZmlsbD0iIzY1ZTJjYSI+QUlTQmVuY2ggICAvICAgUFAyIMOXIERQNCAgIMK3ICAg6IGa5ZCI5pWw5o2u6YeN5bu677yI6Z2e5Y6f55Sf5oiq5Zu+77yJPC90ZXh0Pjx0ZXh0IHg9IjIyIiB5PSI1OSIgZmlsbD0iIzY1ZTJjYSI+Q29tbW9uIE1ldHJpY3MgICAgICAgICAgICAgICAgICAgICAgICAgICBWYWx1ZTwvdGV4dD48dGV4dCB4PSIyMiIgeT0iODgiIGZpbGw9IiNlMWVhZjIiPlN1Y2Nlc3NmdWwgLyBGYWlsZWQgUmVxdWVzdHMgICAgICAgICAgICAgNTEyIC8gMDwvdGV4dD48dGV4dCB4PSIyMiIgeT0iMTE3IiBmaWxsPSIjZTFlYWYyIj5CZW5jaG1hcmsgRHVyYXRpb24gICAgICAgICAgICAgICAgICAgICAgIDI5Mi41ODk5MDAgczwvdGV4dD48dGV4dCB4PSIyMiIgeT0iMTQ2IiBmaWxsPSIjZTFlYWYyIj5SZXF1ZXN0IFRocm91Z2hwdXQgICAgICAgICAgICAgICAgICAgICAgIDEuNzQ5OSByZXEvczwvdGV4dD48dGV4dCB4PSIyMiIgeT0iMTc1IiBmaWxsPSIjZTFlYWYyIj5JbnB1dCBUb2tlbnMgICAobWluIC8gYXZnIC8gbWF4KSAgICAgICAgIDEzMTEwMSAvIDEzMTEwMi40Mjk3IC8gMTMxMTE1PC90ZXh0Pjx0ZXh0IHg9IjIyIiB5PSIyMDQiIGZpbGw9IiNlMWVhZjIiPk91dHB1dCBUb2tlbnMgcGVyIFJlcXVlc3QgICAgICAgICAgICAgICAgMjA0ODwvdGV4dD48dGV4dCB4PSIyMiIgeT0iMjMzIiBmaWxsPSIjZTFlYWYyIj5Ub3RhbCBJbnB1dCAvIE91dHB1dCAvIEFsbCBUb2tlbnMgICAgICAgIDY3MTI0NDQ0IC8gMTA0ODU3NiAvIDY4MTczMDIwPC90ZXh0Pjx0ZXh0IHg9IjIyIiB5PSIyNjIiIGZpbGw9IiM2NWUyY2EiPlRocm91Z2hwdXQgKHRvay9zKSAgICAgICAgICAgICAgICAgICAgICAgSW5wdXQgICAgICAgIE91dHB1dCAgICAgIFRvdGFsPC90ZXh0Pjx0ZXh0IHg9IjIyIiB5PSIyOTEiIGZpbGw9IiNlMWVhZjIiPjggTlBVcyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMjI5NDE0Ljc3ICAgIDM1ODMuNzczNyAgIDIzMjk5OC41NDwvdGV4dD48dGV4dCB4PSIyMiIgeT0iMzIwIiBmaWxsPSIjZTFlYWYyIj5QZXIgTlBVICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDI4Njc2Ljg1ICAgICA0NDcuOTcgICAgICAyOTEyNC44MjwvdGV4dD48dGV4dCB4PSIyMiIgeT0iMzQ5IiBmaWxsPSIjNjVlMmNhIj5MYXRlbmN5IChtcykgICAgICAgICAgICBBdmVyYWdlICAgICAgICAgIFA1MCAgICAgICAgICBQOTAgICAgICAgICBQOTk8L3RleHQ+PHRleHQgeD0iMjIiIHk9IjM3OCIgZmlsbD0iI2UxZWFmMiI+VFRGVCAgICAgICAgICAgICAgICAgICAgNDQ2OS42MCAgICAgICAgICAxMzQzLjM5ICAgICAgMTYwOTAuNzMgICAg4oCUPC90ZXh0Pjx0ZXh0IHg9IjIyIiB5PSI0MDciIGZpbGw9IiNlMWVhZjIiPlRQT1QgICAgICAgICAgICAgICAgICAgIDMxLjQ2NzUgICAgICAgICAgMzEuODggICAgICAgIDM5LjgwICAgICAgIDQ2LjkyPC90ZXh0Pjwvc3ZnPg=="></div>
+<p>输入吞吐含前缀命中，未命中输入约 23,123.79 tok/s。每条输出 2,048 tokens，E2E 均值约 68.88 s，按平均 TTFT + 2,047 × 平均 TPOT 推导。未取得 E2E P90。</p>
+<p>四引擎各完成 127 / 129 / 127 / 129 条，平均运行 114.193、等待 5.796，KV 使用率峰值 12.26%。8 个 worker 均完成图捕获，初始化预热缩至 1,296 tokens，调度上限仍为 2,048。</p>
+</details>
+
+<details class="pp-command"><summary>容器 · Bash 启动模板</summary>
+<p>预设容器名 NAME、本地镜像 P2_IMAGE、权重目录 WEIGHTS 和独立工作目录 WORK。</p>
+<p><button class="env-copy" type="button">复制命令</button></p>
+<pre><code>docker run -d --name "$NAME" --label pp.owner="$NAME" \
+  --cidfile "$WORK/cid" --network host --pid host \
+  --privileged --user root --shm-size 256g \
+  --device=/dev/davinci{0,1,2,3,4,5,6,7} \
+  --device=/dev/{davinci_manager,hisi_hdc,ummu,uburma} \
+  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+  -v /usr/local/dcmi:/usr/local/dcmi:ro \
+  -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro \
+  -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
+  -v "$WEIGHTS:/model:ro" -v "$WORK:/work" -w /work \
+  "$P2_IMAGE" sleep infinity</code></pre>
+</details>
+
+<details class="pp-command"><summary>服务 · 容器内执行</summary>
+<p>使用容器内 Bash，按 20 / 20 层分段。</p>
+<p><button class="env-copy" type="button">复制命令</button></p>
+<pre><code>set -e
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+source /usr/local/Ascend/cann/set_env.sh
+if [[ -f /usr/local/Ascend/nnal/atb/set_env.sh ]]; then
+  source /usr/local/Ascend/nnal/atb/set_env.sh
+fi
+export ASCEND_LOCAL_COMM_RES='{"version":"1.3"}'
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+export CANNBOTDSL_CACHE_DIR=/var/cache/cannbotdsl
+export GLOO_SOCKET_IFNAME=lo
+export HCCL_BUFFSIZE=1600
+export HCCL_CONNECT_TIMEOUT=1200
+export HCCL_EXEC_TIMEOUT=3600
+export HCCL_OP_EXPANSION_MODE=CCU_SCHED
+export OMP_NUM_THREADS=10 OMP_PROC_BIND=false
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export VLLM_ENGINE_READY_TIMEOUT_S=2400
+export VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=3000
+export VLLM_USE_FASTOKENS=1 VLLM_USE_V2_MODEL_RUNNER=1
+export VLLM_PP_LAYER_PARTITION=20,20
+exec vllm serve /model \
+  --served-model-name dsv41 --host localhost --port 8000 \
+  --data-parallel-address localhost --data-parallel-rpc-port 13345 \
+  --data-parallel-size 4 --pipeline-parallel-size 2 \
+  --tensor-parallel-size 1 --enable-expert-parallel \
+  --block-size 128 --enable-prefix-caching \
+  --max-model-len 1048576 --max-num-batched-tokens 2048 \
+  --max-num-seqs 64 --gpu-memory-utilization 0.86 \
+  --speculative-config '{"method":"dspark","num_speculative_tokens":5}' \
+  --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+  --engram-config '{"cpu_offload":true,"dp_shared_memory":true}' \
+  --kernel-config '{"moe_backend":"deep_gemm_mega_moe"}' \
+  --additional-config '{"combine_quant_mode":4,"multistream_overlap_shared_expert":false}' \
+  --linear-backend deep_gemm --quantization deepseek_v4_fp8 \
+  --sparse-indexer-topk-backend deep_select --no-swa-bounded-replay \
+  --tokenizer-mode deepseek_v41 --reasoning-parser deepseek_v41 \
+  --tool-call-parser deepseek_v41 --enable-auto-tool-choice \
+  --trust-remote-code</code></pre>
+</details>
+
+<details class="pp-command"><summary>测试 · AISBench 独立客户端</summary>
+<p>客户端共享内存 4 GiB。先用 X-data-parallel-rank 逐引擎生成 32 tokens，再分别预热 117,994 输入 tokens。脚本另有 8 条预热，正式配置 temperature=0、ignore_eos=True。PREFIX_JSONL 与 FORMAL_JSONL 指向冻结数据，脚本 SHA256 <code>dc04d4c2c79e0202b6eefe14c0e4434c9f1628cb17824798015a49ffd163880d</code>。</p>
+<p><button class="env-copy" type="button">复制命令</button></p>
+<pre><code>export AISBENCH_REPLAY_PREFIX="$PREFIX_JSONL"
+timeout --signal=TERM 900 /usr/bin/python3 -c \
+'import random,runpy; random.seed(2128); runpy.run_path("aisbench_test.py",run_name="__main__")' \
+  --input_len 131072 --output_len 2048 \
+  --data_num 512 --concurrency 128 --request_rate 0 \
+  --test_type stream --dataset_type prefix_cache \
+  --prefix_num 1 --repeat_rate 90% --prefix_test \
+  --dp 4 --seed 2128 --npu_num 8 --dataset "$FORMAL_JSONL"</code></pre>
+</details>
+
+**反序插入诊断：其他引擎仍会减速。** 四引擎各 32 条解码流（128K 入、2K 出），全部收到首 token 后第 3 秒和第 8 秒向引擎 0 各插入一条输出 1 token 的请求。两轮交换顺序，表中统计其余 96 条流的客户端接收量。
+
+<div class="pf-wrap pp-grid" tabindex="0" role="region" aria-label="PP2 反序插入诊断" markdown="1">
+
+| 插入顺序 | 新算 tokens | 前 2 s | 后 0–2 s | 后 2–4 s | 首窗变化 | 插入耗时 (ms) |
+|---|---|---|---|---|---|---|
+| A · 对照 | 128 | 16,353 | 15,629 | 16,090 | −4.43% | 265.67 |
+| A · 长 P | 13,184 | 16,120 | 12,315 | 16,269 | **−23.60%** | 897.12 |
+| B · 长 P | 13,184 | 17,569 | 12,894 | 17,247 | **−26.61%** | 905.09 |
+| B · 对照 | 128 | 17,324 | 16,546 | 17,378 | −4.49% | 289.42 |
+
+</div>
+
+其余引擎未命中增量为零，无抢占。插入期间投机接受率达 99.39%–99.64%，高于正式负载。DP8 同时向三引擎插入共 39,552 个新算 tokens，每引擎 16 条流。PP2 仅向一个引擎插入 13,184 个，每引擎 32 条流。两次负载不同，无法据此计算缩小 EP 域的改善比例，客户端窗口也不能替代设备单步计时。
+
+退出时请求已排空，worker 仍以 `mode=abort` 结束。下轮需验证正值 `--shutdown-timeout` 和外层退出宽限期。
+
+### 3.6 优化与验证顺序 {#profile-plan}
 
 <div class="pf-wrap" tabindex="0" role="region" aria-label="优化验证优先级" markdown="1">
 
