@@ -16,7 +16,7 @@ class PrefixReport(unittest.TestCase):
             urls = [i['url'] for i in searchindex._page_items({})]
             self.assertEqual(urls.count(url),1)
             html = (root/(url[1:]+'.html')).read_text()
-            self.assertEqual(html.count('class="va-grid'),2)
+            self.assertEqual(html.count('class="va-grid'),3)
             self.assertEqual(html.count('id="ais-zoom"'),1)
             self.assertNotRegex(html, r'/home/[a-z]\d{6}|\b(?:\d{1,3}\.){3}\d{1,3}\b|\d+号机')
             self.assertEqual(html.split('<h2 id="profiling">')[0].count('class="env-copy"'),6)
@@ -35,6 +35,10 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(f'{i}.2 实验结果', html)
             pr, page = html.split('<h2 id="950dt">')
             page, profile = page.split('<h2 id="profiling">')
+            page, pending = page.split('<h2 id="dt-b">')
+            self.assertEqual(pending.count('<th scope="col">'),13)
+            self.assertNotIn('class="row-open"',pending)
+            self.assertIn('DT-B 待测试',pending)
             profile, history = profile.split('<h2 id="history">')
             for name in ('prefill','mixed','decode','interval','pp2','plan'):
                 self.assertIn('href="#profile-'+name+'"',html)
