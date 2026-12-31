@@ -55,6 +55,36 @@
 .va-grid .service,.va-grid .row-open,.va-grid .panel details,.va-grid tr{scroll-margin-top:145px}
 .va-grid button:focus-visible,.va-grid summary:focus-visible{outline:2px solid var(--acc)}
 @media(max-width:560px){ .va-grid :is(th,td){padding:6px 4px;font-size:12px}.va-grid .inside{padding:8px}}
+/* Give the VA grids the full reading area while keeping prose at a readable measure. */
+@media(min-width:1151px){
+  .page:has(.va-grid){max-width:2240px;padding-inline:clamp(18px,1.6vw,40px)}
+  .page:has(.va-grid) .kb-reading:has(>.toc-resizer){
+    gap:clamp(8px,.8vw,20px);
+    grid-template-columns:minmax(0,1fr) 12px var(--toc-w,clamp(204px,13vw,280px))
+  }
+  .page:has(.va-grid) .kb-toc{scrollbar-gutter:stable;overscroll-behavior:contain}
+  .bm:has(.va-grid) :is(p,li){max-width:54em}
+  .bm:has(.va-grid) :is(.env-step, .pp-command, .early, .inside details, .service pre){max-width:1200px}
+  .bm #va-profile :is(figure,.pf-wrap,details){max-width:1200px}
+  .bm #va-profile .pp-shot{max-width:840px;height:auto}
+  .va-grid :is(.service,.inside){width:calc(100cqw - 2px)}
+  .va-grid .inside .ais-view{max-width:1080px}
+  .va-grid .inside .ais-view img{height:auto}
+}
+@container (min-width:900px) and (max-width:1120px){
+  .va-grid table{font-size:12px}
+  .va-grid :is(th,td){padding-inline:2px}
+  .va-grid button.row-open{font-size:12px;padding-inline:4px}
+}
+@container (min-width:930px){
+  .va-grid .group .drag{display:none}
+}
+@container (min-width:1280px){
+  .va-grid table{font-size:clamp(14px,1cqw,16px)}
+  .va-grid :is(th,td){padding:9px clamp(9px,.9cqw,18px)}
+  .va-grid small,.va-grid .flag{font-size:13px}
+  .va-grid button.row-open,.va-grid .service summary{font-size:15px}
+}
 </style>{% endif %}
 {% macro header() %}
 <thead><tr>{% for name,sub in [('并发 / 请求数','C / 条'),('输入 / 输出','tokens'),('设定 / HBM','重复 / 命中'),('实测并发','运行均值 / 峰值'),('TPOT AVG','ms'),('TPOT P90','ms'),('TTFT AVG','ms'),('TTFT P90','ms'),('输入吞吐','tok/s'),('输出吞吐','tok/s'),('总吞吐','tok/s'),('单卡输出','tok/s'),('详情','')] %}<th scope="col">{{ name }}<small>{{ sub }}</small></th>{% endfor %}</tr></thead>
