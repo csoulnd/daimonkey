@@ -289,7 +289,13 @@ timeout --signal=TERM 900 /usr/bin/python3 -c \
 
 </div>
 
-P2 基线（vLLM `0.35.0+empty`、VA `0.1.dev8133+g09b4446c7`）显式关闭 `--swa-bounded-replay`。混部开启后的正确性、精度与收益均待验证。
+**Replay 先保持关闭。** P2 普通 Prefill 裁剪时每请求保留末 128 行，Decode 保留全部验证行。请求 `prompt_logprobs` 会绕过裁剪，单测这条路径无法验证精度。OFF / ON 对照需覆盖冷启动、长前缀命中、同卡 P+D、DSpark 5 和图切换。核对贪心输出、首个生成 token 的 logprob、异常 EOS，以及 SWA KV 近似重建与写回、填充和投机状态。
+
+[上游问题 #64584](https://github.com/vllm-project/vllm/issues/64584) 可供排查。[多路 PCP 修复](https://github.com/vllm-project/vllm-ascend/pull/22453)和 [A3 配置示例](https://github.com/vllm-project/vllm-ascend/pull/29083) 均不能证明 P2 混部安全。
+
+**K3 需要更短的周期。** 固定 Replay OFF、chunk 2,048、interval 1。BS16 下，target / draft 逻辑行数从 96 / 80 降至 64 / 48。K5 实测接受率 62.8%，平均每次输出 4.137 个 token。即使 K3 全接受，每次最多输出 4 个，周期也需缩短约 3.3% 才能打平。当前权重块宽为 5，先核对 K3 兼容性。
+
+**EPLB 先核实负载。** [前后两段 MoE 均变慢](#profile-mixed)，增量 158.84 ms 中有 110.29 ms 发生在最后一张卡入核前，尚不能判定专家偏斜。支持专家副本映射，但 OFF 默认不分配本地专家计数，缺测不能记零。排除 `enable_force_eplb`，待路由重排稳定后比较逐专家计数、显存和吞吐。
 
 <figure>
 <figcaption>Prefill 放行策略 · 研究示意，尚无收益实测</figcaption>
@@ -301,7 +307,7 @@ P2 基线（vLLM `0.35.0+empty`、VA `0.1.dev8133+g09b4446c7`）显式关闭 `--
 
 <details markdown="1"><summary>如何验证专家负载与调度收益</summary>
 
-`X-data-parallel-rank` 可用于定向诊断，先核实实际 engine 映射。MegaMoE 的 `cumulative_local_expert_recv_stats` 仅在存在 `router.eplb_state` 时传入清零的本地专家 int32 计数，默认关闭 EPLB 时为 None。它不能还原来源卡到目的卡的完整矩阵。强制 EPLB 会替换真实路由，只用于诊断。
+`X-data-parallel-rank` 可用于定向诊断，先核实实际 engine 映射。MegaMoE 的 `cumulative_local_expert_recv_stats` 仅在存在 `router.eplb_state` 时传入本地专家计数，无法还原来源卡到目的卡的完整矩阵。
 
 尚无真实逐专家统计。先做不改变路由的采样，记录物理专家与目的卡的最大值 / 均值、变异系数、填充量、有效 M 和通信，再评估 EPLB 与冗余专家。阶段拆分、等待可视化和非阻塞流水需要算子或运行时支持。
 
