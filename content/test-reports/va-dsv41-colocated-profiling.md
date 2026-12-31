@@ -284,6 +284,7 @@ timeout --signal=TERM 900 /usr/bin/python3 -c \
 | 1 · 先审计 | SWA bounded replay | 纯 P 曾使用。先核对混批裁剪原理、镜像代码与已知 issue，确认 D 验证行和缓存状态完整。再对照 OFF / ON，先验首 token、续写与精度，再看后段缩行和吞吐。 |
 | 2 · 单变量 | DSpark K5 → K3 | 固定请求、预热和其余配置。比较真实接受率、每步产出与耗时，核对整机输出吞吐和 TPOT P90。 |
 | 3 · 对照 | EPLB OFF / ON | 先采真实专家分派，核对冗余专家的显存余量。比较负载分布、重平衡开销与端到端表现，保留真实路由。 |
+| 4 · 算子 A/B | D 侧 MegaMoE FP4 激活 | 先确认混批支持、能否仅对 D 启用、实际计算路径和输出精度。固定其余配置，分别在纯 D 和混发下比较 MegaMoE 耗时、TPOT、TTFT 与整机输出吞吐。 |
 | 低 · 调度 | 分块与长请求阈值 | 暂保留每步 2,048 tokens，后置调整 `long_prefill_token_threshold`。[调度间隔](#profile-interval)保留 1，改为 2 后吞吐下降 42.18%，TPOT P90 超限。 |
 | 低 · 拓扑 | [PP2 × DP4](#profile-pp2) | 吞吐基本持平。通信异常与测量窗口重叠，暂不据此选择拓扑。 |
 
@@ -296,6 +297,8 @@ timeout --signal=TERM 900 /usr/bin/python3 -c \
 **K3 需要更短的周期。** 固定 Replay OFF、chunk 2,048、interval 1。BS16 下，target / draft 逻辑行数从 96 / 80 降至 64 / 48。K5 实测接受率 62.8%，平均每次输出 4.137 个 token。即使 K3 全接受，每次最多输出 4 个，周期也需缩短约 3.3% 才能打平。当前权重块宽为 5，先核对 K3 兼容性。
 
 **EPLB 先核实负载。** [前后两段 MoE 均变慢](#profile-mixed)，增量 158.84 ms 中有 110.29 ms 发生在最后一张卡入核前，尚不能判定专家偏斜。支持专家副本映射，但 OFF 默认不分配本地专家计数，缺测不能记零。排除 `enable_force_eplb`，待路由重排稳定后比较逐专家计数、显存和吞吐。
+
+**FP4 权重与激活需分开看。** P2 混部基线 `deep_gemm_mega_moe` 以 FP4 存储权重，核内转为 FP8。两次专家 GEMM 的激活及 Dispatch 均用 FP8，融合 Combine 用 BF16。1P1D 参考配置中 P 沿用该后端，D 使用带 FP4 激活分支的 `deep_gemm_mega_moe_opt`（W4A4）。混部适用性与收益尚未实测。
 
 <figure>
 <figcaption>Prefill 放行策略 · 研究示意，尚无收益实测</figcaption>
