@@ -63,7 +63,6 @@
     grid-template-columns:minmax(0,1fr) 12px var(--toc-w,clamp(204px,13vw,280px))
   }
   .page:has(.va-grid) .kb-toc{scrollbar-gutter:stable;overscroll-behavior:contain}
-  .bm:has(.va-grid) :is(p,li){max-width:54em}
   .bm:has(.va-grid) :is(.env-step, .pp-command, .early, .inside details, .service pre){max-width:1200px}
   .bm #va-profile :is(figure,.pf-wrap,details){max-width:1200px}
   .bm #va-profile .pp-shot{max-width:840px;height:auto}
@@ -85,6 +84,33 @@
   .va-grid small,.va-grid .flag{font-size:13px}
   .va-grid button.row-open,.va-grid .service summary{font-size:15px}
 }
+/* Scope reading typography to the VA article, outside all metric grids. */
+.bm:has(.va-grid){
+  --va-text:clamp(16px,1.05vw,17px);
+  --va-face:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",var(--font-sans)
+}
+.bm:has(.va-grid) :is(p,li,h1,h2,h3,h4,summary):not(.va-grid *){
+  font-family:var(--va-face);
+  font-size:var(--va-text);
+  line-height:1.85;
+  word-break:normal;
+  overflow-wrap:normal;
+  line-break:strict;
+  hyphens:none;
+  text-wrap:pretty
+}
+.bm:has(.va-grid) :is(p,li):not(.va-grid *){max-width:min(72em,1200px);margin:1em 0}
+.bm:has(.va-grid) :is(h1,h2,h3,h4):not(.va-grid *){line-height:1.45;text-wrap:balance;font-weight:650}
+.bm:has(.va-grid) #summary h1{font-size:clamp(24px,2vw,32px)}
+.bm:has(.va-grid) > h2:not(.va-grid *){font-size:clamp(21px,1.6vw,26px);margin:1.6em 0 .65em}
+.bm:has(.va-grid) h3:not(.va-grid *){font-size:clamp(18px,1.25vw,21px);margin:1.65em 0 .65em}
+.bm:has(.va-grid) details:not(.va-grid *){margin:6px 0}
+.bm:has(.va-grid) details:not(.va-grid *) summary{line-height:1.6;padding:8px 0;font-weight:550}
+.bm:has(.va-grid) :is(details,blockquote) :is(p,li):not(.va-grid *){font-size:16px;line-height:1.75;margin:.65em 0}
+.bm:has(.va-grid) :is(p,li) :is(a,code){overflow-wrap:break-word;word-break:normal}
+.bm:has(.va-grid) pre{font-size:14px;line-height:1.65;overflow-x:auto;white-space:pre}
+.bm:has(.va-grid) .va-grid :is(.inside,.service) p{font-size:15px;line-height:1.7;font-family:var(--va-face);overflow-wrap:break-word}
+.bm .va-unit{white-space:nowrap}
 </style>{% endif %}
 {% macro header() %}
 <thead><tr>{% for name,sub in [('并发 / 请求数','C / 条'),('输入 / 输出','tokens'),('设定 / HBM','重复 / 命中'),('实测并发','运行均值 / 峰值'),('TPOT AVG','ms'),('TPOT P90','ms'),('TTFT AVG','ms'),('TTFT P90','ms'),('输入吞吐','tok/s'),('输出吞吐','tok/s'),('总吞吐','tok/s'),('单卡输出','tok/s'),('详情','')] %}<th scope="col">{{ name }}<small>{{ sub }}</small></th>{% endfor %}</tr></thead>
@@ -122,6 +148,23 @@
 {% if not is_pr %}
 <dialog id="ais-zoom" aria-label="终端输出大图"><button type="button" id="ais-scale">原始尺寸</button> <button autofocus type="button" id="ais-close">关闭 · Esc</button><div class="ais-pan" tabindex="0"><img alt="终端输出"></div></dialog>
 <script>
+// Keep short metric names, layer ranges and quantities together without changing copied text.
+document.addEventListener('DOMContentLoaded',()=>{
+ const units=/(?:TTFT|TPOT|ITL|E2E[L]?) (?:P\d{2}|AVG)|L\d+–\d+|[\d,]+(?:\.\d+)?(?:–\d+(?:\.\d+)?)? (?:GiB|MiB|ms|μs|tok\/s|tokens?|s\b)|DeepSeek-V4\.1-Flash(?:-\d{4})?/g
+ for(const el of document.querySelectorAll('.bm :is(p,li,h1,h2,h3,summary,strong):not(.va-grid *,table *,pre *,code *)')){
+  for(const n of Array.from(el.childNodes)){
+   if(n.nodeType!==Node.TEXT_NODE)continue
+   let start=0, parts=[]
+   for(const m of n.data.matchAll(units)){
+    const span=document.createElement('span')
+    span.className='va-unit';span.textContent=m[0]
+    parts.push(n.data.slice(start,m.index),span)
+    start=m.index+m[0].length
+   }
+   if(start)n.replaceWith(...parts,n.data.slice(start))
+  }
+ }
+})
 const grids=document.querySelectorAll('.va-grid')
 function revealCase(){
  const target=document.getElementById(location.hash.slice(1))
