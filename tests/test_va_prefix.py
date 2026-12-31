@@ -35,6 +35,7 @@ class PrefixReport(unittest.TestCase):
                 self.assertIn(f'{i}.2 实验结果', html)
             pr, page = html.split('<h2 id="950dt">')
             page, profile = page.split('<h2 id="profiling">')
+            profile, history = profile.split('<h2 id="history">')
             for name in ('prefill','mixed','decode','interval','pp2','plan'):
                 self.assertIn('href="#profile-'+name+'"',html)
                 self.assertIn('id="profile-'+name+'"',profile)
@@ -45,14 +46,14 @@ class PrefixReport(unittest.TestCase):
             for metric in ('198.60','88.1%','190.817','98.7%','110.29','48.55','46.47%','98.46%','3,573.86','2,066.57','42.18%','46.71%','50.20%','61.24','89.57%','3,583.77','13,184','39,552','−23.60%','−26.61%','VLLM_PP_LAYER_PARTITION=20,20'):
                 self.assertIn(metric,profile)
             self.assertEqual(pr.count('class="row-open"'),12)
-            for chapter, conclusion in [(pr,'推荐 2,048'), (page,'950DT 闭环最高')]:
+            for chapter, conclusion in [(pr,'推荐 2,048'), (page,'单卡输出为整机输出')]:
                 self.assertLess(chapter.index('class="va-grid'),chapter.index(conclusion))
                 self.assertEqual(chapter.count('class="env-step"'),3)
                 self.assertNotIn('<!-- recommended-',chapter)
                 cmd = chapter.split('复制启动命令')[1].split('<pre><code>')[1].split('</code>')[0]
                 self.assertIn('vllm serve',cmd)
                 self.assertEqual(unescape(chapter).count(unescape(cmd)),2)
-                self.assertEqual(chapter.count('class="service"'),2)
+                self.assertEqual(chapter.count('class="service"'),2 if chapter==pr else 1)
                 self.assertEqual(chapter.count('>输入吞吐<'),1)
                 self.assertNotIn('<th>每步预算',chapter)
             self.assertNotIn('vstat',html)
@@ -60,7 +61,7 @@ class PrefixReport(unittest.TestCase):
                 self.assertNotIn(value,pr)
             for value in ['3544.64','3186.86','40.599','46.478']:
                 self.assertIn(value,pr)
-            for chapter, maximum, misses in [(pr,'3801.15',1),(page,'2480.37',3)]:
+            for chapter, maximum, misses in [(pr,'3801.15',1),(page,'2480.37',0)]:
                 self.assertEqual(chapter.count('class="flag pick"'),1)
                 self.assertEqual(chapter.count('class="flag best"'),1)
                 self.assertIn(maximum+'<small class="flag best"',chapter)
@@ -69,38 +70,33 @@ class PrefixReport(unittest.TestCase):
             self.assertEqual(len(figs),17)
             for f in figs:
                 self.assertIn('非原生截图', ''.join(ElementTree.parse(f).getroot().itertext()))
-                self.assertIn(f.name, pr if f.name.startswith('950pr') else page)
+                self.assertIn(f.name, pr+history if f.name.startswith('950pr') else page)
             self.assertEqual(pr.count('class="pr-result"'), 12)
             self.assertEqual(pr.count('--gpu-memory-utilization 0.86'), 3)
             self.assertEqual(pr.count('--max-num-batched-tokens 2048'), 2)
-            self.assertEqual(pr.count('/final-aggregate.json'), 14)
+            self.assertEqual((pr+history).count('/final-aggregate.json'), 14)
             self.assertEqual(pr.count('根据原始数据还原'), 12)
-            self.assertIn('c128-chunk2048-r01/run.sh', pr)
-            self.assertEqual(page.count('原生截图 · 正式轮终端回放'), 8)
-            self.assertIn('href="#ops-ab"', page)
-            self.assertLess(page.index('id="ops-ab"'), page.index('id="optimization"'))
-            for value in ('52.005045', '29.988047', '1633.93', '1833.88', '37,488,384'):
-                self.assertIn(value, page)
-            for name in ('baseline.png', 'combined.png'):
-                self.assertTrue((root/'test-reports/va-prefix'/name).is_file())
-                self.assertIn(name, page)
-            self.assertNotIn('#paced', page)
-            self.assertNotIn('rr095.png', page)
-            self.assertEqual(page.count('class="row-open"'), 11)
-            self.assertEqual(page.count('--request_rate 0.95'), 2)
-            self.assertEqual(page.count('--request_rate 0 '), 9)
-            self.assertEqual(page.count('根据原始数据还原'), 3)
-            self.assertEqual(page.count('>复制服务命令</button>'), 2)
-            self.assertEqual(page.count('deep_gemm_mega_moe"'), 2)
-            self.assertIn('92.22 / 96', page)
-            archive = page.split('id="archive-index"')[1].split('</section>')[0]
-            self.assertIn('href="#archive"', html)
-            self.assertIn('cases.json', archive)
-            self.assertEqual(archive.count('.png"'), 8)
-            for item in ('baseline-r04/outputs/20261229_164554', 'full-ops-r04/outputs/20261229_163215', 'log/services/cc-sweep-20261229/server.log',
-                         'system-metrics.jsonl', 'occupancy-summary.json', 'results.log',
-                         *(f'log/tests/cc-sweep-20261229/c{c}-rr0/' for c in (64, 80, 96)), 'archive-copy'):
-                self.assertIn(item, archive)
+            self.assertIn('c128-chunk2048-r01/run.sh', history)
+            for chapter,n in [(pr,12),(page,4)]:
+                for excluded in ('时延分布','延迟分布','早期复测索引','混部优化方向与验证计划','原始数据索引'):
+                    self.assertNotIn(excluded,chapter)
+                for marker in ('class="row-open"', 'class="ais-view"', '复制测试命令','<summary>数据索引</summary>'):
+                    self.assertEqual(chapter.count(marker),n)
+                for item in chapter.split('class="service"')[1:]:
+                    command=item.split('</pre>')[0]
+                    for flag in ('--linear-backend deep_gemm','--sparse-indexer-topk-backend deep_select','deep_gemm_mega_moe'):
+                        self.assertIn(flag,command)
+            self.assertEqual(page.count('原生截图 · 正式轮终端回放'),1)
+            self.assertNotIn('baseline.png',page)
+            self.assertNotIn('1633.93',page)
+            for key in ('combined.png','1833.88','29.988','92.22 / 96','full-ops-r04/outputs/20261229_163215','system-metrics.jsonl','occupancy-summary.json',*(f'cc-sweep-20261229/c{c}-rr0/' for c in (64,80,96))):
+                self.assertIn(key,page)
+            self.assertEqual(page.count('--request_rate 0.95'),1)
+            self.assertEqual(page.count('--request_rate 0 '),3)
+            self.assertEqual(page.count('根据原始数据还原'),3)
+            self.assertEqual(history.count('.png"'),7)
+            for key in ('cases.json','baseline.png','baseline-r04/outputs/20261229_164554','log/services/cc-sweep-20261229/server.log','results.log','archive-copy'):
+                self.assertIn(key,history)
             folder = root/'test-reports/va-prefix'
             rows = json.loads((folder/'cases.json').read_bytes())
             self.assertEqual(sum(x['n'] for x in rows), 2464)

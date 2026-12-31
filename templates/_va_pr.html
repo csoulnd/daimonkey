@@ -9,12 +9,6 @@
 <tr class="pr-result">{{ cells(x,'pr-' ~ x.case) }}</tr>
 <tr hidden id="pr-{{ x.case }}"><td class="panel" colspan="13"><div class="inside">
 <strong>C{{ x.c }} · {{ budget }} tokens/步</strong>
-<details open><summary>时延分布与吞吐</summary>
-<div class="scroll" tabindex="0"><table><thead><tr><th>ms</th><th>均值</th><th>最小</th><th>P50</th><th>P75</th><th>P90</th><th>P95</th><th>P99</th><th>最大</th></tr></thead>
-<tbody>{% for k in ['ttft','tpot','e2el','itl'] %}<tr><th>{{ k|upper }}</th>{% for v in x[k] %}{% if k=='itl' and loop.index==6 %}<td>—</td>{% endif %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-<p>ITL 为 AISBench 流事件间隔，P95 未提供。E2EL 为单请求端到端时延。整轮用时 {{ x.duration }} s，完成 {{ x.qps }} req/s。</p>
-<p>实入 {{ x.input_range|join('–') }}，平均 {{ '%.4f'|format(x.input_tokens/x.n) }}。累计输入 / 输出 {{ x.input_tokens }} / {{ x.generated_tokens }} tokens。整机输入 / 输出 / 总吞吐 {{ x.ins }} / {{ x.out }} / {{ x.total }} tok/s。</p>
-<p>平均 / 峰值 · 客户端 {{ x.client|join(' / ') }}，服务端等待 {{ x.waiting|join(' / ') }}。KV 池占用峰值 {{ x.kv }}%。草稿步数 / 草稿 token / 接受 token 为 {{ x.spec|join(' / ') }}。</p></details>
 <details><summary>测试命令 · AISBench</summary>
 <p>在本地 prefix 工具目录执行。完整运行环境见本轮 run.sh。</p><button type="button" class="copy">复制测试命令</button>
 <pre><code>python3 -c 'import random,runpy; random.seed({{ x.seed }}); runpy.run_path("aisbench_test.py",run_name="__main__")' \
@@ -31,12 +25,3 @@ csv_ref: {{ prefix }}.csv
 服务目录: va-dsv41-pr650e-{{ 'fullops-20261229' if budget==4096 else 'chunk2048-20261230' }}/</code></pre></details>
 </div></td></tr>
 {% endfor %}</tbody>{% endfor %}</table></div>
-<details class="early"><summary>早期复测索引 · 不计入最终结果</summary>
-<p>2,048 预算首次测试沿用 4,096 预算第二轮的输入与预热数据。表中保留其后独立复测的结果。</p>
-{% for x in archived %}{% set base='va-dsv41-pr650e-native-20261229/' ~ x.case %}
-<p id="pr-{{ x.case }}">C128 · {{ x.budget }} tokens/步 · <a href="{{ x.figure }}">归档还原图</a></p>
-<pre><code>{{ base }}/final-aggregate.json
-{{ base }}/run.sh
-{{ base }}/terminal.raw.txt
-{{ base }}/outputs/{{ x.timestamp }}/performances/vllm-api-stream-chat/gsm8k.{json,csv}</code></pre>
-{% endfor %}</details>

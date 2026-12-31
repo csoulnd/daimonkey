@@ -65,12 +65,3 @@ docker run -u root -it -d --name "${NAME}" --net=host --privileged=true --shm-si
 <p>C128 下，预算从 4,096 降至 2,048，整机输出提升 11.2%，TPOT P90 从 46.478 降至 40.599 ms。两轮输入独立生成，不能把差异全部归于分块。</p>
 
 <p>每卡 KV 池从 15.22–15.23 增至 16.10–16.11 GiB。较小预算可能降低单步 Prefill 的显存峰值，尚无算子级测量确认。</p>
-
-#### 原始数据索引 {#pr-archive}
-
-各行展开「数据索引」可复制对应的相对路径。工作区下的 `va-dsv41-pr650e-native-20261229/<case>/` 保存正式汇总 `final-aggregate.json`、`run.sh` 与 `terminal.raw.txt`。按 `summary_ref` 和 `csv_ref` 定位原生结果。原始输出保留在实验区。
-
-服务脚本目录按每步预算区分。
-
-- 4096 · `va-dsv41-pr650e-fullops-20261229/`
-- 2048 · `va-dsv41-pr650e-chunk2048-20261230/`

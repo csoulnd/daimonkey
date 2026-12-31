@@ -14,8 +14,8 @@ REPORTS = [
     dict(slug='va-dsv41-colocated', va=True, weights='1214 / 1017', date='2026-12-30',
          title='VA DSV4.1 单机混部优化专项',
          hardware='8 × Ascend 950PR · 84 GiB / 卡 ｜ 8 × Ascend 950DT · 96 GiB / 卡',
-         status='950PR 12 组 · 950DT 11 组 · TPOT P90 门槛 50 ms',
-         mode='128K 输入 / 2K 输出 · 每步预算、并发与联合算子对照'),
+         status='950PR 12 组 · 950DT 4 组 · TPOT P90 门槛 50 ms',
+         mode='128K 输入 / 2K 输出 · 联合算子配置下的并发实测'),
     dict(slug='autokernel-4p4d', date='2026-12-28',
          title='AutoKernel 框架技术报告与性能分析',
          hardware='8 × Ascend 950DT · 96 GiB / 卡', status='VA 9/9 · 1,144/1,144 成功 · 16K / 1K C13 两端各 52/52 成功',
@@ -99,6 +99,13 @@ def build(dist):
                         latest = {(x['budget'], x['c']): x for x in sorted(rows, key=lambda r: r['timestamp'])}
                         archived = [x for x in rows if latest[x['budget'], x['c']] is not x]
                         rows = sorted(latest.values(), key=lambda r: (-r['budget'], r['c']))
+                        early = archived
+                    else:
+                        if any(x["config"] not in ("原配置", "A 基线", "联合", "B 联合") for x in rows):
+                            raise ValueError("Review unclassified 950DT service configuration")
+                        history = [x for x in rows if x['config'] in ('原配置', 'A 基线')]
+                        rows = [x for x in rows if x['config'] in ('联合', 'B 联合')]
+                        body += '\n' + env.get_template('_va_history.html').render(archived=early, history=history)
                     key = 'pr' if pr else 'dt'
                     command = env.get_template('_pr_serve.sh' if pr else '_va_serve.sh').render(
                         budget=2048, combined=True)

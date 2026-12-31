@@ -1,0 +1,34 @@
+<h2 id="history">附录 · 任务轨迹</h2>
+<p>正式结果的路径见各行「数据索引」。以下保留早期记录与任务日志的相对位置，星号匹配工作区后缀。归档文件当前可用性未复查。</p>
+<h3 id="pr-archive">950PR · 早期复测</h3>
+<details class="early"><summary>查看两次 C128 记录</summary>
+<p>2,048 预算首次测试沿用 4,096 预算第二轮的输入与预热数据。表中保留其后独立复测的结果。</p>
+{% for x in archived %}{% set base='va-dsv41-pr650e-native-20261229/' ~ x.case %}
+<p id="pr-{{ x.case }}">C128 · {{ x.budget }} tokens/步 · <a href="{{ x.figure }}">归档还原图</a></p>
+<pre><code>{{ base }}/final-aggregate.json
+{{ base }}/run.sh
+{{ base }}/terminal.raw.txt
+{{ base }}/outputs/{{ x.timestamp }}/performances/vllm-api-stream-chat/gsm8k.{json,csv}</code></pre>
+{% endfor %}</details>
+<h3 id="archive">950DT · 历史配置与任务记录</h3>
+<section id="archive-index">
+<details class="early"><summary id="closed">原配置闭环 · 六组归档</summary>
+<p><a href="/test-reports/va-prefix/cases.json">原批次汇总 JSON</a> · 按目录名查找对应记录。</p>
+<p><code>va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/</code></p>
+<p>{% for x in history if x.group=='closed' %}<a id="closed-{{ loop.index }}" href="/test-reports/va-prefix/{{ x.pic }}.png">{{ x.pic }}</a>{{ ' · ' if not loop.last else '' }}{% endfor %}</p>
+</details>
+<details class="early"><summary id="ops-ab-1">独立对照 · 基线与服务日志</summary>
+<p>工作区 <code>va-dsv41-op-validation-20261229-*/</code></p>
+<p><a href="/test-reports/va-prefix/baseline.png">基线截图</a> · <code>log/tests/baseline-r04/outputs/20261229_164554/performances/vllm-api-stream-chat/gsm8k.{json,csv}</code></p>
+<p>测试目录下保留 <code>terminal.raw.txt</code> 和 <code>aisbench_result.csv</code>。联合闭环的服务日志见 <code>log/services/cc-sweep-20261229/server.log</code>，同轮运行记录按 <code>results.log</code> 查找。</p>
+</details>
+<details><summary>在原工作根目录用 Bash 查找文件 · 仅列路径</summary>
+<button type="button" id="archive-copy">复制查找命令</button>
+<pre><code>find va-newimage-1017-16k1k-c13-20261228-*/log/tests/prefix-128k2k-20261229/c{16,32,64,80,88,96}-rr0 \
+     va-dsv41-op-validation-20261229-*/log/{tests,services}/cc-sweep-20261229 \
+     va-dsv41-op-validation-20261229-*/log/tests/{baseline,full-ops}-r04 \
+     -maxdepth 7 -type f \( -name terminal.raw.txt -o -name aisbench_result.csv \
+     -o -name summary.json -o -name system-metrics.jsonl -o -name occupancy-summary.json \
+     -o -name server.log -o -name results.log -o -name gsm8k.json -o -name gsm8k.csv \) -print</code></pre>
+</details>
+</section>

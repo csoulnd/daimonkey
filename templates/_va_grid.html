@@ -70,7 +70,7 @@
 {% set tt=x.ttft if is_pr else x.lat.TTFT %}
 {% set k=4 if is_pr else 2 %}
 {% set rates=[x.ins,x.out,x.total] if is_pr else x.rate %}
-<th scope="row" class="case">C{{ x.c }} / {{ x.n }}{% if (is_pr and x.c==128 and x.budget==2048) or (not is_pr and x.group=='ops-concurrency' and x.c==96) %}<small class="flag pick">推荐</small>{% endif %}{% if ab %}<small>独立 {{ x.config }}</small>{% endif %}</th>
+<th scope="row" class="case">C{{ x.c }} / {{ x.n }}{% if (is_pr and x.c==128 and x.budget==2048) or (not is_pr and x.group=='ops-concurrency' and x.c==96) %}<small class="flag pick">推荐</small>{% endif %}{% if ab %}<small>独立对照</small>{% endif %}</th>
 <td>131072 / 2048</td><td>90% / {{ x.hit if is_pr else '%.2f'|format(100*x.hits/x.queries) }}%</td>
 <td>{% if is_pr %}{{ x.running|join(' / ') }}{% elif x.run %}{{ x.run }} / {{ x.peak }}{% else %}—{% endif %}</td>
 {% for v in [tp[0],tp[k],tt[0],tt[k]] %}<td>{{ '%.3f'|format(v|float) }}{% if loop.index==2 and v|float>50 %}<small class="flag over">超 50 ms</small>{% endif %}</td>{% endfor %}
